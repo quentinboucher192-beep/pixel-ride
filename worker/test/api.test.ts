@@ -648,7 +648,7 @@ describe('simulation diffusée', () => {
     expect(fine.u[0]).toBeGreaterThan(0); // vent d'ouest : souffle vers l'est
     expect(fine.u[48]).toBeGreaterThan(fine.u[0]); // plus fort au nord
     // Même heure : servi par le cache, sans nouvel appel à Open-Meteo ; heure hors de la sortie : bornée.
-    await json(`/api/sessions/${sessionId}/wind?t=${lastT + 60_000}`);
+    await json(`/api/sessions/${sessionId}/wind?t=${wind.body.t + 60_000}`);
     expect((globalThis as any).__windCalls).toBe(calls0 + 1);
     const late = await json(`/api/sessions/${sessionId}/wind?t=${Date.now() + 10 * 86_400_000}`);
     expect(late.body.t).toBeLessThanOrEqual(lastT + 2 * 3_600_000);
