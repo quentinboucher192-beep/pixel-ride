@@ -4,6 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Site servi sur <nom>.<sous-domaine>.workers.dev ; pas d'adresse de prévisualisation par version.
+  "workers_dev": true,
+  "preview_urls": false,
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
