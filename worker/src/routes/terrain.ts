@@ -12,15 +12,18 @@ import { fail } from '../lib/util';
 export const terrainRoutes = new Hono<AppEnv>();
 
 const UA = 'QueDesWatts/1.0 (+https://quedeswatts.com; recherche de cotes)';
-// overpass-api.de en dernier : depuis Cloudflare, la connexion échoue souvent (522 au bout de 40 s).
+// Ordre selon les essais en prod : mail.ru et kumi répondent (20 à 70 s près de Paris), private.coffee est
+// souvent saturé, overpass-api.de refuse souvent la connexion depuis Cloudflare (522 au bout de 40 s).
 const OVERPASS_SERVERS = [
-  'https://overpass.private.coffee/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
 ];
-/** Au-delà, on n'essaie plus d'autre serveur (le navigateur réessaie un peu plus tard). */
-const OVERPASS_BUDGET_MS = 75_000;
+/** Attente maximale d'un serveur (la requête Overpass elle-même s'arrête à 90 s). */
+const OVERPASS_SERVER_MS = 100_000;
+/** Passé ce délai, on n'essaie plus d'autre serveur (le navigateur réessaie un peu plus tard). */
+const OVERPASS_BUDGET_MS = 120_000;
 /** Durée de conservation des routes d'un morceau de parcours (R2). */
 const ROADS_TTL_MS = 30 * 86_400_000;
 const DEM_SERVER = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
@@ -98,7 +101,7 @@ terrainRoutes.post('/roads', async (c) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA, Accept: 'application/json' },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(Math.max(10_000, OVERPASS_BUDGET_MS + 20_000 - (t0 - started))),
+        signal: AbortSignal.timeout(OVERPASS_SERVER_MS),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => '');
@@ -125,7 +128,7 @@ terrainRoutes.post('/roads', async (c) => {
     }
   }
   console.error('Overpass indisponible', details);
-  fail(502, 'Le service OpenStreetMap (Overpass) ne répond pas : réessayez dans une minute.', { details });
+  fail(502, 'Les serveurs OpenStreetMap sont saturés en ce moment.', { details });
 });
 
 terrainRoutes.get('/dem/:z/:x/:y', async (c) => {

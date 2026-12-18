@@ -214,6 +214,7 @@ export function ClimbsPanel(props: {
       {error && (
         <div class="stack">
           <div class="error-box">{error}</div>
+          {details.length > 0 && <p class="muted">Les morceaux déjà reçus sont gardés : relancez dans quelques minutes, la recherche reprendra où elle s’est arrêtée.</p>}
           {details.length > 0 && (
             <ul class="muted small-print climb-errors">
               {details.map((d) => (

@@ -31,7 +31,7 @@ const ROAD_WAITS = [15, 30, 45, 60];
 export function progressText(p: ClimbProgress): string {
   if (p.step === 'routes') {
     const head = `Routes OpenStreetMap : ${p.done} morceaux reçus sur ${p.total}`;
-    if (p.wait != null) return `${head}. Serveurs occupés : nouvel essai dans ${p.wait} s (essai ${p.attempt} sur ${ROAD_ATTEMPTS})…`;
+    if (p.wait != null) return `${head}. Serveurs OpenStreetMap saturés : nouvel essai dans ${p.wait} s (essai ${p.attempt} sur ${ROAD_ATTEMPTS})…`;
     return `${head}…`;
   }
   if (p.step === 'relief') return `Relief : ${p.done} tuiles sur ${p.total}…`;
@@ -62,13 +62,13 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Routes d'un morceau de parcours ; serveurs occupés (502, 503, 504, 429, réseau) : nouvel essai un peu plus tard. */
+/** Routes d'un morceau de parcours ; serveurs saturés (502, 503, 504, 429, 52x, réseau) : nouvel essai un peu plus tard. */
 async function loadRoads(line: [number, number][], streets: boolean, progress: (wait?: number, attempt?: number) => void, signal: AbortSignal) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await adminApi<unknown>('/terrain/roads', { body: { line, streets }, signal });
     } catch (e) {
-      const busy = e instanceof ApiError && [0, 429, 502, 503, 504].includes(e.status);
+      const busy = e instanceof ApiError && [0, 429, 502, 503, 504, 520, 521, 522, 523, 524].includes(e.status);
       if (!busy || attempt >= ROAD_ATTEMPTS) throw e;
       for (let s = ROAD_WAITS[attempt - 1]; s > 0; s--) {
         progress(s, attempt + 1);

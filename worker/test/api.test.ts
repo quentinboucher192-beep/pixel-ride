@@ -843,7 +843,7 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
     // Réponse incomplète (délai dépassé côté Overpass) : erreur, rien en cache.
     const bad = await post({ line: [[0, 0], [0, 0.1]] });
     expect(bad.status).toBe(502);
-    expect(bad.body.error).toMatch(/Overpass/);
+    expect(bad.body.error).toBe('Les serveurs OpenStreetMap sont saturés en ce moment.');
     expect(bad.body.details).toEqual([
       'overpass1.test : HTTP 504 en 0 s (surcharge)',
       expect.stringMatching(/^overpass2\.test : réponse incomplète \(\d+ octets\) \(runtime error: Query timed out\)$/),
