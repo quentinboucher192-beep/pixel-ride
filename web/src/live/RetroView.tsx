@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { drawFlag, drawRiderTop, line, pixelText, pixelTextWidth } from '../lib/pixels';
 import { PIX, PixelSurface, attachGestures, hash2, type ZoomControls } from './canvas';
+import type { WindViewSource } from './WindLayer';
 
 export interface RetroViewProps {
   profile: RouteProfile;
@@ -18,6 +19,8 @@ export interface RetroViewProps {
   passed: Set<string>;
   controls: { current: ZoomControls | null };
   onFollowChange?: (follow: boolean) => void;
+  /** Rempli par la vue : position et zoom, pour le calque des flèches de vent. */
+  windView?: WindViewSource;
 }
 
 interface Camera {
@@ -99,6 +102,11 @@ export function RetroView(props: RetroViewProps) {
         draw();
       },
     };
+    const windGetter = () => {
+      const c = cam.current;
+      return c ? { cx: c.x, cy: c.y, zoom: c.zoom } : null;
+    };
+    if (props.windView) props.windView.current = windGetter;
     const ro = new ResizeObserver(() => draw());
     ro.observe(canvas);
     draw();
@@ -106,6 +114,7 @@ export function RetroView(props: RetroViewProps) {
       ro.disconnect();
       detach();
       props.controls.current = null;
+      if (props.windView?.current === windGetter) props.windView.current = null;
     };
   }, []);
 

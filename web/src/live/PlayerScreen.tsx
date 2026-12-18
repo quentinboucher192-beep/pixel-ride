@@ -18,6 +18,8 @@ import { RetroView } from './RetroView';
 import { ShareModal } from './Share';
 import { PassesTable, SegmentsTable, SummaryTable } from './StageClear';
 import { Timeline } from './Timeline';
+import { WindLayer, type WindViewSource } from './WindLayer';
+import { compassLabel } from '@pixel-ride/shared';
 
 export interface PlayerScreenProps {
   sessionId: string;
@@ -100,6 +102,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   const [mapError, setMapError] = useState<string | null>(null);
   const stageControls = useRef<ZoomControls | null>(null);
   const profileControls = useRef<ZoomControls | null>(null);
+  const windView: WindViewSource = useRef(null);
   const finishedNotified = useRef(false);
 
   const view = player.view();
@@ -124,7 +127,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
     }
   }, [liveRun]);
 
-  // Raccourcis clavier : ← → espace L M + − (attachés dès l'affichage, sans attendre l'image suivante)
+  // Raccourcis clavier : ← → espace L M V + − (attachés dès l'affichage, sans attendre l'image suivante)
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -149,6 +152,10 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
         case 'm':
         case 'M':
           setPrefs({ view: prefs.view === 'map' ? 'retro' : 'map' });
+          break;
+        case 'v':
+        case 'V':
+          setPrefs({ wind: !prefs.wind });
           break;
         case '+':
         case '=':
@@ -193,7 +200,13 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
     passed,
     controls: stageControls,
     onFollowChange: setFollow,
+    windView,
   };
+  const weather = view.weather;
+  const windOn = prefs.wind && !!weather;
+  const windTitle = weather
+    ? `Flèches de vent — secteur ${compassLabel(weather.windDirDeg)}, ${Math.round(weather.windKmh)} km/h (V)`
+    : '';
 
   return (
     <div class="live-screen">
@@ -265,6 +278,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             ) : (
               <RetroView {...commonViewProps} />
             )}
+            {windOn && (prefs.view !== 'map' || RealMap) && <WindLayer weather={weather!} source={windView} />}
             <div class="overlay-tools">
               <button class="btn icon small" onClick={() => stageControls.current?.zoomIn()} aria-label="Zoomer" title="Zoomer (+)">
                 +
@@ -281,6 +295,25 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               >
                 ⌖
               </button>
+              {weather && (
+                <button
+                  class={`btn icon small wind-btn ${prefs.wind ? 'on' : 'secondary'}`}
+                  onClick={() => setPrefs({ wind: !prefs.wind })}
+                  aria-label="Flèches de vent"
+                  title={windTitle}
+                  aria-pressed={prefs.wind}
+                >
+                  <svg width="16" height="16" viewBox="0 0 8 8" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+                    <rect x="4" y="1" width="1" height="1" />
+                    <rect x="5" y="2" width="1" height="1" />
+                    <rect x="0" y="3" width="7" height="1" />
+                    <rect x="5" y="4" width="1" height="1" />
+                    <rect x="4" y="5" width="1" height="1" />
+                    <rect x="1" y="6" width="3" height="1" />
+                    <rect x="2" y="0" width="2" height="1" />
+                  </svg>
+                </button>
+              )}
             </div>
             {prefs.view === 'map' && (
               <div class="overlay-tools left" style={{ top: 'auto', bottom: '28px' }}>

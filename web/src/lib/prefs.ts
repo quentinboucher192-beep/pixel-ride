@@ -8,11 +8,13 @@ export interface Prefs {
   view: 'retro' | 'map';
   layer: 'osm' | 'cyclosm' | 'topo';
   retroMap: boolean;
+  /** Flèches de vent sur la carte (affichées par défaut). */
+  wind: boolean;
   pseudo: string;
 }
 
 const KEY = 'pixelride.prefs';
-const DEFAULTS: Prefs = { sound: false, music: false, crt: true, view: 'retro', layer: 'cyclosm', retroMap: false, pseudo: '' };
+const DEFAULTS: Prefs = { sound: false, music: false, crt: true, view: 'retro', layer: 'cyclosm', retroMap: false, wind: true, pseudo: '' };
 
 let current: Prefs = load();
 const listeners = new Set<() => void>();

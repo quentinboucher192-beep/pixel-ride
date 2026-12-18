@@ -666,6 +666,19 @@ label > span.lbl {
   gap: 8px;
   z-index: 500;
 }
+.wind-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* Au-dessus des tuiles et du tracé, sous les marqueurs (600) et les outils (500). */
+  z-index: 450;
+}
+.overlay-tools .wind-btn svg {
+  display: block;
+  margin: auto;
+}
 .overlay-tools.left {
   right: auto;
   left: 8px;

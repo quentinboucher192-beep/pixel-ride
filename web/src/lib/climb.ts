@@ -9,63 +9,91 @@ type P2 = { x: number; y: number };
 
 /** Longueur d'un col (distance entre deux sommets). */
 export const COL_LEN = 280;
-/** Dénivelé de chaque col, en pixels. */
-export const COL_GAIN = 72;
 /** Position du panneau de sommet dans le col (le replat l'entoure). */
 export const SUMMIT_U = COL_LEN - 24;
 /** Mètres affichés par pixel de dénivelé, et altitude de départ (vallée). */
 export const M_PER_PX = 10;
 export const BASE_ALT = 400;
+/** Pente la plus forte, atteinte par un « mur » dans chaque col. */
+export const MAX_PCT = 21;
+/** Échelle du décor : pente en % = pente à l'écran (px/px) × PCT_PER_SLOPE. */
+const PCT_PER_SLOPE = 30;
 /** Espacement des bornes « sommet à N km » avant chaque col. */
 const BORNE_STEP = 68;
 
-const FLAT = 0.03;
+const FLAT_PCT = 1;
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+/** Bosse douce : 1 au centre, 0 au-delà de ±1. */
+const bump = (x: number) => (Math.abs(x) >= 1 ? 0 : (1 - x * x) ** 2);
 
-/** Pente brute (jamais négative) du col i à la position u : départ en douceur, rampe, replat au sommet. */
-function rawSlope(i: number, u: number): number {
+/** Pente de fond du col i (en %) : 4 à 11 %. */
+function basePct(i: number, u: number): number {
   const a = hash2(i, 11) * 6.283;
   const b = hash2(i, 12) * 6.283;
-  const climb = 0.34 + 0.1 * Math.sin(u / 17 + a) + 0.05 * Math.sin(u / 7.3 + b);
-  const k = Math.min(smooth(u / 24), 1 - smooth((u - (COL_LEN - 48)) / 10));
-  return FLAT + (climb - FLAT) * k;
+  return 7.5 + 2.5 * Math.sin(u / 17 + a) + 1.2 * Math.sin(u / 7.3 + b);
 }
 
-/** Profil cumulé de chaque col, normalisé pour gagner exactement COL_GAIN. */
+/** Pente (en %, jamais négative) du col i à la position u : rampe, deux murs dont un à 21 %, replat au sommet. */
+function rawPct(i: number, u: number): number {
+  const c1 = 50 + hash2(i, 13) * 70;
+  const c2 = c1 + 55 + hash2(i, 14) * 45;
+  const w1 = 11 + hash2(i, 15) * 5;
+  const w2 = 9 + hash2(i, 16) * 5;
+  const peak2 = 13 + hash2(i, 17) * 6;
+  let pct = basePct(i, u);
+  pct += (MAX_PCT - basePct(i, c1)) * bump((u - c1) / w1);
+  pct += Math.max(0, peak2 - basePct(i, c2)) * bump((u - c2) / w2);
+  pct = Math.min(MAX_PCT, pct);
+  const k = Math.min(smooth(u / 24), 1 - smooth((u - (COL_LEN - 48)) / 10));
+  return FLAT_PCT + (pct - FLAT_PCT) * k;
+}
+
+/** Profil cumulé (en pixels de hauteur) de chaque col. */
 const cache = new Map<number, Float64Array>();
 function profile(i: number): Float64Array {
   let p = cache.get(i);
   if (p) return p;
   p = new Float64Array(COL_LEN + 1);
-  for (let u = 0; u < COL_LEN; u++) p[u + 1] = p[u] + rawSlope(i, u + 0.5);
-  const k = COL_GAIN / p[COL_LEN];
-  for (let u = 0; u <= COL_LEN; u++) p[u] *= k;
+  for (let u = 0; u < COL_LEN; u++) p[u + 1] = p[u] + rawPct(i, u + 0.5) / PCT_PER_SLOPE;
   cache.set(i, p);
   // Seuls les cols proches de l'écran servent : on oublie les anciens.
   for (const key of cache.keys()) if (key < i - 3) cache.delete(key);
   return p;
 }
 
+/** Altitude (pixels) au pied de chaque col : somme des dénivelés précédents. */
+const bases = [0];
+function colBase(i: number): number {
+  if (i <= 0) return 0;
+  while (bases.length <= i) {
+    const k = bases.length - 1;
+    bases.push(bases[k] + profile(k)[COL_LEN]);
+  }
+  return bases[i];
+}
+
 /** Altitude (pixels) à la distance d : ne décroît jamais. */
 export function altitudeAt(d: number): number {
+  if (d < 0) return (d * FLAT_PCT) / PCT_PER_SLOPE;
   const i = Math.floor(d / COL_LEN);
   const u = d - i * COL_LEN;
   const p = profile(i);
   const u0 = Math.min(COL_LEN - 1, Math.floor(u));
   const f = u - u0;
-  return i * COL_GAIN + p[u0] + (p[u0 + 1] - p[u0]) * f;
+  return colBase(i) + p[u0] + (p[u0 + 1] - p[u0]) * f;
 }
 
 /** Pente locale (pixels de hauteur par pixel parcouru), toujours ≥ 0. */
 export function slopeAt(d: number): number {
+  if (d < 0) return FLAT_PCT / PCT_PER_SLOPE;
   const i = Math.floor(d / COL_LEN);
   const u0 = Math.min(COL_LEN - 1, Math.floor(d - i * COL_LEN));
   const p = profile(i);
   return p[u0 + 1] - p[u0];
 }
 
-/** Pente affichée, en % (le décor exagère le relief : 0,32 px/px ≈ 8 %). */
-export const gradePct = (slope: number) => Math.round(slope * 25);
+/** Pente affichée, en %. */
+export const gradePct = (slope: number) => Math.round(slope * PCT_PER_SLOPE);
 
 /** Altitude affichée (m) à la distance d. */
 export const altitudeM = (d: number) => BASE_ALT + altitudeAt(d) * M_PER_PX;

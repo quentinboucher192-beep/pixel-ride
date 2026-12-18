@@ -1,12 +1,13 @@
 // Vraie carte (Leaflet) : fonds OSM / CyclOSM / OpenTopoMap, parcours prévu, trace réelle,
 // position et checkpoints. Mode « suivre le cycliste » désactivé dès qu'on déplace la carte.
-import type { Checkpoint, RouteProfile, Segment, TrackPoint } from '@pixel-ride/shared';
+import { mercator, type Checkpoint, type RouteProfile, type Segment, type TrackPoint } from '@pixel-ride/shared';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS } from '../lib/palette';
 import { drawFlag, drawRiderTop } from '../lib/pixels';
 import type { ZoomControls } from './canvas';
+import type { WindViewSource } from './WindLayer';
 
 export type LayerId = 'osm' | 'cyclosm' | 'topo';
 
@@ -107,6 +108,8 @@ export interface RealMapProps {
   retro: boolean;
   controls: { current: ZoomControls | null };
   onFollowChange?: (follow: boolean) => void;
+  /** Rempli par la carte : position et zoom, pour le calque des flèches de vent. */
+  windView?: WindViewSource;
 }
 
 export default function RealMap(props: RealMapProps) {
@@ -177,11 +180,18 @@ export default function RealMap(props: RealMapProps) {
         if (cur) map.setView([cur.lat, cur.lon], Math.max(map.getZoom(), 14));
       },
     };
+    const windGetter = () => {
+      const c = map.getCenter();
+      const m = mercator(c.lat, c.lng);
+      return { cx: m.x, cy: m.y, zoom: map.getZoom() };
+    };
+    if (p.windView) p.windView.current = windGetter;
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(el.current!);
     return () => {
       ro.disconnect();
       p.controls.current = null;
+      if (p.windView?.current === windGetter) p.windView.current = null;
       map.remove();
       state.current = null;
     };

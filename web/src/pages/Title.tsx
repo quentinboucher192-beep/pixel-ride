@@ -115,7 +115,7 @@ function TitleScene() {
         ctx.fillStyle = hash2(i, 4) < 0.2 ? C.sun : C.mist;
         ctx.fillRect(((sx % W) + W) % W, Math.floor(hash2(i, 9) * H * 0.55), 1, 1);
       }
-      const mx = Math.round(W * 0.62);
+      const mx = Math.round(W * 0.7);
       ctx.fillStyle = C.snow;
       for (let yy = -3; yy <= 3; yy++) {
         const w = Math.round(Math.sqrt(12 - yy * yy));
@@ -185,14 +185,15 @@ function TitleScene() {
       const right = `D- ${Math.round(dMinus)}M`;
       tag(ctx, `D+ ${dPlus}M`, 2, 2, C.green);
       tag(ctx, right, W - 2 - pixelTextWidth(right), 2, C.mist);
+      // Pente sous les roues, en haut au centre (couleur de la route) : jamais sous le panneau du col.
       const g = `${pct}%`;
-      tag(ctx, g, rx + 2 - Math.round(pixelTextWidth(g) / 2), roadY(dr) - 31, gradeColor(pct));
+      tag(ctx, g, Math.round((W - pixelTextWidth(g)) / 2), 2, gradeColor(pct));
       canvas.dataset.dplus = String(dPlus);
       canvas.dataset.dminus = String(Math.round(dMinus));
       s.present();
       if (!reduced) {
-        dr += Math.max(0.55, 1.45 - slope * 1.7);
-        phase += 0.75 - Math.min(0.35, slope * 0.6);
+        dr += Math.max(0.4, 1.45 - slope * 1.6);
+        phase += 0.75 - Math.min(0.4, slope * 0.6);
         frameNo++;
       }
     };

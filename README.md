@@ -20,9 +20,14 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
-- **Écran titre** : un grimpeur en maillot à pois enchaîne les cols sans jamais redescendre
-  (bornes « sommet à N km », panneau COL avec l'altitude, herbe puis rochers puis neige ; D+ qui
-  grimpe, D- toujours à 0). Mouvement figé si le système demande moins d'animations.
+- **Écran titre** : un grimpeur en maillot à pois enchaîne les cols sans jamais redescendre, avec
+  un mur à 21 % dans chaque col (en danseuse), des bornes « sommet à N km », un panneau COL avec
+  l'altitude, de l'herbe puis des rochers puis de la neige ; D+ grimpe, D- reste à 0. Le mouvement
+  est figé si le système demande moins d'animations.
+- **Flèches de vent** sur la vue rétro et la vraie carte : légères, dans le sens où souffle le vent,
+  plus longues quand il forcit et animées d'une lente dérive. Elles suivent la carte, et leur
+  densité s'adapte au zoom : de nouvelles flèches apparaissent en fondu quand on zoome. Le bouton
+  flèche sous ⌖ (ou la touche V) les affiche ou les masque, et ce choix est retenu.
 - **Profil de l'éditeur** : au survol (ou flèches du clavier), km, altitude et pente sous le curseur,
   avec le point correspondant sur la carte. « VOIR » sur une montée proposée ou un segment la repère
   sur le profil et la carte (début et fin) et zoome dessus.

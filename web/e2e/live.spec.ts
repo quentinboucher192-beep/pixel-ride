@@ -103,9 +103,45 @@ test.describe.serial('direct', () => {
     await page.getByRole('button', { name: 'Zoomer', exact: true }).click();
     await expect.poll(async () => Number(await map.getAttribute('data-zoom'))).toBeGreaterThan(before);
     await page.getByRole('button', { name: 'VUE RÉTRO' }).click();
-    await expect(page.locator('.stage canvas')).toBeVisible();
+    await expect(page.locator('.stage canvas[role=img]')).toBeVisible();
     await page.keyboard.press('+');
     await page.keyboard.press('-');
+  });
+
+  test('flèches de vent : affichées, densité adaptée au zoom, masquables (choix retenu)', async ({ page }) => {
+    await openLive(page);
+    // Météo de test : vent d'ouest à 22 km/h.
+    await expect(page.locator('[data-hud=wind] .val')).toContainText('22');
+    const layer = page.locator('.wind-layer');
+    const arrows = async () => Number(await layer.getAttribute('data-arrows'));
+    const zoom = async () => Number(await layer.getAttribute('data-zoom'));
+    await expect.poll(arrows).toBeGreaterThan(2);
+    const n0 = await arrows();
+    const z0 = await zoom();
+    // Deux crans de zoom : les flèches restent à peu près aussi nombreuses à l'écran.
+    await page.keyboard.press('+');
+    await page.keyboard.press('+');
+    await expect.poll(zoom).toBeGreaterThan(z0 + 1.5);
+    await page.waitForTimeout(300);
+    const n1 = await arrows();
+    expect(n1).toBeGreaterThan(n0 * 0.5);
+    expect(n1).toBeLessThan(n0 * 2);
+    // Bouton : masque les flèches, choix retenu après rechargement, touche V pour les remettre.
+    const btn = page.getByRole('button', { name: 'Flèches de vent' });
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn).toHaveAttribute('title', /secteur O, 22 km\/h/);
+    await btn.click();
+    await expect(layer).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('[data-hud=speed]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Flèches de vent' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(layer).toHaveCount(0);
+    await page.keyboard.press('v');
+    await expect(layer).toHaveCount(1);
+    // Sur la vraie carte aussi.
+    await page.keyboard.press('m');
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expect.poll(arrows).toBeGreaterThan(2);
   });
 
   test('rembobinage puis retour au direct', async ({ page }) => {
