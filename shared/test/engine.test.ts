@@ -148,3 +148,49 @@ describe('LiveEngine', () => {
     expect(e.stats()!.distDoneM).toBe(before.distDoneM);
   });
 });
+
+describe('vitesse max et énergie', () => {
+  const flat = line(45, 5, 0, 10000, 25, () => 100);
+  const flatProfile = buildProfile(flat);
+
+  it('vitesse max juste avec des points espacés de 4 ou 5 s (simulation, GPS économe)', () => {
+    for (const every of [4, 5]) {
+      const e = new LiveEngine(flatProfile);
+      const pts = ride(flat, 25 / 3.6, T0, 0, 6000).filter((_, i) => i % every === 0);
+      feed(e, pts);
+      expect(e.stats()!.maxSpeedKmh).toBeCloseTo(25, 0);
+    }
+  });
+
+  it('un pic GPS isolé ne fait pas la vitesse max', () => {
+    const e = new LiveEngine(flatProfile);
+    const pts = ride(flat, 25 / 3.6, T0, 0, 3000);
+    pts[200] = { ...pts[200], spd: 25 }; // 90 km/h pendant une seconde
+    feed(e, pts);
+    const max = e.stats()!.maxSpeedKmh;
+    expect(max).toBeGreaterThanOrEqual(25);
+    expect(max).toBeLessThan(45);
+  });
+
+  it('estime les kcal : ~140 kcal pour 10 km à 25 km/h sur le plat, bien plus avec un col', () => {
+    const e = new LiveEngine(flatProfile, [], [], { massKg: 85 });
+    feed(e, ride(flat, 25 / 3.6, T0));
+    const flatKcal = e.stats()!.kcal;
+    expect(flatKcal).toBeGreaterThan(115);
+    expect(flatKcal).toBeLessThan(170);
+
+    const climb = new LiveEngine(profile, [], [], { massKg: 85 });
+    feed(climb, ride(routePts, 15 / 3.6, T0));
+    // 180 m de montée × 85 kg ≈ 150 kJ de plus, à 15 km/h (moins d'air).
+    const climbKcal = climb.stats()!.kcal;
+    expect(climbKcal).toBeGreaterThan(flatKcal + 60);
+
+    // Plus lourd : plus de kcal ; en pause : rien de plus.
+    const heavy = new LiveEngine(flatProfile, [], [], { massKg: 110 });
+    feed(heavy, ride(flat, 25 / 3.6, T0));
+    expect(heavy.stats()!.kcal).toBeGreaterThan(flatKcal);
+    const last = ride(flat, 25 / 3.6, T0).at(-1)!;
+    feed(e, stay(last, 120));
+    expect(e.stats()!.kcal).toBeLessThanOrEqual(flatKcal + 1);
+  });
+});

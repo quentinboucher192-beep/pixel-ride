@@ -1,10 +1,17 @@
 import { useEffect, useReducer, useState } from 'preact/hooks';
+import { adminFlag, onAdminFlag } from './admin';
 import { onPrefs, prefs, type Prefs } from './prefs';
 
 /** Abonnement à une source externe qui expose subscribe(fn) → désabonnement. */
 export function useSubscribe(subscribe: (fn: () => void) => () => void) {
   const [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => subscribe(() => force(undefined)), [subscribe]);
+}
+
+/** Le visiteur est-il connecté à l'administration ? */
+export function useIsAdmin(): boolean {
+  useSubscribe(onAdminFlag);
+  return adminFlag();
 }
 
 export function usePrefs(): Prefs {

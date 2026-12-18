@@ -569,7 +569,8 @@ describe('simulation diffusée', () => {
       json: { name: 'Ravito', kind: 'ravito', distM: 5000 },
     });
     // Direct privé (réglage par défaut) : la simulation reste pourtant visible sans jeton.
-    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { visibility: 'secret', broadcastDelayMin: 5, privacyZones: [] } });
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { visibility: 'secret', broadcastDelayMin: 5, privacyZones: [], massKg: 80 } });
+    expect((await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { massKg: 5 } })).status).toBe(400);
 
     expect((await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', json: { factor: 300, flatKmh: 25 } })).status).toBe(401);
     expect((await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 7, flatKmh: 25 } })).status).toBe(400);
@@ -614,6 +615,10 @@ describe('simulation diffusée', () => {
     expect(fin.summary.distM).toBeGreaterThan(9500);
     expect(fin.summary.arrived).toBe(true);
     expect(fin.summary.pauseCount).toBeGreaterThanOrEqual(1); // arrêt au ravito
+    // Points toutes les 4 s simulées : la vitesse max est bien calculée ; kcal estimées au poids réglé.
+    expect(fin.summary.maxSpeedKmh).toBeGreaterThan(20);
+    expect(fin.summary.maxSpeedKmh).toBeLessThan(60);
+    expect(fin.summary.kcal).toBeGreaterThan(100);
 
     const after = await json('/api/state');
     expect(after.body.mode).toBe('stage_clear');

@@ -23,6 +23,7 @@ import type { RouteMapProps } from '../live/RouteMap';
 import { api, errorText } from '../lib/api';
 import { CHECKPOINT_COLORS, CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import { linkProps } from '../lib/router';
+import { setAdminFlag } from '../lib/admin';
 import { broadcastSimulation } from '../lib/simlive';
 import { Footer, TopBar } from './Layout';
 import { Stars, type RouteCard } from './Levels';
@@ -74,7 +75,10 @@ export function RoutePage({ slug }: { slug: string }) {
     setData(null);
     setError(null);
     api<RouteDetail>(`/api/routes/${encodeURIComponent(slug)}`)
-      .then((d) => setData({ detail: d, profile: decodeProfile(d.profile) }))
+      .then((d) => {
+        setAdminFlag(!!d.isAdmin);
+        setData({ detail: d, profile: decodeProfile(d.profile) });
+      })
       .catch((e) => setError(errorText(e)));
     import('../live/RouteMap')
       .then((m) => setMapComp(() => m.default))

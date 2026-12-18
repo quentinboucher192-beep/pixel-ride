@@ -1,5 +1,5 @@
 // Écran STAGE CLEAR : récapitulatif de la sortie, temps par segment, passages aux checkpoints.
-import { fmtChrono, fmtClock, fmtDuration, fmtKm, fmtMeters, fmtSpeed, type SessionSummary } from '@pixel-ride/shared';
+import { fmtChrono, fmtClock, fmtDuration, fmtInt, fmtKm, fmtMeters, fmtSpeed, type SessionSummary } from '@pixel-ride/shared';
 import type { ComponentChildren } from 'preact';
 
 export function SummaryTable({ summary }: { summary: SessionSummary }) {
@@ -12,6 +12,7 @@ export function SummaryTable({ summary }: { summary: SessionSummary }) {
     ['Moyenne (globale)', `${fmtSpeed(summary.avgTotalKmh)} km/h`],
     ['Vitesse max', `${fmtSpeed(summary.maxSpeedKmh)} km/h`],
     ['D+', fmtMeters(summary.gainDoneM)],
+    ...(summary.kcal != null ? ([['Énergie (estimation)', `~${fmtInt(summary.kcal)} kcal`]] as [string, string][]) : []),
     ['Messages reçus', String(summary.messagesCount)],
   ];
   return (

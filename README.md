@@ -42,6 +42,14 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   parcours (ou la page Sorties de l'administration).
 - **Altitude sur le profil du direct** : échelle d'altitude à gauche et altitude du cycliste au-dessus
   de lui.
+- **Écran du direct** : sur ordinateur, il occupe exactement la fenêtre ; les deux colonnes ont la
+  même hauteur en direct, en replay et en aperçu, carte ou vue rétro. Les messages défilent dans
+  leur cadre (bouton « ▼ N NOUVEAUX » si on relit plus haut). ▶ en plein direct rejoue depuis le
+  départ, ● LIVE ramène au direct.
+- **Kcal** : estimation de l'énergie dépensée (roulement, air, dénivelé) au poids cycliste + vélo
+  réglé dans l'admin (Réglages → Énergie), dans le HUD, le récap et le STAGE CLEAR.
+- **Vitesse max** : moyenne sur au moins 3 s de trajet, juste même avec des points espacés.
+- **(ADMIN)** à côté de PIXEL RIDE quand on est connecté à l'administration.
 - **Musique** : morceau chiptune original joué par le navigateur (aucun fichier), bouton
   « MUSIQUE ON / OFF » sur l'accueil, en haut des pages et de l'écran du direct (séparé de « SON »).
   Coupée par défaut, le choix est retenu ; elle se met en pause quand l'onglet est caché.

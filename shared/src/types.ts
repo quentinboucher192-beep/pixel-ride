@@ -136,6 +136,8 @@ export interface Settings {
   stageClearHours: number;
   /** Nom affiché du cycliste (titre du direct, réponses aux messages). */
   riderName: string;
+  /** Poids cycliste + vélo (kg) : sert à estimer les kcal dépensées. */
+  massKg: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -147,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messagesEnabled: true,
   stageClearHours: 6,
   riderName: 'Le cycliste',
+  massKg: 85,
 };
 
 export interface EngineSettings {
@@ -155,6 +158,8 @@ export interface EngineSettings {
   offRouteM: number;
   offRouteDelayS: number;
   checkpointRadiusM: number;
+  /** Poids cycliste + vélo (kg), pour l'estimation de l'énergie dépensée. */
+  massKg: number;
 }
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
@@ -162,6 +167,7 @@ export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
   pauseDelayS: 20,
   offRouteM: 50,
   offRouteDelayS: 20,
+  massKg: 85,
   checkpointRadiusM: 30,
 };
 
@@ -199,6 +205,8 @@ export interface LiveStats {
   maxSpeedKmh: number;
   avgMovingKmh: number;
   avgTotalKmh: number;
+  /** Énergie dépensée estimée (kcal) : roulement, air et dénivelé, au poids réglé dans l'admin. */
+  kcal: number;
   elapsedS: number;
   movingS: number;
   pauseS: number;
@@ -296,6 +304,8 @@ export interface SessionSummary {
   avgTotalKmh: number;
   maxSpeedKmh: number;
   gainDoneM: number;
+  /** Énergie dépensée estimée (kcal) ; absente des sorties enregistrées avant son ajout. */
+  kcal?: number;
   arrived: boolean;
   passes: CheckpointPass[];
   segments: SegmentResult[];

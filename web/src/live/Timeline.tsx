@@ -42,9 +42,8 @@ export function Timeline({ player, t }: { player: Player; t: number }) {
         <button
           class="btn small secondary icon"
           onClick={() => (player.playing && player.dir === 1 ? player.pause() : player.play(1))}
-          title="Lecture / pause (espace)"
+          title={live ? 'Rejouer depuis le départ (espace)' : 'Lecture / pause (espace)'}
           aria-label={player.playing ? 'Pause' : 'Lecture'}
-          disabled={live && !player.playing}
         >
           {player.playing && player.dir === 1 ? '❚❚' : '▶'}
         </button>

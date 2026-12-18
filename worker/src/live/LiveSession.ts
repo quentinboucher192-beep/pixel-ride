@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  DEFAULT_SETTINGS,
   encodeTrack,
   haversine,
   inPrivacyZone,
@@ -227,7 +228,8 @@ export class LiveSession extends DurableObject<Env> {
   }
 
   private engineSettings() {
-    return { pauseSpeedKmh: this.config.settings.pauseSpeedKmh, pauseDelayS: this.config.settings.pauseDelayS };
+    const st = this.config.settings;
+    return { pauseSpeedKmh: st.pauseSpeedKmh, pauseDelayS: st.pauseDelayS, massKg: st.massKg ?? DEFAULT_SETTINGS.massKg };
   }
 
   /** Rejoue le stockage dans l'ordre chronologique (points jusqu'à maxPointT, commandes jusqu'à maxCtlT). */
@@ -586,6 +588,7 @@ export class LiveSession extends DurableObject<Env> {
       avgTotalKmh: s?.avgTotalKmh ?? 0,
       maxSpeedKmh: s?.maxSpeedKmh ?? 0,
       gainDoneM: s?.gainDoneM ?? 0,
+      kcal: s?.kcal ?? 0,
       arrived: s?.arrived ?? false,
       passes: [...this.engine.passes],
       segments: [...this.engine.results],
@@ -839,6 +842,7 @@ export function maskHiddenStats(s: LiveStats, visible: LiveStats | null, profile
     maxSpeedKmh: 0,
     avgMovingKmh: 0,
     avgTotalKmh: 0,
+    kcal: 0,
     distDoneM: 0,
     distOnRouteM: 0,
     distRemainingM: Math.round(profile.totalDist),

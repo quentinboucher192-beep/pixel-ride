@@ -127,7 +127,7 @@ publicRoutes.get('/sessions/:id', async (c) => {
     profile,
     checkpoints,
     segments,
-    settings: { pauseSpeedKmh: settings.pauseSpeedKmh, pauseDelayS: settings.pauseDelayS, riderName: settings.riderName },
+    settings: { pauseSpeedKmh: settings.pauseSpeedKmh, pauseDelayS: settings.pauseDelayS, riderName: settings.riderName, massKg: settings.massKg },
   });
 });
 

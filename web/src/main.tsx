@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PlayerScreen } from './live/PlayerScreen';
 import { StageClear } from './live/StageClear';
 import { api, errorText } from './lib/api';
+import { setAdminFlag } from './lib/admin';
 import { initMusic } from './lib/music';
 import { applyCrt } from './lib/prefs';
 import { navigate, usePath } from './lib/router';
@@ -41,6 +42,7 @@ function useSiteState() {
     if (timer.current) clearTimeout(timer.current);
     try {
       const s = await api<SiteState>('/api/state');
+      setAdminFlag(!!s.isAdmin);
       setState(s);
       setError(null);
     } catch (e) {

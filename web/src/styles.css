@@ -399,6 +399,17 @@ label > span.lbl {
   text-decoration: none;
   white-space: nowrap;
 }
+.topbar .admin-tag {
+  font-family: var(--font-title);
+  font-size: 11px;
+  color: var(--cyan);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.topbar .admin-tag:hover,
+.topbar .admin-tag:focus-visible {
+  text-decoration: underline;
+}
 
 /* ---------- Écran titre ---------- */
 .title-screen {
@@ -485,6 +496,12 @@ label > span.lbl {
   max-width: 1500px;
   margin: 0 auto;
 }
+.side-rest {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 @media (min-width: 1000px) {
   .live-screen {
     grid-template-columns: minmax(0, 1fr) 380px;
@@ -494,6 +511,95 @@ label > span.lbl {
   .live-screen .side {
     position: sticky;
     top: 12px;
+  }
+}
+@media (min-width: 1280px) {
+  .live-screen {
+    grid-template-columns: minmax(0, 1fr) 460px;
+  }
+  .live-screen .hud {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/*
+ * Écran assez grand : le direct occupe exactement la fenêtre. Les deux colonnes ont la même
+ * hauteur ; la vue (carte ou rétro) prend la place libre, le chat remplit le bas de la colonne
+ * de droite et défile seul. Même hauteur en direct, en replay, en aperçu, carte ou vue rétro.
+ */
+@media (min-width: 1000px) and (min-height: 620px) {
+  .live-screen {
+    box-sizing: border-box;
+    height: 100vh;
+    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .live-screen > .main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .live-screen > .main > .viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .live-screen .viewport .stage {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 200px;
+  }
+  .live-screen .viewport .profile {
+    flex: 0 0 auto;
+    height: clamp(110px, 17vh, 150px);
+  }
+  .live-screen > .side {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .live-screen > .side > .hud {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+  /* HUD compact : il laisse la place au chat. */
+  .live-screen .hud-tile {
+    padding: 3px 8px;
+    gap: 0;
+  }
+  .live-screen .hud-tile .val {
+    font-size: 25px;
+    line-height: 1.05;
+  }
+  .live-screen .hud-tile .sub {
+    font-size: 15px;
+  }
+  .live-screen .hud-tile .bar {
+    height: 8px;
+  }
+  .live-screen .side-rest {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  /* Le cadre des messages tient toujours en entier : seule la liste rétrécit (et défile). */
+  .live-screen .side-rest > .dialog {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .live-screen .side-rest > .dialog .msg-list {
+    min-height: 70px;
+  }
+  .live-screen .side-rest > .dialog .msg-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .live-screen .side-rest > .dialog .msg-list {
+    max-height: none;
+    flex: 1 1 0;
   }
 }
 .live-head {
@@ -693,6 +799,7 @@ label > span.lbl {
 .hud {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  grid-auto-flow: dense; /* pas de trou à côté d'une tuile large */
   gap: 8px;
 }
 .hud-tile {
@@ -767,17 +874,61 @@ label > span.lbl {
   gap: 8px;
   min-width: 0;
 }
+.msg-wrap {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .msg-list {
   max-height: 300px;
+  min-height: 90px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding-right: 4px;
 }
+.msg-list:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 2px;
+}
+.msg-new {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
 .msg {
   overflow-wrap: anywhere;
   min-width: 0;
+  flex-shrink: 0; /* la liste défile : un message ne se tasse jamais sur le suivant */
+}
+.chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.chat-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+.chat-fields textarea {
+  resize: none;
+}
+.chat-actions {
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 420px) {
+  .chat-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .msg .who {
   color: var(--cyan);

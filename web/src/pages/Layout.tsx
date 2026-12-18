@@ -1,4 +1,4 @@
-import { usePrefs } from '../lib/hooks';
+import { useIsAdmin, usePrefs } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { linkProps } from '../lib/router';
 import { sfx } from '../lib/sound';
@@ -20,11 +20,17 @@ export function MusicButton() {
 
 export function TopBar() {
   const prefs = usePrefs();
+  const admin = useIsAdmin();
   return (
     <header class="topbar">
       <a class="logo" {...linkProps('/')}>
         PIXEL RIDE
       </a>
+      {admin && (
+        <a class="admin-tag" href="/admin/" title="Connecté à l'administration (ouvrir l'admin)">
+          (ADMIN)
+        </a>
+      )}
       <span class="spacer" />
       <a class="btn small secondary" {...linkProps('/niveaux')} style={{ textDecoration: 'none' }}>
         NIVEAUX

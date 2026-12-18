@@ -33,9 +33,12 @@ export class LiveEngine {
   private distDone = 0;
   private distOnRoute = 0;
   private offset = 0;
-  private speedWindow: { t: number; v: number }[] = [];
+  /** Vitesses des derniers tronçons (≈ 5 s) : t = fin du tronçon, dt = sa durée (s). */
+  private speedWindow: { t: number; v: number; dt: number }[] = [];
   private speed = 0;
   private maxSpeed = 0;
+  /** Travail mécanique cumulé (J), pour l'estimation des kcal. */
+  private work = 0;
   private paused = false;
   private manual = false;
   private pauseStart = 0;
@@ -90,6 +93,28 @@ export class LiveEngine {
     return this.distDone;
   }
 
+  /**
+   * Énergie d'un tronçon roulé : roulement + air + montée (le travail négatif des descentes ne
+   * compte pas : on roue libre ou on freine). Dénivelé pris sur le profil du parcours quand on
+   * est dessus (l'altitude GPS est trop bruitée), sinon sur l'altitude des points.
+   */
+  private addWork(d: number, dt: number, a: TrackPoint, b: TrackPoint, fromM: number, fromOffset: number) {
+    const v = d / Math.max(1, dt);
+    if (v > 120 / 3.6) return; // saut GPS
+    const off = this.settings.offRouteM;
+    let dh = 0;
+    if (fromOffset <= off && this.offset <= off) dh = profileAt(this.profile, this.distOnRoute).ele - profileAt(this.profile, fromM).ele;
+    else if (a.ele != null && b.ele != null) dh = b.ele - a.ele;
+    dh = Math.max(-0.3 * d, Math.min(0.3 * d, dh));
+    const m = this.settings.massKg;
+    const G = 9.81;
+    const CRR = 0.005; // pneus route, bon revêtement
+    const CDA = 0.32; // position mains sur les cocottes
+    const RHO = 1.2;
+    const w = m * G * dh + CRR * m * G * d + 0.5 * RHO * CDA * v * v * d;
+    if (w > 0) this.work += w / 0.97; // pertes de transmission
+  }
+
   push(p: TrackPoint): EngineEvent[] {
     const ev: EngineEvent[] = [];
     if (!this.first || !this.last) {
@@ -118,11 +143,14 @@ export class LiveEngine {
     const d = haversine(last.lat, last.lon, p.lat, p.lon);
     const vInst = p.spd != null && p.spd >= 0 ? p.spd : d / Math.max(0.001, (p.t - last.t) / 1000);
     const pauseSpeed = this.settings.pauseSpeedKmh / 3.6;
+    /** Distance comptée pour ce point (0 en pause). */
+    let moved = 0;
+    let span = 0;
 
     if (this.manual) {
       // Pause manuelle : ni distance ni mouvement comptés.
     } else if (afterManual) {
-      this.speedWindow = [{ t: p.t, v: vInst }];
+      this.speedWindow = [{ t: p.t, v: vInst, dt }];
       this.speed = vInst;
       this.lowSince = null;
     } else if (dt > 15) {
@@ -138,16 +166,22 @@ export class LiveEngine {
       } else {
         if (this.paused) this.endPause(last.t, ev);
         this.distDone += d;
+        moved = d;
       }
       this.lowSince = null;
-      this.speedWindow = [{ t: p.t, v: vInst }];
+      this.speedWindow = [{ t: p.t, v: vInst, dt }];
       this.speed = vInst;
     } else {
-      this.speedWindow.push({ t: p.t, v: vInst });
+      this.speedWindow.push({ t: p.t, v: vInst, dt });
       while (this.speedWindow.length > 1 && this.speedWindow[0].t < p.t - 5000) this.speedWindow.shift();
+      // Moyenne pondérée par la durée de chaque tronçon (points réguliers ou non).
       let sum = 0;
-      for (const s of this.speedWindow) sum += s.v;
-      this.speed = sum / this.speedWindow.length;
+      span = 0;
+      for (const s of this.speedWindow) {
+        sum += s.v * s.dt;
+        span += s.dt;
+      }
+      this.speed = span > 0 ? sum / span : vInst;
       if (this.speed < pauseSpeed) {
         this.lowSince ??= last.t;
         if (!this.paused && p.t - this.lowSince >= this.settings.pauseDelayS * 1000) {
@@ -160,8 +194,13 @@ export class LiveEngine {
         this.lowSince = null;
         if (this.paused) this.endPause(last.t, ev);
       }
-      if (!this.paused) this.distDone += d;
-      if (this.speedWindow.length >= 3 && !this.paused) {
+      if (!this.paused) {
+        this.distDone += d;
+        moved = d;
+      }
+      // Vitesse max : moyenne sur au moins 3 s de trajet (un pic GPS isolé ne compte pas),
+      // que les points arrivent toutes les secondes ou toutes les 5 s.
+      if (span >= 3 && !this.paused) {
         this.maxSpeed = Math.max(this.maxSpeed, Math.min(this.speed, 120 / 3.6));
       }
     }
@@ -175,9 +214,12 @@ export class LiveEngine {
       while (this.eleHist.length > 2 && this.eleHist[1].d < this.distDone - 400) this.eleHist.shift();
     }
 
+    const prevOnRoute = this.distOnRoute;
+    const prevOffset = this.offset;
     const m = this.matcher.match(p.lat, p.lon, this.distOnRoute);
     this.distOnRoute = m.dist;
     this.offset = m.offset;
+    if (moved > 0) this.addWork(moved, dt, last, p, prevOnRoute, prevOffset);
 
     // Hors parcours.
     if (this.offset > this.settings.offRouteM) {
@@ -358,6 +400,8 @@ export class LiveEngine {
       maxSpeedKmh: r1(this.maxSpeed * 3.6),
       avgMovingKmh: r1(avgMovingMs * 3.6),
       avgTotalKmh: r1(elapsedS > 0 ? (this.distDone / elapsedS) * 3.6 : 0),
+      // Rendement musculaire ≈ 24 % : 1 kJ de travail ≈ 1 kcal dépensée.
+      kcal: Math.round(this.work / 4184 / 0.24),
       elapsedS: Math.round(elapsedS),
       movingS: Math.round(movingS),
       pauseS: Math.round(pauseS),

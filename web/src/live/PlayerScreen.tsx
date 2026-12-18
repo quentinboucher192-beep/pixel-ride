@@ -360,25 +360,28 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           live={live && liveRun && !player.isSim}
           sim={player.isSim}
           simFactor={simFactor}
+          massKg={player.massKg}
           extraS={extraS}
           ageS={ageS}
           viewers={player.viewers}
           delayMin={player.delayMin}
         />
-        {player.isSim && <SimPanel player={player} />}
-        {player.isLive && !player.isSim ? (
-          <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} />
-        ) : (
-          player.summary && (
-            <div class="panel stack">
-              <h3>RÉCAP · {fmtDate(player.session.startedAt)}</h3>
-              <SummaryTable summary={player.summary} />
-              <SegmentsTable summary={player.summary} />
-              <PassesTable summary={player.summary} />
-            </div>
-          )
-        )}
-        {live && liveRun && !player.isSim && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
+        <div class="side-rest">
+          {live && liveRun && !player.isSim && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
+          {player.isSim && <SimPanel player={player} />}
+          {player.isLive && !player.isSim ? (
+            <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} />
+          ) : (
+            player.summary && (
+              <div class="panel stack">
+                <h3>RÉCAP · {fmtDate(player.session.startedAt)}</h3>
+                <SummaryTable summary={player.summary} />
+                <SegmentsTable summary={player.summary} />
+                <PassesTable summary={player.summary} />
+              </div>
+            )
+          )}
+        </div>
       </div>
 
       {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`PIXEL RIDE — ${player.route.name}`} onClose={() => setShare(false)} />}

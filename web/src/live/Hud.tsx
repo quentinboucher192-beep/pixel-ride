@@ -32,6 +32,8 @@ export interface HudProps {
   sim?: boolean;
   /** Direct simulé diffusé par le serveur : accélération du temps (×N). */
   simFactor?: number | null;
+  /** Poids cycliste + vélo de l'estimation des kcal. */
+  massKg?: number;
 }
 
 function Tile(props: { label: string; children: ComponentChildren; sub?: ComponentChildren; wide?: boolean; id?: string; color?: string }) {
@@ -73,7 +75,7 @@ function spectators(n: number | null): string {
   return `${v} spectateur${v > 1 ? 's' : ''}`;
 }
 
-export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor }: HudProps) {
+export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor, massKg }: HudProps) {
   if (!stats) {
     return (
       <div class="hud">
@@ -134,6 +136,11 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
       <Tile id="chrono" label="CHRONO" sub={`en mouvement ${fmtChrono(moving)}`}>
         {fmtChrono(elapsed)}
       </Tile>
+      {stats.kcal != null && (
+        <Tile id="kcal" label="ÉNERGIE" sub={massKg ? `estimation · ${fmtInt(massKg)} kg` : 'estimation'}>
+          ~{fmtInt(stats.kcal)} <span class="small">kcal</span>
+        </Tile>
+      )}
       <Tile id="eta" label="ARRIVÉE ESTIMÉE" sub={stats.arrived ? 'STAGE CLEAR' : 'au rythme moyen'}>
         {stats.arrived ? 'ARRIVÉ' : stats.eta ? fmtClock(stats.eta) : dash}
       </Tile>
@@ -149,7 +156,7 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
       ) : (
         <Tile
           id="age"
-          label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
+          label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT' : 'INSTANT'}
           sub={sim ? 'aperçu local' : live ? `${spectators(viewers)}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
         >
           {live && ageS != null ? (ageS < 5 ? 'à l’instant' : fmtDuration(ageS)) : fmtClock(stats.t)}

@@ -24,6 +24,7 @@ export const settingsSchema = z
     messagesEnabled: z.boolean(),
     stageClearHours: z.number().min(0).max(48),
     riderName: z.string().trim().min(1).max(30),
+    massKg: z.number().min(30).max(200),
   })
   .partial();
 

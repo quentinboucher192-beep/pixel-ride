@@ -49,7 +49,7 @@ interface SessionResponse {
   profile: CompactProfile;
   checkpoints: Checkpoint[];
   segments: Segment[];
-  settings: { pauseSpeedKmh: number; pauseDelayS: number; riderName: string };
+  settings: { pauseSpeedKmh: number; pauseDelayS: number; riderName: string; massKg?: number };
 }
 
 interface TrackResponse {
@@ -87,7 +87,9 @@ export class Player {
   readonly checkpoints: Checkpoint[];
   readonly segments: Segment[];
   readonly riderName: string;
-  private readonly engineSettings: { pauseSpeedKmh: number; pauseDelayS: number };
+  private readonly engineSettings: { pauseSpeedKmh: number; pauseDelayS: number; massKg: number };
+  /** Poids cycliste + vélo utilisé pour l'estimation des kcal. */
+  readonly massKg: number;
 
   points: TrackPoint[] = [];
   controls: ControlEvent[] = [];
@@ -151,7 +153,8 @@ export class Player {
     this.checkpoints = [...data.checkpoints].sort((a, b) => a.distM - b.distM);
     this.segments = data.segments;
     this.riderName = data.session.simFactor ? 'Cycliste virtuel' : data.settings.riderName;
-    this.engineSettings = { pauseSpeedKmh: data.settings.pauseSpeedKmh, pauseDelayS: data.settings.pauseDelayS };
+    this.massKg = data.settings.massKg ?? 85;
+    this.engineSettings = { pauseSpeedKmh: data.settings.pauseSpeedKmh, pauseDelayS: data.settings.pauseDelayS, massKg: this.massKg };
     this.status = data.session.status;
     this.summary = data.summary;
     this.passes = data.summary?.passes ?? [];
@@ -264,6 +267,7 @@ export class Player {
         avgTotalKmh: st?.avgTotalKmh ?? 0,
         maxSpeedKmh: st?.maxSpeedKmh ?? 0,
         gainDoneM: st?.gainDoneM ?? 0,
+        kcal: st?.kcal ?? 0,
         arrived: st?.arrived ?? false,
         passes: [...engine.passes],
         segments: [...engine.results],
@@ -689,9 +693,9 @@ export class Player {
 
   play(direction: 1 | -1 = 1) {
     if (this.mode === 'live') {
-      if (direction === 1) return;
+      // En plein direct : ▶ rejoue depuis le départ, ◀◀ rembobine depuis maintenant.
       this.mode = 'replay';
-      this.cursor = this.endT;
+      this.cursor = direction === 1 ? this.startT : this.endT;
     }
     if (direction === 1 && this.cursor >= this.endT - 500) this.cursor = this.startT;
     this.dir = direction;

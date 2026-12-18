@@ -25,6 +25,8 @@ test.describe.serial('direct', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/niveaux$/);
     await expect(page.locator('.card')).toContainText('Boucle e2e');
+    // Visiteur sans compte : pas de mention (ADMIN).
+    await expect(page.locator('.topbar .admin-tag')).toHaveCount(0);
   });
 
   test('musique : se met et se coupe en un clic, choix retenu', async ({ page }) => {
@@ -76,6 +78,7 @@ test.describe.serial('direct', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('.live-head')).toContainText('Boucle e2e');
     await expect(page.locator('[data-hud=speed] .val')).not.toHaveText(/—/);
+    await expect(page.locator('[data-hud=kcal] .val')).toHaveText(/^~\d+\s?kcal$/);
     await expect(page.locator('[data-hud=distance] .val')).toHaveText(/4,0\s?km|3,9\s?km/);
     await expect(page.locator('[data-hud=checkpoint]')).toBeVisible();
     // Une autre page du site affiche aussi le direct.
@@ -109,6 +112,14 @@ test.describe.serial('direct', () => {
     await page.waitForTimeout(500);
     await page.keyboard.press('l');
     await expect(page.locator('.banner.replay')).toHaveCount(0);
+    await expect(page.locator('[data-hud=distance] .val')).toHaveText(liveDist!);
+
+    // ▶ en plein direct : rejoue depuis le départ ; ● LIVE ramène au direct.
+    await page.getByLabel('Vitesse de lecture').selectOption('1');
+    await page.getByRole('button', { name: 'Lecture' }).click();
+    await expect(page.locator('.banner.replay')).toBeVisible();
+    await expect(page.locator('[data-hud=distance] .val')).toHaveText(/^0,0\s?km$/);
+    await page.getByRole('button', { name: '● LIVE' }).click();
     await expect(page.locator('[data-hud=distance] .val')).toHaveText(liveDist!);
   });
 

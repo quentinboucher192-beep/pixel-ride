@@ -70,6 +70,17 @@ export function SettingsPage() {
               </Field>
             </div>
           </section>
+
+          <section class="panel stack">
+            <h3>ÉNERGIE (KCAL)</h3>
+            <p class="muted">
+              Les kcal affichées sont une estimation (roulement, air, dénivelé), sans capteur de puissance ni cardio. Elles dépendent du poids total ; le nouveau poids compte
+              à partir de la prochaine sortie.
+            </p>
+            <Field label={`Poids cycliste + vélo : ${s.massKg} kg`}>
+              <input type="range" min={40} max={150} step={1} value={s.massKg} onInput={(e) => set('massKg', num(e))} />
+            </Field>
+          </section>
         </div>
 
         <section class="panel stack">
