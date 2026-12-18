@@ -62,6 +62,7 @@ import {
   settingsSchema,
   simulationSchema,
 } from '../lib/schemas';
+import { createPairing } from '../lib/pairing';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
 import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
@@ -107,6 +108,9 @@ adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
 
 // Strava : clés de l'application, liaison du compte, envoi automatique.
 adminRoutes.route('/strava', stravaSettingsRoutes('admin'));
+
+// QR code d'appairage du téléphone (le précédent code ne vaut plus rien).
+adminRoutes.post('/device/pairing', async (c) => c.json(await createPairing(c.env, c.req.url), 201));
 
 // ---------- Parcours ----------
 

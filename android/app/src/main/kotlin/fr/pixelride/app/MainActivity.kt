@@ -27,6 +27,7 @@ import fr.pixelride.app.ui.screens.SetupScreen
 import fr.pixelride.app.ui.theme.PixelRideTheme
 import fr.pixelride.app.ui.theme.Px
 import fr.pixelride.app.ui.theme.PxText
+import fr.pixelride.core.api.PairingLink
 
 class MainActivity : ComponentActivity() {
     private val nav: NavViewModel by viewModels()
@@ -65,6 +66,11 @@ class MainActivity : ComponentActivity() {
             nav.openSettings()
             intent.data = null
         }
+        // quedeswatts://setup?server=…&code=… : appairage par QR code (l'écran SERVEUR demande confirmation).
+        if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "quedeswatts" && data.host == "setup") {
+            nav.openPairing(PairingLink.parse(data.getQueryParameter("server"), data.getQueryParameter("code")))
+            intent.data = null
+        }
     }
 
     companion object {
@@ -87,6 +93,12 @@ private fun Root(nav: NavViewModel) {
             canGoBack = nav.stack.size > 1,
             onBack = { nav.back() },
             onSaved = { if (nav.stack.size > 1) nav.back() else nav.resetTo(Screen.Routes) },
+            pairing = nav.pairing.value,
+            pairingInvalid = nav.pairingInvalid.value,
+            onPairingDone = {
+                nav.pairing.value = null
+                nav.pairingInvalid.value = false
+            },
         )
         Screen.Routes -> RoutesScreen(
             onOpenRoute = { nav.push(Screen.RouteDetail(it)) },

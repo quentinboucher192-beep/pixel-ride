@@ -350,6 +350,13 @@ data class StravaPrefsRequest(val rides: Boolean? = null, val sims: Boolean? = n
 @Serializable
 data class LinkResponse(val url: String)
 
+/** Appairage par QR code : code à usage unique contre le jeton d'appareil. */
+@Serializable
+data class PairRequest(val code: String)
+
+@Serializable
+data class PairResponse(val token: String, val server: String = "")
+
 /** Envoi d'une sortie sur Strava. */
 @Serializable
 data class SessionStrava(

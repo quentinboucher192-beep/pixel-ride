@@ -15,6 +15,7 @@ import { installUiSounds } from './lib/sound';
 import { captureLiveToken, getLiveToken, setLiveToken, shareLink } from './lib/token';
 import { LevelsPage } from './pages/Levels';
 import { Footer } from './pages/Layout';
+import { PairPage } from './pages/Pair';
 import { RoutePage } from './pages/RoutePage';
 import { TitleScreen } from './pages/Title';
 
@@ -135,6 +136,9 @@ function App() {
   const path = usePath();
   const { state, error, refresh } = useSiteState();
   const [seen, setSeen] = useState<string | null>(() => sessionStorage.getItem(DISMISS_KEY));
+
+  // Appairage du téléphone : jamais caché par un direct ou un écran de fin.
+  if (path === '/appairer' || path === '/appairer/') return <PairPage />;
 
   if (!state) {
     return (

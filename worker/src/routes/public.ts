@@ -32,11 +32,23 @@ import {
   type SessionRow,
 } from '../lib/db';
 import { fetchWindField } from '../lib/openmeteo';
-import { messageSchema, readJson } from '../lib/schemas';
+import { claimPairing } from '../lib/pairing';
+import { messageSchema, pairClaimSchema, readJson } from '../lib/schemas';
 import { verifyTurnstile } from '../lib/turnstile';
-import { cleanText, clientIp, fail, safeEqual, sha256Hex, signToken, verifyToken } from '../lib/util';
+import { cleanText, clientIp, fail, publicUrl, safeEqual, sha256Hex, signToken, verifyToken } from '../lib/util';
 
 export const publicRoutes = new Hono<AppEnv>();
+
+// Appairage du téléphone : le code du QR code de l'admin (usage unique, 10 min) contre le jeton d'appareil.
+publicRoutes.post('/pair', async (c) => {
+  if (c.env.LOGIN_LIMITER) {
+    const { success } = await c.env.LOGIN_LIMITER.limit({ key: `pair:${clientIp(c)}` });
+    if (!success) fail(429, 'Trop de tentatives, réessayez dans une minute.');
+  }
+  const { code } = await readJson(c, pairClaimSchema);
+  const token = await claimPairing(c.env, code);
+  return c.json({ token, server: publicUrl(c.env, c.req.url) });
+});
 
 export function liveStub(env: Env, sessionId: string) {
   return env.LIVE.get(env.LIVE.idFromName(sessionId));

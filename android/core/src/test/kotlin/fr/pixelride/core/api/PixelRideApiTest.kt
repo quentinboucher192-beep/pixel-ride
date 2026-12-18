@@ -239,4 +239,29 @@ class PixelRideApiTest {
         api.stopSimulation()
         assertEquals("/api/device/simulation/stop", server.takeRequest().path)
     }
+
+    @Test
+    fun `appairage par QR code`() = runBlocking {
+        server.enqueue(json(200, """{"token":"jeton-du-serveur","server":"https://velo.test"}"""))
+        assertEquals("jeton-du-serveur", api.claimPairing("AbCdEfGhIjKlMnOpQrStUvWx"))
+        val req = server.takeRequest()
+        assertEquals("/api/pair", req.path)
+        assertEquals("""{"code":"AbCdEfGhIjKlMnOpQrStUvWx"}""", req.body.readUtf8())
+
+        server.enqueue(json(404, """{"error":"Code d'appairage expiré ou déjà utilisé."}"""))
+        try {
+            api.claimPairing("AbCdEfGhIjKlMnOpQrStUvWx")
+            fail("404 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(404, e.code)
+            assertTrue(e.userMessage.contains("expiré"))
+        }
+
+        val link = PairingLink.parse("https://quedeswatts.com", "AbCdEfGhIjKlMnOpQrStUvWx")!!
+        assertEquals("https://quedeswatts.com", link.server)
+        assertEquals("quedeswatts.com", link.host)
+        assertEquals(null, PairingLink.parse("http://evil.example", "AbCdEfGhIjKlMnOpQrStUvWx"))
+        assertEquals(null, PairingLink.parse("https://quedeswatts.com", "court"))
+        assertEquals(null, PairingLink.parse(null, "AbCdEfGhIjKlMnOpQrStUvWx"))
+    }
 }

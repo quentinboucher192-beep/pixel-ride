@@ -10,6 +10,8 @@ import fr.pixelride.core.model.CreateSessionResponse
 import fr.pixelride.core.model.CurrentSessionResponse
 import fr.pixelride.core.model.ErrorResponse
 import fr.pixelride.core.model.LinkResponse
+import fr.pixelride.core.model.PairRequest
+import fr.pixelride.core.model.PairResponse
 import fr.pixelride.core.model.QueueStravaResponse
 import fr.pixelride.core.model.ServerSession
 import fr.pixelride.core.model.ServerSessionsResponse
@@ -83,6 +85,10 @@ class PixelRideApi(
     val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
 
     suspend fun ping(): PingResponse = get(url("api", "device", "ping"), PingResponse.serializer())
+
+    /** Appairage : échange le code du QR code de l'admin contre le jeton d'appareil (sans jeton). */
+    suspend fun claimPairing(code: String): String =
+        post(url("api", "pair"), PairRequest.serializer(), PairRequest(code), PairResponse.serializer()).token
 
     suspend fun routes(): List<RouteSummary> =
         get(url("api", "device", "routes"), RoutesResponse.serializer()).routes

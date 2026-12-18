@@ -49,12 +49,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Retour après la liaison Strava (page du site → « REVENIR DANS L'APPLICATION »). -->
+            <!-- Retour après la liaison Strava (page du site → « REVENIR DANS L'APPLICATION ») et
+                 appairage par QR code (quedeswatts://setup?server=…&code=…, confirmé dans l'appli). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="quedeswatts" android:host="strava" />
+                <data android:scheme="quedeswatts" android:host="setup" />
             </intent-filter>
         </activity>
 

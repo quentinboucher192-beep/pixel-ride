@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import fr.pixelride.app.ui.components.PixelTopBar
 import fr.pixelride.app.ui.theme.Px
 import fr.pixelride.app.ui.theme.PxText
 import fr.pixelride.core.api.ApiException
+import fr.pixelride.core.api.PairingLink
 import fr.pixelride.core.api.ServerUrl
 import fr.pixelride.core.format.Fmt
 import kotlinx.coroutines.launch
@@ -48,6 +50,8 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
     var result by mutableStateOf<Pair<Boolean, String>?>(null)
         private set
     var saving by mutableStateOf(false)
+        private set
+    var pairing by mutableStateOf(false)
         private set
     private var loaded = false
 
@@ -95,6 +99,27 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Appairage par QR code (confirmé par « RELIER ») : le code contre le jeton, puis enregistrement. */
+    fun pair(link: PairingLink, onDone: () -> Unit, onSaved: () -> Unit) {
+        pairing = true
+        result = null
+        viewModelScope.launch {
+            try {
+                val t = container.apiFor(link.server, "").claimPairing(link.code)
+                loaded = true
+                url = link.server
+                token = t
+                pairing = false
+                onDone()
+                save(onSaved)
+            } catch (e: ApiException) {
+                result = false to e.userMessage
+                pairing = false
+                onDone()
+            }
+        }
+    }
+
     fun save(onSaved: () -> Unit) {
         val (u, t) = validated() ?: return
         saving = true
@@ -112,9 +137,18 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun SetupScreen(canGoBack: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
+fun SetupScreen(
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    onSaved: () -> Unit,
+    pairing: PairingLink? = null,
+    pairingInvalid: Boolean = false,
+    onPairingDone: () -> Unit = {},
+) {
     val vm: SetupViewModel = viewModel()
     var showToken by remember { mutableStateOf(false) }
+    // Un lien d'appairage non confirmé ne survit pas à l'écran.
+    DisposableEffect(Unit) { onDispose { onPairingDone() } }
     Column(Modifier.fillMaxSize()) {
         PixelTopBar(title = if (canGoBack) "SERVEUR" else "BIENVENUE", onBack = if (canGoBack) onBack else null)
         Column(
@@ -129,6 +163,40 @@ fun SetupScreen(canGoBack: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
                 Text(
                     "Reliez l'appli à votre serveur : son adresse et le jeton d'appareil (secret DEVICE_TOKEN défini lors de l'installation).",
                     style = PxText.Body,
+                )
+            }
+            if (pairing != null) {
+                PixelPanel(Modifier.fillMaxWidth(), border = Px.Yellow) {
+                    Text("APPAIRAGE", style = PxText.TitleS.copy(color = Px.Yellow))
+                    Text(
+                        "Relier l'appli au serveur ${pairing.host} ? Le jeton d'appareil sera récupéré tout seul (code à usage unique du QR code).",
+                        style = PxText.Body,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PixelButton(
+                            text = if (vm.pairing) "…" else "RELIER",
+                            onClick = { vm.pair(pairing, onPairingDone, onSaved) },
+                            enabled = !vm.pairing,
+                            color = Px.Green,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PixelButton(
+                            text = "IGNORER",
+                            onClick = onPairingDone,
+                            enabled = !vm.pairing,
+                            color = Px.Purple,
+                            textColor = Px.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else if (pairingInvalid) {
+                Banner("✗ Lien d'appairage illisible : affichez un nouveau QR code dans l'admin du site (Réglages → TÉLÉPHONE).", color = Px.Red)
+            } else {
+                Text(
+                    "Plus simple : dans l'admin du site, Réglages → TÉLÉPHONE, affichez le QR code et scannez-le avec l'appareil photo du téléphone.",
+                    style = PxText.BodyS,
                 )
             }
             PixelPanel(Modifier.fillMaxWidth()) {

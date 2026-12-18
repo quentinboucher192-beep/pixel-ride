@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.pixelride.app.PixelRideApp
 import fr.pixelride.app.recording.RecordingController
+import fr.pixelride.core.api.PairingLink
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -27,6 +28,11 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
     val ready = mutableStateOf(false)
     /** Retour de Strava reçu avant la fin du démarrage : ouvrir les réglages ensuite. */
     private var pendingSettings = false
+    /** Lien d'appairage reçu (QR code de l'admin), en attente de confirmation sur l'écran SERVEUR. */
+    val pairing = mutableStateOf<PairingLink?>(null)
+    /** Lien d'appairage illisible (adresse non HTTPS, code abîmé). */
+    val pairingInvalid = mutableStateOf(false)
+    private var pendingPairing = false
 
     init {
         viewModelScope.launch {
@@ -45,6 +51,10 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
             if (pendingSettings) {
                 pendingSettings = false
                 openSettings()
+            }
+            if (pendingPairing) {
+                pendingPairing = false
+                showSetup()
             }
         }
     }
@@ -76,6 +86,24 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
         if (current == Screen.Settings || current == Screen.Setup) return
         stack.removeAll { it == Screen.Settings }
         stack.add(Screen.Settings)
+    }
+
+    /** Lien quedeswatts://setup : ouvre l'écran SERVEUR, qui demande confirmation avant tout échange. */
+    fun openPairing(link: PairingLink?) {
+        pairing.value = link
+        pairingInvalid.value = link == null
+        if (!ready.value) {
+            pendingPairing = true
+            return
+        }
+        showSetup()
+    }
+
+    private fun showSetup() {
+        if (current == Screen.Setup) return
+        // Pas pendant un enregistrement : l'écran SERVEUR s'ouvre par-dessus, la sortie continue.
+        stack.removeAll { it == Screen.Setup }
+        stack.add(Screen.Setup)
     }
 
     fun openRecording() {

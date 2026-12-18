@@ -1213,3 +1213,31 @@ describe('Strava', () => {
     }
   });
 });
+
+describe('Appairage du téléphone', () => {
+  it('QR code de l’admin : code à usage unique échangé contre le jeton d’appareil', async () => {
+    const cookie = await editorAdminCookie();
+    expect((await json('/api/admin/device/pairing', { method: 'POST' })).status).toBe(401);
+    const made = await json('/api/admin/device/pairing', { method: 'POST', headers: adminHeaders(cookie) });
+    expect(made.status).toBe(201);
+    const code = made.body.code as string;
+    expect(code).toMatch(/^[A-Za-z0-9_-]{30,}$/);
+    expect(made.body).toMatchObject({ server: 'https://velo.test', pageUrl: `https://velo.test/appairer#${code}` });
+    expect(made.body.appLink).toBe(`quedeswatts://setup?server=${encodeURIComponent('https://velo.test')}&code=${code}`);
+    expect(JSON.stringify(made.body)).not.toContain('jeton-appareil-de-test');
+
+    // Un mauvais code ne grille pas le bon ; le bon ne sert qu'une fois.
+    expect((await json('/api/pair', { method: 'POST', json: { code: 'x' } })).status).toBe(400);
+    expect((await json('/api/pair', { method: 'POST', json: { code: 'A'.repeat(32) } })).status).toBe(404);
+    const claimed = await json('/api/pair', { method: 'POST', json: { code } });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body).toEqual({ token: 'jeton-appareil-de-test', server: 'https://velo.test' });
+    expect((await json('/api/pair', { method: 'POST', json: { code } })).status).toBe(404);
+
+    // Un nouveau code remplace l'ancien.
+    const first = (await json('/api/admin/device/pairing', { method: 'POST', headers: adminHeaders(cookie) })).body.code as string;
+    const second = (await json('/api/admin/device/pairing', { method: 'POST', headers: adminHeaders(cookie) })).body.code as string;
+    expect((await json('/api/pair', { method: 'POST', json: { code: first } })).status).toBe(404);
+    expect((await json('/api/pair', { method: 'POST', json: { code: second } })).status).toBe(200);
+  });
+});

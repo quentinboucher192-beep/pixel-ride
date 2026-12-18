@@ -102,7 +102,22 @@ workflow (onglet *Actions* → l'exécution → *Artifacts*).
 
 La version debug s'installe à côté de la release (identifiant `fr.pixelride.app.debug`).
 
+Android n'accepte une mise à jour que si elle est signée avec la même clé que l'appli installée.
+Les APK de test livrés sont signés avec une clé fixe, gardée hors du dépôt (stockage privé) :
+ils s'installent les uns par-dessus les autres. Si Android répond « le package est en conflit
+avec un package déjà installé », désinstallez une fois l'ancienne appli, puis réappairez-la par
+QR code (ci-dessous) : rien à retaper.
+
 ## Premier lancement
+
+**Le plus simple : le QR code.** Dans l'admin du site, *Réglages* → **TÉLÉPHONE** → **AFFICHER LE
+QR CODE D'APPAIRAGE**, scannez-le avec l'appareil photo du téléphone, touchez **OUVRIR L'APPLI**
+puis **RELIER** : l'appli vérifie l'adresse (HTTPS), échange le code (usage unique, 10 minutes)
+contre le jeton d'appareil et enregistre tout. Le lien `quedeswatts://setup` ne fait rien sans
+cette confirmation. Sur le téléphone lui-même, le bouton **OUVRIR DANS L'APPLI** de l'admin fait
+la même chose.
+
+À la main :
 
 1. **Adresse du serveur** : le domaine du site, par exemple `velo.mondomaine.fr` (HTTPS imposé ;
    HTTP n'est accepté que pour `localhost` et l'émulateur `10.0.2.2`, pour les essais).

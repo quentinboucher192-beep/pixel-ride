@@ -107,6 +107,11 @@ export const stravaAppSchema = z.object({
     .regex(/^[A-Za-z0-9]*$/, 'Client Secret invalide : lettres et chiffres seulement.'),
 });
 
+/** Code d'appairage du téléphone (QR code de l'admin). */
+export const pairClaimSchema = z.object({
+  code: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/, "Code d'appairage invalide."),
+});
+
 export const stravaPrefsSchema = z.object({ rides: z.boolean().optional(), sims: z.boolean().optional() });
 
 export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });

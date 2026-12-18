@@ -68,6 +68,7 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
 | GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
+| POST | `/api/pair` | Appairage du téléphone : `{ code }` (QR code de l'admin, usage unique, 10 min) → `{ token, server }`. Un mauvais code ne grille pas le bon ; 404 si expiré ou déjà utilisé ; limité par adresse IP |
 | POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
 | GET | `/og/site.png?b=live\|sim\|replay` | Image d'aperçu des liens (PNG 1200 × 630, pixel-art) : logo, accroche, badge facultatif |
 | GET | `/og/route/:slug.png?b=…&v=<updatedAt>` | Image d'aperçu d'un parcours : nom, distance, D+ et profil coloré selon la pente (mise en cache un jour ; `v` change quand le parcours change) |
@@ -216,6 +217,7 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
 | GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète (sport « cycling » ; simulation recalée pour finir à son heure de fin) |
 | POST | `/api/admin/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` |
+| POST | `/api/admin/device/pairing` | Nouveau code d'appairage du téléphone (remplace le précédent) → `{ code, expiresAt, server, appLink: "quedeswatts://setup?server=…&code=…", pageUrl: "<site>/appairer#<code>" }`. Seule l'empreinte du code est rangée |
 | GET | `/api/admin/strava` | `StravaStatus` : `{ configured, clientId, linked, athleteName, linkedAt, canUpload, prefs: { rides, sims }, callbackDomain }` (jamais de secret ni de jeton) |
 | PUT | `/api/admin/strava/app` | `{ clientId, clientSecret }` (secret vide : inchangé) → `StravaStatus` |
 | DELETE | `/api/admin/strava/app` | Oublie les clés et le compte |
