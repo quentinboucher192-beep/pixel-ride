@@ -1,0 +1,112 @@
+// Données de terrain pour l'éditeur (admin seulement) : routes OpenStreetMap autour d'un morceau de parcours
+// (Overpass) et tuiles d'altitude (Terrarium). Le serveur écrit lui-même la requête Overpass à partir d'une
+// ligne validée, garde les réponses en cache et essaie plusieurs serveurs Overpass.
+import { CLIMB_QUERY_MAX_POINTS, isPng, lineLength, overpassRoadsQuery } from '@pixel-ride/shared';
+import type { Context } from 'hono';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { AppEnv, Env } from '../env';
+import { readJson } from '../lib/schemas';
+import { fail } from '../lib/util';
+
+export const terrainRoutes = new Hono<AppEnv>();
+
+const UA = 'QueDesWatts/1.0 (+https://quedeswatts.com; recherche de cotes)';
+const OVERPASS_SERVERS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+const DEM_SERVER = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+/** Morceau de parcours le plus long accepté par requête (m). */
+const MAX_LINE_M = 60_000;
+
+function overpassServers(env: Env): string[] {
+  const list = (env.OVERPASS_BASE ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return list.length ? list : OVERPASS_SERVERS;
+}
+
+const lineSchema = z.object({
+  line: z
+    .array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]))
+    .min(2)
+    .max(CLIMB_QUERY_MAX_POINTS),
+});
+
+async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Clé de cache (adresse jamais servie telle quelle). */
+function cacheKey(c: Context<AppEnv>, path: string) {
+  return new Request(`${new URL(c.req.url).origin}/api/admin/terrain/cache/${path}`);
+}
+
+/** Réponse Overpass complète : du JSON avec ses éléments, sans « remark » (erreur ou délai dépassé). */
+function completeOverpass(buf: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(buf);
+  if (bytes.length < 20) return false;
+  const dec = new TextDecoder();
+  const head = dec.decode(bytes.subarray(0, 400));
+  const tail = dec.decode(bytes.subarray(Math.max(0, bytes.length - 1000))).trimEnd();
+  return head.trimStart().startsWith('{') && head.includes('"elements"') && tail.endsWith('}') && !tail.includes('"remark"');
+}
+
+terrainRoutes.post('/roads', async (c) => {
+  const { line } = await readJson(c, lineSchema);
+  if (lineLength(line) > MAX_LINE_M) fail(400, 'Morceau de parcours trop long.');
+  const query = overpassRoadsQuery(line);
+  const key = cacheKey(c, `roads/${await sha256Hex(query)}`);
+  const cache = caches.default;
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  for (const server of overpassServers(c.env)) {
+    try {
+      const res = await fetch(server, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA, Accept: 'application/json' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(150_000),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        continue;
+      }
+      const buf = await res.arrayBuffer();
+      if (!completeOverpass(buf)) continue;
+      await cache.put(key, new Response(buf, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=604800' } }));
+      return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS' } });
+    } catch {
+      // Serveur suivant.
+    }
+  }
+  fail(502, 'Le service OpenStreetMap (Overpass) ne répond pas : réessayez dans une minute.');
+});
+
+terrainRoutes.get('/dem/:z/:x/:y', async (c) => {
+  const [z, x, y] = [c.req.param('z'), c.req.param('x'), c.req.param('y')].map((v) => (/^\d{1,6}$/.test(v) ? Number(v) : NaN));
+  if (![z, x, y].every(Number.isInteger) || z < 8 || z > 14 || x >= 2 ** z || y >= 2 ** z) fail(400, 'Tuile invalide.');
+  const key = cacheKey(c, `dem/${z}/${x}/${y}`);
+  const cache = caches.default;
+  const headers = { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=604800' };
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  let res: Response;
+  try {
+    res = await fetch(`${c.env.DEM_BASE ?? DEM_SERVER}/${z}/${x}/${y}.png`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    fail(502, 'Le service des altitudes ne répond pas.');
+  }
+  // S3 répond 403 pour une tuile qui n'existe pas.
+  if (res.status === 404 || res.status === 403) fail(404, 'Tuile d’altitude absente.');
+  if (!res.ok) fail(502, 'Le service des altitudes ne répond pas.');
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (!isPng(buf) || buf.length > 2_000_000) fail(502, 'Tuile d’altitude invalide.');
+  await cache.put(key, new Response(buf, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=2592000' } }));
+  return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS' } });
+});

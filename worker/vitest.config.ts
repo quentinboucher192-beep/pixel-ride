@@ -13,6 +13,8 @@ export default defineConfig(async () => {
             DEVICE_TOKEN: 'jeton-appareil-de-test',
             ADMIN_PASSWORD: 'mot-de-passe-admin',
             OPEN_METEO_BASE: 'http://meteo.test',
+            OVERPASS_BASE: 'http://overpass1.test/api/interpreter, http://overpass2.test/api/interpreter',
+            DEM_BASE: 'http://dem.test/terrarium',
             PUBLIC_URL: 'https://velo.test',
           },
         },

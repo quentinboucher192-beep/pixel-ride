@@ -66,6 +66,7 @@ import {
 import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
+import { terrainRoutes } from './terrain';
 
 export const adminRoutes = new Hono<AppEnv>();
 
@@ -95,6 +96,9 @@ adminRoutes.post('/logout', (c) => {
 adminRoutes.get('/mode', (c) => c.json({ mode: adminMode(c.env) }));
 
 adminRoutes.use('*', requireAdmin);
+
+// Routes et relief autour d'un parcours (côtes de l'éditeur).
+adminRoutes.route('/terrain', terrainRoutes);
 
 adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
 

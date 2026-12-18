@@ -36,5 +36,20 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const n = new URL(url).searchParams.get('latitude')!.split(',').length;
     return Response.json({ elevation: Array.from({ length: n }, (_, i) => 200 + i) });
   }
+  // Overpass simulé : le premier serveur est surchargé, le second répond (sauf « panne » dans la requête).
+  if (url.startsWith('http://overpass1.test/')) return new Response('surcharge', { status: 504 });
+  if (url.startsWith('http://overpass2.test/')) {
+    const g = globalThis as unknown as { __overpassQueries?: string[] };
+    const query = new URLSearchParams(String(init?.body ?? '')).get('data') ?? '';
+    (g.__overpassQueries ??= []).push(query);
+    // Coordonnées 0,0 : délai dépassé (réponse partielle avec « remark »).
+    if (query.includes(',0,0,')) return new Response('{"elements":[],\n"remark": "runtime error: Query timed out"\n}');
+    return new Response(JSON.stringify({ version: 0.6, elements: [{ type: 'way', id: 1, tags: { highway: 'tertiary' }, geometry: [] }] }));
+  }
+  // Tuiles d'altitude simulées : y = 0 n'existe pas.
+  if (url.startsWith('http://dem.test/terrarium/')) {
+    if (url.endsWith('/0.png')) return new Response('absente', { status: 403 });
+    return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
+  }
   return realFetch(input, init);
 }) as typeof fetch;

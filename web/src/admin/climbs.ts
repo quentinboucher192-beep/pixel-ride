@@ -1,0 +1,111 @@
+// Recherche des côtes autour d'un parcours (éditeur) : routes OpenStreetMap par morceaux de parcours,
+// tuiles d'altitude, puis détection dans le navigateur. Résultat gardé en mémoire par parcours.
+import {
+  chainRoads,
+  decodePng,
+  demTilesFor,
+  emptyOsmData,
+  findClimbs,
+  mergeOverpass,
+  routeQueryLines,
+  TerrariumDem,
+  type FoundClimb,
+  type RouteProfile,
+} from '@pixel-ride/shared';
+import { ApiError } from '../lib/api';
+import { adminApi } from './ui';
+
+export interface ClimbProgress {
+  step: 'routes' | 'relief' | 'calcul';
+  done: number;
+  total: number;
+}
+
+export function progressText(p: ClimbProgress): string {
+  if (p.step === 'routes') return `Routes OpenStreetMap : morceau ${Math.min(p.done + 1, p.total)} sur ${p.total}…`;
+  if (p.step === 'relief') return `Relief : ${p.done} tuiles sur ${p.total}…`;
+  return `Calcul des côtes : ${p.total ? Math.round((p.done / p.total) * 100) : 0} %…`;
+}
+
+/** Au-delà, la zone est trop grande pour être chargée d'un coup. */
+const MAX_TILES = 900;
+const memo = new Map<string, FoundClimb[]>();
+
+export function climbsKey(routeId: string, p: RouteProfile): string {
+  const mid = p.lat.length >> 1;
+  return `${routeId}:${Math.round(p.totalDist)}:${p.lat.length}:${p.lat[mid].toFixed(5)},${p.lon[mid].toFixed(5)}`;
+}
+
+export function cachedClimbs(key: string): FoundClimb[] | null {
+  return memo.get(key) ?? null;
+}
+
+function aborted(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException('Recherche annulée.', 'AbortError');
+}
+
+async function loadTile(z: number, x: number, y: number, signal: AbortSignal): Promise<Uint8Array | null> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`/api/admin/terrain/dem/${z}/${x}/${y}`, { credentials: 'same-origin', signal });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      if (attempt >= 2) throw new ApiError(0, 'Pas de connexion au serveur. Vérifiez le réseau.');
+      continue;
+    }
+    if (res.status === 404) return null;
+    if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    // Erreur passagère du service d'altitudes : on réessaie deux fois.
+    if (res.status >= 500 && attempt < 2) continue;
+    throw new ApiError(res.status, data.error ?? `Erreur ${res.status}.`);
+  }
+}
+
+export async function searchClimbs(key: string, profile: RouteProfile, onProgress: (p: ClimbProgress) => void, signal: AbortSignal): Promise<FoundClimb[]> {
+  const hit = memo.get(key);
+  if (hit) return hit;
+  const lines = routeQueryLines(profile);
+  const data = emptyOsmData();
+  for (let i = 0; i < lines.length; i++) {
+    onProgress({ step: 'routes', done: i, total: lines.length });
+    mergeOverpass(data, await adminApi<unknown>('/terrain/roads', { body: { line: lines[i] }, signal }));
+  }
+  aborted(signal);
+  const chains = chainRoads(data.roads);
+  const dem = new TerrariumDem();
+  const tiles = demTilesFor(chains, dem.z);
+  if (tiles.length > MAX_TILES) throw new Error('Zone trop grande pour chercher les côtes (parcours trop long).');
+  let next = 0;
+  let done = 0;
+  onProgress({ step: 'relief', done: 0, total: tiles.length });
+  const worker = async () => {
+    while (next < tiles.length) {
+      const t = tiles[next++];
+      const bytes = await loadTile(dem.z, t.x, t.y, signal);
+      let png = null;
+      if (bytes) {
+        try {
+          png = await decodePng(bytes);
+        } catch {
+          png = null;
+        }
+      }
+      dem.set(t.x, t.y, png);
+      onProgress({ step: 'relief', done: ++done, total: tiles.length });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, tiles.length) }, worker));
+  aborted(signal);
+  const climbs = await findClimbs(data, dem.at, profile, {
+    chains,
+    tick: async (d, total) => {
+      onProgress({ step: 'calcul', done: d, total });
+      await new Promise((r) => setTimeout(r, 0));
+      aborted(signal);
+    },
+  });
+  memo.set(key, climbs);
+  return climbs;
+}

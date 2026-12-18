@@ -190,6 +190,73 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(page.locator('.topbar .admin-tag')).toHaveText('(ADMIN)');
   });
 
+  test('côtes autour du parcours : surlignées sur la carte, cliquables, avec leurs statistiques', async ({ page, baseURL }) => {
+    // Session admin déjà ouverte (la connexion est limitée à 10 essais par minute).
+    const [name, value] = [cookie.slice(0, cookie.indexOf('=')), cookie.slice(cookie.indexOf('=') + 1)];
+    await page.context().addCookies([{ name, value, url: baseURL! }]);
+    await page.goto(`/admin/#/routes/${routeId}`);
+    await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
+    await page.getByRole('button', { name: 'CÔTES' }).click();
+    const panel = page.locator('.climbs-panel');
+    // Faux terrain (e2e/server.mjs) : la D 99 franchit la colline de Mont-Test, une côte par versant.
+    await expect(panel.getByRole('heading', { name: 'CÔTES AUTOUR DU PARCOURS · 2' })).toBeVisible({ timeout: 20_000 });
+    const items = panel.locator('.climb-item');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText(/Côte de Mont-Test \(versant (est|ouest)\)/);
+    await expect(items.nth(0)).toContainText(/D\+ 1\d\d\sm/);
+    const map = page.locator('.admin-map .map');
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    await expect(panel).toContainText('© contributeurs OpenStreetMap');
+
+    // Clic dans la liste : la carte se cadre sur la côte et sa fiche s'affiche sous la carte.
+    await items.filter({ hasText: 'versant ouest' }).click();
+    const card = page.locator('.climb-card');
+    await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant ouest)' })).toBeVisible();
+    await expect(card).toContainText('D 99 · Route du Mont');
+    await expect(card).toContainText(/Pente moyenne\s*\+\d+,\d\s%/);
+    await expect(card).toContainText(/Altitude\s*3\d\d\sm → 4[56]\d\sm/);
+    await expect(card).toContainText(/Cotation\s*(4e|3e) catégorie/);
+    await expect(card).toContainText(/Versant\s*ouest/);
+    await expect(card).toContainText(/Parcours\s*à \d/);
+    await expect(card.locator('svg.climb-profile polygon').first()).toBeVisible();
+    await expect(page.locator('.leaflet-tooltip', { hasText: /^PIED 3\d\d\sm$/ })).toBeVisible();
+    await expect(page.locator('.leaflet-tooltip', { hasText: /^SOMMET 4\d\d\sm$/ })).toBeVisible();
+    await card.getByRole('button', { name: 'Fermer la fiche de la côte' }).click();
+    await expect(card).toBeHidden();
+
+    // Clic sur la carte, sur l'autre côte : la D 99 file vers l'est depuis le sommet, à la hauteur des repères.
+    // (La carte est cadrée sur le versant ouest : le versant est commence au repère SOMMET.)
+    await items.filter({ hasText: 'versant ouest' }).click();
+    await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant ouest)' })).toBeVisible();
+    await page.waitForTimeout(800); // fin du cadrage animé
+    const ends = page.locator('.admin-map path.climb-end');
+    await expect(ends).toHaveCount(2);
+    const [foot, top] = await ends.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })));
+    expect(Math.abs(foot.y - top.y)).toBeLessThan(3);
+    expect(top.x).toBeGreaterThan(foot.x);
+    await page.mouse.move(top.x + 50, top.y);
+    await expect(page.locator('.leaflet-tooltip', { hasText: 'Côte de Mont-Test (versant est) · 1,9' })).toBeVisible();
+    await page.mouse.click(top.x + 50, top.y);
+    await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant est)' })).toBeVisible();
+    await expect(items.filter({ hasText: 'versant est' })).toHaveAttribute('aria-pressed', 'true');
+    // Un clic à côté des côtes ne change rien.
+    await page.mouse.click(top.x + 50, top.y + 60);
+    await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant est)' })).toBeVisible();
+
+    // Filtres : D+ minimum trop haut, plus rien sur la carte ni dans la liste ; FERMER efface tout.
+    await panel.getByLabel('D+ minimum').selectOption('300');
+    await expect(panel).toContainText('Aucune côte avec ces filtres.');
+    await expect(map).toHaveAttribute('data-climbs', '0');
+    await expect(card).toBeHidden();
+    await panel.getByLabel('D+ minimum').selectOption('40');
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    await panel.getByRole('button', { name: 'FERMER' }).click();
+    await expect(map).toHaveAttribute('data-climbs', '0');
+    // Réouverture : résultat gardé en mémoire, sans nouvelle recherche.
+    await page.getByRole('button', { name: 'CÔTES' }).click();
+    await expect(items).toHaveCount(2);
+  });
+
   test('export GPX du parcours', async ({ page }) => {
     await openEditor(page);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'EXPORTER EN GPX' }).click()]);

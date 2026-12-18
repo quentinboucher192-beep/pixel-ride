@@ -807,3 +807,52 @@ describe('image d’aperçu', () => {
     }
   });
 });
+
+describe('terrain autour du parcours (côtes de l’éditeur)', () => {
+  const queries = () => (globalThis as unknown as { __overpassQueries?: string[] }).__overpassQueries ?? [];
+
+  it('réservé à l’admin ; requête Overpass écrite par le serveur, serveur de secours, cache', async () => {
+    const line = [
+      [45.1, 5.1],
+      [45.2, 5.15],
+    ];
+    expect((await json('/api/admin/terrain/roads', { method: 'POST', json: { line } })).status).toBe(401);
+    expect((await api('/api/admin/terrain/dem/12/2113/1468')).status).toBe(401);
+    const h = adminHeaders(await editorAdminCookie());
+    const post = (body: unknown) => json('/api/admin/terrain/roads', { method: 'POST', json: body, headers: h });
+    // Lignes refusées : un seul point, coordonnées impossibles, morceau trop long, requête Overpass fournie par le client.
+    expect((await post({ line: [[45, 5]] })).status).toBe(400);
+    expect((await post({ line: [[95, 5], [45, 5]] })).status).toBe(400);
+    expect((await post({ line: [[45, 5], [46, 5]] })).status).toBe(400);
+    expect((await post({ query: 'out;' })).status).toBe(400);
+    const before = queries().length;
+    const r = await post({ line });
+    expect(r.status).toBe(200);
+    expect(r.body.elements).toHaveLength(1);
+    expect(queries()).toHaveLength(before + 1);
+    const q = queries()[before];
+    expect(q).toContain('(around:10000,45.1,5.1,45.2,5.15)');
+    expect(q).toContain('way[highway~');
+    // Même morceau : servi par le cache, sans nouvelle requête.
+    const again = await api('/api/admin/terrain/roads', { method: 'POST', json: { line }, headers: h });
+    expect(again.status).toBe(200);
+    expect(again.headers.get('X-Cache')).toBe('HIT');
+    expect(queries()).toHaveLength(before + 1);
+    // Réponse incomplète (délai dépassé côté Overpass) : erreur, rien en cache.
+    const bad = await post({ line: [[0, 0], [0, 0.1]] });
+    expect(bad.status).toBe(502);
+    expect(bad.body.error).toMatch(/Overpass/);
+  });
+
+  it('tuiles d’altitude : bornes vérifiées, tuile absente, PNG relayé', async () => {
+    const h = adminHeaders(await editorAdminCookie());
+    const tile = await api('/api/admin/terrain/dem/12/2113/1468', { headers: h });
+    expect(tile.status).toBe(200);
+    expect(tile.headers.get('Content-Type')).toBe('image/png');
+    expect(new Uint8Array(await tile.arrayBuffer()).slice(1, 4)).toEqual(new Uint8Array([80, 78, 71]));
+    for (const bad of ['/dem/20/1/1', '/dem/12/5000/1', '/dem/12/-1/1', '/dem/12/1/abc']) {
+      expect((await api(`/api/admin/terrain${bad}`, { headers: h })).status).toBe(400);
+    }
+    expect((await api('/api/admin/terrain/dem/12/1/0', { headers: h })).status).toBe(404);
+  });
+});

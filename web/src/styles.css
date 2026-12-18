@@ -1505,3 +1505,61 @@ table.admin th {
 .table-wrap {
   overflow-x: auto;
 }
+/* Côtes autour du parcours : fiche de la côte choisie (sous la carte) et liste. */
+.climb-card h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.climb-card .row > .grow {
+  flex: 1 1 160px;
+}
+.climb-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 6px 14px;
+  margin: 0;
+}
+.climb-stats > div {
+  min-width: 0;
+}
+.climb-stats dt {
+  font-family: var(--font-title);
+  font-size: 10px;
+  color: var(--mist);
+}
+.climb-stats dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.climb-profile {
+  display: block;
+  width: 100%;
+  height: 80px;
+  background: var(--night);
+  border: 2px solid var(--ink);
+}
+.climbs-list .climb-item {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.climbs-list .climb-item:hover {
+  border-color: var(--snow);
+}
+.climbs-list .climb-item.focused {
+  border-color: var(--sun);
+}
+.climbs-list .climb-item:focus-visible {
+  outline: 3px dashed var(--cyan);
+  outline-offset: 2px;
+}
+.small-print {
+  font-size: 16px;
+}
+.climbs-panel .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}

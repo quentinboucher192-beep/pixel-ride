@@ -26,6 +26,10 @@ export interface Env {
   PUBLIC_URL?: string;
   /** Base de l'API Open-Meteo (modifiable pour les tests). */
   OPEN_METEO_BASE?: string;
+  /** Serveurs Overpass (OpenStreetMap) séparés par des virgules (modifiable pour les tests). */
+  OVERPASS_BASE?: string;
+  /** Base des tuiles d'altitude Terrarium (modifiable pour les tests). */
+  DEM_BASE?: string;
 }
 
 export type AppEnv = {

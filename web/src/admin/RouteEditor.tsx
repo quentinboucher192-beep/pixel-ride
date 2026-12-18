@@ -17,6 +17,7 @@ import {
   type AutoSegment,
   type ClimbSuggestion,
   type CompactProfile,
+  type FoundClimb,
   type Segment,
   type SegmentKind,
 } from '@pixel-ride/shared';
@@ -25,6 +26,7 @@ import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
 import { SegmentSortBar, sortSegments, useSegmentSort } from '../pages/SegmentSort';
 import { AutoSegmentsPanel } from './AutoSegments';
+import { ClimbCard, ClimbsPanel } from './ClimbsPanel';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
@@ -88,6 +90,11 @@ export function RouteEditor({ id }: { id: string }) {
   const [autoOpen, setAutoOpen] = useState(false);
   const [autoPreview, setAutoPreview] = useState<Segment[] | null>(null);
   const [segSort, setSegSort] = useSegmentSort('editeur');
+  // Côtes autour du parcours : panneau ouvert, côtes affichées sur la carte, côte choisie.
+  const [climbsOpen, setClimbsOpen] = useState(false);
+  const [shownClimbs, setShownClimbs] = useState<FoundClimb[] | null>(null);
+  const [climb, setClimb] = useState<FoundClimb | null>(null);
+  const mapBox = useRef<HTMLDivElement>(null);
   const mapApi = useRef<EditorMapApi | null>(null);
   const profileApi = useRef<ProfileSelectApi | null>(null);
   const checkpoints = useMemo(() => (data ? [...data.checkpoints].sort((a, b) => a.distM - b.distM) : []), [data?.checkpoints]);
@@ -245,6 +252,17 @@ export function RouteEditor({ id }: { id: string }) {
             >
               DÉTECTER
             </button>
+            <button
+              class={`btn small ${climbsOpen ? 'on' : 'secondary'}`}
+              onClick={() => {
+                setClimbsOpen(!climbsOpen);
+                setClimb(null);
+              }}
+              aria-pressed={climbsOpen}
+              title="Côtes praticables à vélo à moins de 10 km du parcours : sur la carte, cliquables"
+            >
+              CÔTES
+            </button>
             <button class="btn small blue" onClick={() => setEditingTrack(true)}>
               MODIFIER LE TRACÉ
             </button>
@@ -254,7 +272,7 @@ export function RouteEditor({ id }: { id: string }) {
               {tool === 'none' && 'Glissez un drapeau pour le déplacer le long du tracé ; glissez sur le profil pour créer un segment.'}
             </span>
           </div>
-          <div class="admin-map">
+          <div class="admin-map" ref={mapBox}>
             <EditorMap
               profile={profile}
               color={route.color}
@@ -264,6 +282,10 @@ export function RouteEditor({ id }: { id: string }) {
               draftRange={draftSeg}
               highlight={focus ? { startM: focus.startM, endM: focus.endM, color: focus.color, labels: pinned?.key === focus.key } : null}
               apiRef={mapApi}
+              climbs={climbsOpen ? shownClimbs : null}
+              selectedClimb={climbsOpen ? climb : null}
+              onSelectClimb={setClimb}
+              climbsInert={tool !== 'none'}
               onClick={onMapClick}
               onMoveCheckpoint={(cp, distM) => void act.run(async () => {
                 await adminApi(`/checkpoints/${cp.id}`, { method: 'PATCH', body: { distM } });
@@ -271,6 +293,7 @@ export function RouteEditor({ id }: { id: string }) {
               }, `« ${cp.name} » déplacé à km ${km(distM)}.`)}
             />
           </div>
+          {climbsOpen && climb && <ClimbCard c={climb} onZoom={() => mapApi.current?.fitPath(climb.path)} onClose={() => setClimb(null)} />}
           <ProfileSelect
             profile={profile}
             checkpoints={checkpoints}
@@ -294,6 +317,26 @@ export function RouteEditor({ id }: { id: string }) {
                 </button>
               )}
             </div>
+          )}
+
+          {climbsOpen && (
+            <ClimbsPanel
+              routeId={route.id}
+              profile={profile}
+              selectedId={climb?.id ?? null}
+              onSelect={(c, fromList) => {
+                setClimb(c);
+                if (c && fromList) {
+                  mapApi.current?.fitPath(c.path);
+                  mapBox.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+                }
+              }}
+              onShown={setShownClimbs}
+              onClose={() => {
+                setClimbsOpen(false);
+                setClimb(null);
+              }}
+            />
           )}
 
           {autoOpen && (

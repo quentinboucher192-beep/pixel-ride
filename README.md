@@ -20,6 +20,16 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Côtes autour du parcours (bouton CÔTES de l'éditeur)** : toutes les montées des routes revêtues
+  ouvertes aux vélos à moins de 10 km du tracé sont surlignées sur la carte (couleur selon le type :
+  montée, grosse montée, raidard). Un clic sur une côte, sur la carte ou dans la liste, la choisit et
+  affiche sa fiche sous la carte : longueur, D+, pente moyenne et max, altitudes du pied et du sommet,
+  cotation (barème longueur × pente, de la 4e catégorie au hors catégorie), versant, route, position par
+  rapport au parcours (montée ou descendue par le parcours, ou distance au tracé) et profil coloré selon la
+  pente. Filtres (types, D+ minimum) et tri. Les routes viennent d'OpenStreetMap (Overpass), le relief des
+  tuiles d'altitude Terrarium ; les côtes sont nommées d'après le col ou le lieu habité au sommet
+  (« Côte de … », versant précisé si deux côtes ont le même nom). Les ponts et tunnels ne créent pas de
+  fausse côte.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
   rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
   s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone
