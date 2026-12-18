@@ -26,8 +26,10 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   affiche sa fiche sous la carte : longueur, D+, pente moyenne et max, altitudes du pied et du sommet,
   cotation (barème longueur × pente, de la 4e catégorie au hors catégorie), versant, route, position par
   rapport au parcours (montée ou descendue par le parcours, ou distance au tracé) et profil coloré selon la
-  pente. Filtres (types, D+ minimum) et tri. Les routes viennent d'OpenStreetMap (Overpass), le relief des
-  tuiles d'altitude Terrarium ; les côtes sont nommées d'après le col ou le lieu habité au sommet
+  pente. Filtres (types, D+ minimum) et tri. Les routes viennent d'OpenStreetMap (Overpass) ; le relief, en
+  France, du RGE ALTI® de l'IGN (modèle du terrain sans les arbres ni les bâtiments : pentes fiables, pente
+  max mesurée sur 100 m), ailleurs des tuiles Terrarium (approchées, pente max sur 200 m) ; la fiche indique
+  le relief utilisé. Les côtes sont nommées d'après le col ou le lieu habité au sommet
   (« Côte de … », versant précisé si deux côtes ont le même nom). Les ponts et tunnels ne créent pas de
   fausse côte. Les rues des villes et villages sont en option (très nombreuses près des villes : recherche
   bien plus longue). Routes gardées 30 jours (R2) ; si les serveurs OpenStreetMap sont occupés, la page

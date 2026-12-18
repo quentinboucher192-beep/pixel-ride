@@ -1,14 +1,21 @@
 // Recherche des côtes autour d'un parcours (éditeur) : routes OpenStreetMap par morceaux de parcours,
-// tuiles d'altitude, puis détection dans le navigateur. Résultat gardé en mémoire par parcours.
+// relief (IGN en France, Terrarium ailleurs), puis détection dans le navigateur. Résultat gardé en
+// mémoire par parcours.
 import {
   chainRoads,
+  decodeElevationTile,
   decodePng,
+  DEM_ZOOM,
   demTilesFor,
   emptyOsmData,
   findClimbs,
+  IGN_ZOOM,
+  IgnDem,
+  ignTileFor,
   mergeOverpass,
   routeQueryLines,
   TerrariumDem,
+  tileXY,
   type FoundClimb,
   type RouteProfile,
 } from '@pixel-ride/shared';
@@ -16,7 +23,7 @@ import { ApiError } from '../lib/api';
 import { adminApi } from './ui';
 
 export interface ClimbProgress {
-  step: 'routes' | 'relief' | 'calcul';
+  step: 'routes' | 'ign' | 'relief' | 'calcul';
   done: number;
   total: number;
   /** Serveurs OpenStreetMap occupés : secondes avant le prochain essai, et numéro de cet essai. */
@@ -34,13 +41,22 @@ export function progressText(p: ClimbProgress): string {
     if (p.wait != null) return `${head}. Serveurs OpenStreetMap saturés : nouvel essai dans ${p.wait} s (essai ${p.attempt} sur ${ROAD_ATTEMPTS})…`;
     return `${head}…`;
   }
-  if (p.step === 'relief') return `Relief : ${p.done} tuiles sur ${p.total}…`;
+  if (p.step === 'ign') return `Relief IGN : ${p.done} tuiles sur ${p.total}…`;
+  if (p.step === 'relief') return `Relief hors de France : ${p.done} tuiles sur ${p.total}…`;
   return `Calcul des côtes : ${p.total ? Math.round((p.done / p.total) * 100) : 0} %…`;
 }
 
-/** Au-delà, la zone est trop grande pour être chargée d'un coup. */
+/** Au-delà, la zone est trop grande pour être chargée d'un coup (tuiles IGN ~3 fois plus petites). */
 const MAX_TILES = 900;
-const memo = new Map<string, FoundClimb[]>();
+const MAX_IGN_TILES = 2500;
+
+export interface ClimbSearch {
+  climbs: FoundClimb[];
+  /** Tuiles IGN qui n'ont pas pu être lues (relief Terrarium à la place). */
+  ignFailed: number;
+}
+
+const memo = new Map<string, ClimbSearch>();
 
 export function climbsKey(routeId: string, p: RouteProfile, streets: boolean): string {
   const mid = p.lat.length >> 1;
@@ -79,7 +95,7 @@ async function loadRoads(line: [number, number][], streets: boolean, progress: (
   }
 }
 
-export function cachedClimbs(key: string): FoundClimb[] | null {
+export function cachedClimbs(key: string): ClimbSearch | null {
   return memo.get(key) ?? null;
 }
 
@@ -87,23 +103,37 @@ function aborted(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Recherche annulée.', 'AbortError');
 }
 
-async function loadTile(z: number, x: number, y: number, signal: AbortSignal): Promise<Uint8Array | null> {
+/** Tuile d'altitude relayée par le serveur ; null si elle n'existe pas (404). */
+async function loadTile(path: string, signal: AbortSignal): Promise<Uint8Array | null> {
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
-      res = await fetch(`/api/admin/terrain/dem/${z}/${x}/${y}`, { credentials: 'same-origin', signal });
+      res = await fetch(`/api/admin/terrain/${path}`, { credentials: 'same-origin', signal });
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
       if (attempt >= 2) throw new ApiError(0, 'Pas de connexion au serveur. Vérifiez le réseau.');
+      await sleep(1000 * (attempt + 1), signal);
       continue;
     }
     if (res.status === 404) return null;
     if (res.ok) return new Uint8Array(await res.arrayBuffer());
     const data = (await res.json().catch(() => ({}))) as { error?: string };
-    // Erreur passagère du service d'altitudes : on réessaie deux fois.
-    if (res.status >= 500 && attempt < 2) continue;
+    // Erreur passagère du service d'altitudes : on réessaie deux fois, un peu plus tard.
+    if ((res.status >= 500 || res.status === 429) && attempt < 2) {
+      await sleep(1000 * (attempt + 1), signal);
+      continue;
+    }
     throw new ApiError(res.status, data.error ?? `Erreur ${res.status}.`);
   }
+}
+
+/** Traite des éléments à plusieurs à la fois. */
+async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await run(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
 }
 
 export async function searchClimbs(
@@ -112,7 +142,7 @@ export async function searchClimbs(
   streets: boolean,
   onProgress: (p: ClimbProgress) => void,
   signal: AbortSignal,
-): Promise<FoundClimb[]> {
+): Promise<ClimbSearch> {
   const hit = memo.get(key);
   if (hit) return hit;
   const lines = routeQueryLines(profile);
@@ -134,38 +164,66 @@ export async function searchClimbs(
   await Promise.all(Array.from({ length: Math.min(2, lines.length) }, fetcher));
   aborted(signal);
   const chains = chainRoads(data.roads);
-  const dem = new TerrariumDem();
-  const tiles = demTilesFor(chains, dem.z);
-  if (tiles.length > MAX_TILES) throw new Error('Zone trop grande pour chercher les côtes (parcours trop long).');
-  let next = 0;
+
+  // 1. Relief de l'IGN (modèle de terrain sans les arbres) partout où il existe.
+  const ign = new IgnDem(IGN_ZOOM);
+  const ignTiles = demTilesFor(chains, IGN_ZOOM, (la, lo) => ignTileFor(la, lo));
+  if (ignTiles.length > MAX_IGN_TILES) throw new Error('Zone trop grande pour chercher les côtes (parcours trop long).');
   let done = 0;
-  onProgress({ step: 'relief', done: 0, total: tiles.length });
-  const worker = async () => {
-    while (next < tiles.length) {
-      const t = tiles[next++];
-      const bytes = await loadTile(dem.z, t.x, t.y, signal);
-      let png = null;
-      if (bytes) {
-        try {
-          png = await decodePng(bytes);
-        } catch {
-          png = null;
-        }
-      }
-      dem.set(t.x, t.y, png);
-      onProgress({ step: 'relief', done: ++done, total: tiles.length });
+  let ignFailed = 0;
+  onProgress({ step: 'ign', done: 0, total: ignTiles.length });
+  await pool(ignTiles, 6, async (t) => {
+    let values: Float32Array | null = null;
+    try {
+      const bytes = await loadTile(`ign/${IGN_ZOOM}/${t.x}/${t.y}`, signal);
+      if (bytes) values = (await decodeElevationTile(bytes)).values;
+    } catch (e) {
+      // Service de l'IGN indisponible : le relief Terrarium prend le relais sur cette tuile.
+      if ((e as Error).name === 'AbortError') throw e;
+      ignFailed++;
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(6, tiles.length) }, worker));
+    ign.set(t.x, t.y, values);
+    onProgress({ step: 'ign', done: ++done, total: ignTiles.length });
+  });
   aborted(signal);
-  const climbs = await findClimbs(data, dem.at, profile, {
+  const hasIgn = (la: number, lo: number) => Number.isFinite(ign.at(la, lo));
+
+  // 2. Ailleurs (hors de France, tuile IGN manquante) : tuiles Terrarium.
+  const ter = new TerrariumDem(DEM_ZOOM);
+  const terTiles = demTilesFor(chains, DEM_ZOOM, (la, lo, z) => (hasIgn(la, lo) ? null : tileXY(la, lo, z)));
+  if (terTiles.length > MAX_TILES) throw new Error('Zone trop grande pour chercher les côtes (parcours trop long).');
+  done = 0;
+  if (terTiles.length) onProgress({ step: 'relief', done: 0, total: terTiles.length });
+  await pool(terTiles, 6, async (t) => {
+    const bytes = await loadTile(`dem/${DEM_ZOOM}/${t.x}/${t.y}`, signal);
+    let png = null;
+    if (bytes) {
+      try {
+        png = await decodePng(bytes);
+      } catch {
+        png = null;
+      }
+    }
+    ter.set(t.x, t.y, png);
+    onProgress({ step: 'relief', done: ++done, total: terTiles.length });
+  });
+  aborted(signal);
+
+  const eleAt = (la: number, lo: number) => {
+    const v = ign.at(la, lo);
+    return Number.isFinite(v) ? v : ter.at(la, lo);
+  };
+  const climbs = await findClimbs(data, eleAt, profile, {
     chains,
+    preciseAt: hasIgn,
     tick: async (d, total) => {
       onProgress({ step: 'calcul', done: d, total });
       await new Promise((r) => setTimeout(r, 0));
       aborted(signal);
     },
   });
-  memo.set(key, climbs);
-  return climbs;
+  const result = { climbs, ignFailed };
+  // Relief incomplet : pas gardé en mémoire, une nouvelle recherche redemandera les tuiles de l'IGN.
+  if (!ignFailed) memo.set(key, result);
+  return result;
 }

@@ -214,7 +214,10 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant ouest)' })).toBeVisible();
     await expect(card).toContainText('D 99 · Route du Mont');
     await expect(card).toContainText(/Pente moyenne\s*\+\d+,\d\s%/);
+    // Altitudes du relief IGN (colline de 160 m ; les tuiles Terrarium n'en donnent que 60).
     await expect(card).toContainText(/Altitude\s*3\d\d\sm → 4[56]\d\sm/);
+    await expect(card).toContainText(/Relief\s*IGN/);
+    await expect(card).toContainText('Pente max (sur 100 m)');
     await expect(card).toContainText(/Cotation\s*(4e|3e) catégorie/);
     await expect(card).toContainText(/Versant\s*ouest/);
     await expect(card).toContainText(/Parcours\s*à \d/);

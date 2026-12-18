@@ -1,7 +1,7 @@
 // Données de terrain pour l'éditeur (admin seulement) : routes OpenStreetMap autour d'un morceau de parcours
 // (Overpass) et tuiles d'altitude (Terrarium). Le serveur écrit lui-même la requête Overpass à partir d'une
 // ligne validée, garde les réponses en cache et essaie plusieurs serveurs Overpass.
-import { CLIMB_QUERY_MAX_POINTS, isPng, lineLength, overpassRoadsQuery } from '@pixel-ride/shared';
+import { CLIMB_QUERY_MAX_POINTS, encodeElevationTile, isPng, lineLength, overpassRoadsQuery, readBilTile } from '@pixel-ride/shared';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -27,6 +27,9 @@ const OVERPASS_BUDGET_MS = 120_000;
 /** Durée de conservation des routes d'un morceau de parcours (R2). */
 const ROADS_TTL_MS = 30 * 86_400_000;
 const DEM_SERVER = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+/** Géoplateforme de l'IGN : altitudes RGE ALTI (modèle de terrain) en tuiles BIL float32, grille WGS84G. */
+const IGN_SERVER = 'https://data.geopf.fr/wmts';
+const IGN_LAYER = 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES';
 /** Morceau de parcours le plus long accepté par requête (m). */
 const MAX_LINE_M = 60_000;
 
@@ -152,4 +155,62 @@ terrainRoutes.get('/dem/:z/:x/:y', async (c) => {
   if (!isPng(buf) || buf.length > 2_000_000) fail(502, 'Tuile d’altitude invalide.');
   await cache.put(key, new Response(buf, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=2592000' } }));
   return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS' } });
+});
+
+// Tuile d'altitude IGN (France), convertie au format compact (décimètres, ~4 fois plus léger que le BIL).
+// 404 hors de la couverture de l'IGN : le navigateur prend alors les tuiles Terrarium.
+terrainRoutes.get('/ign/:z/:x/:y', async (c) => {
+  const [z, x, y] = [c.req.param('z'), c.req.param('x'), c.req.param('y')].map((v) => (/^\d{1,6}$/.test(v) ? Number(v) : NaN));
+  if (![z, x, y].every(Number.isInteger) || z < 6 || z > 14 || x >= 2 ** (z + 1) || y >= 2 ** z) fail(400, 'Tuile invalide.');
+  const key = cacheKey(c, `ign/${z}/${x}/${y}`);
+  const cache = caches.default;
+  const headers = { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=604800' };
+  const hit = await cache.match(key);
+  if (hit) {
+    if (hit.headers.get('X-Empty')) fail(404, 'Pas d’altitude IGN ici.');
+    return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  }
+  const q = new URLSearchParams({
+    SERVICE: 'WMTS',
+    REQUEST: 'GetTile',
+    VERSION: '1.0.0',
+    LAYER: IGN_LAYER,
+    STYLE: 'normal',
+    TILEMATRIXSET: 'WGS84G',
+    TILEMATRIX: String(z),
+    TILEROW: String(y),
+    TILECOL: String(x),
+    FORMAT: 'image/x-bil;bits=32',
+  });
+  let res: Response;
+  try {
+    res = await fetch(`${c.env.IGN_BASE ?? IGN_SERVER}?${q}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    fail(502, 'Le service des altitudes de l’IGN ne répond pas.');
+  }
+  const empty = async () => {
+    await cache.put(key, new Response('', { headers: { 'X-Empty': '1', 'Cache-Control': 'public, max-age=2592000' } }));
+    fail(404, 'Pas d’altitude IGN ici.');
+  };
+  // Hors de la couche : 404, 204 ou exception WMTS « TileOutOfRange » (400). Toute autre erreur
+  // (paramètre refusé, service saturé) n'est pas mise en cache.
+  if (res.status === 404 || res.status === 204) {
+    await res.body?.cancel();
+    return empty();
+  }
+  if (res.status === 400) {
+    const text = (await res.text()).slice(0, 2000);
+    if (/TileOutOfRange/i.test(text)) return empty();
+    fail(502, 'Le service des altitudes de l’IGN refuse la demande.');
+  }
+  if (!res.ok) {
+    await res.body?.cancel();
+    fail(502, `Le service des altitudes de l’IGN répond ${res.status}.`);
+  }
+  const values = readBilTile(await res.arrayBuffer());
+  if (!values) fail(502, 'Tuile d’altitude IGN invalide.');
+  if (!values.some((v) => v > -500 && v < 6000)) return empty();
+  const out = await encodeElevationTile(values);
+  await cache.put(key, new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=2592000' } }));
+  return new Response(out, { headers: { ...headers, 'X-Cache': 'MISS' } });
 });

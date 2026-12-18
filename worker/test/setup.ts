@@ -51,5 +51,22 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (url.endsWith('/0.png')) return new Response('absente', { status: 403 });
     return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
   }
+  // Altitudes IGN simulées (BIL float32 gros-boutiste), selon la colonne demandée.
+  if (url.startsWith('http://ign.test/wmts?')) {
+    const q = new URL(url).searchParams;
+    ((globalThis as { __ignRequests?: string[] }).__ignRequests ??= []).push(url);
+    const col = Number(q.get('TILECOL'));
+    const tile = (v: (i: number) => number) => {
+      const buf = new ArrayBuffer(256 * 256 * 4);
+      const view = new DataView(buf);
+      for (let i = 0; i < 256 * 256; i++) view.setFloat32(i * 4, v(i), false);
+      return new Response(buf, { headers: { 'Content-Type': 'image/x-bil;bits=32' } });
+    };
+    if (col === 4001) return new Response('<ExceptionReport><Exception exceptionCode="TileOutOfRange"/></ExceptionReport>', { status: 400 });
+    if (col === 4002) return new Response('<ExceptionReport><Exception exceptionCode="InvalidParameterValue" locator="STYLE"/></ExceptionReport>', { status: 400 });
+    if (col === 4003) return tile(() => -99999);
+    if (col === 4004) return new Response('indisponible', { status: 503 });
+    return tile((i) => 150 + (i % 256) * 0.5 + Math.floor(i / 256) * 0.25);
+  }
   return realFetch(input, init);
 }) as typeof fetch;

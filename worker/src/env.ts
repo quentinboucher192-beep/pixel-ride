@@ -30,6 +30,8 @@ export interface Env {
   OVERPASS_BASE?: string;
   /** Base des tuiles d'altitude Terrarium (modifiable pour les tests). */
   DEM_BASE?: string;
+  /** Base WMTS des altitudes de l'IGN (modifiable pour les tests). */
+  IGN_BASE?: string;
 }
 
 export type AppEnv = {

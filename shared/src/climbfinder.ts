@@ -338,19 +338,19 @@ export function tileXY(lat: number, lon: number, z: number): { x: number; y: num
   };
 }
 
-/** Tuiles nécessaires pour couvrir les routes (un point tous les ~300 m). */
-export function demTilesFor(chains: RoadChain[], z = DEM_ZOOM): { x: number; y: number }[] {
+/** Tuiles nécessaires pour couvrir les routes (un point tous les ~150 m). */
+export function demTilesFor(chains: RoadChain[], z = DEM_ZOOM, tileOf: (lat: number, lon: number, z: number) => { x: number; y: number } | null = tileXY): { x: number; y: number }[] {
   const keys = new Map<string, { x: number; y: number }>();
   const add = (la: number, lo: number) => {
-    const t = tileXY(la, lo, z);
-    keys.set(`${t.x}/${t.y}`, t);
+    const t = tileOf(la, lo, z);
+    if (t) keys.set(`${t.x}/${t.y}`, t);
   };
   for (const c of chains) {
     for (let i = 0; i < c.lat.length; i++) {
       add(c.lat[i], c.lon[i]);
       if (i + 1 < c.lat.length) {
         const d = haversine(c.lat[i], c.lon[i], c.lat[i + 1], c.lon[i + 1]);
-        for (let k = 1, parts = Math.ceil(d / 300); k < parts; k++) {
+        for (let k = 1, parts = Math.ceil(d / 150); k < parts; k++) {
           const f = k / parts;
           add(c.lat[i] + (c.lat[i + 1] - c.lat[i]) * f, c.lon[i] + (c.lon[i + 1] - c.lon[i]) * f);
         }
@@ -553,6 +553,9 @@ export interface FoundClimb {
   /** Lieux les plus proches du pied et du sommet. */
   footPlace?: string;
   topPlace?: string;
+  /** Relief précis sur toute la côte (voir ClimbSearchOptions.preciseAt) et fenêtre de la pente max (m). */
+  preciseRelief: boolean;
+  maxGradeWindowM: number;
 }
 
 export interface ClimbSearchOptions {
@@ -560,6 +563,11 @@ export interface ClimbSearchOptions {
   /** D+ minimal (m) et pente moyenne minimale (%) d'une côte. */
   minGain?: number;
   minGrade?: number;
+  /**
+   * Relief précis à cet endroit (modèle de terrain fin, sans les arbres) : la pente max d'une côte
+   * entièrement couverte se mesure sur 100 m, sinon sur 200 m (relief grossier trop bruité pour 100 m).
+   */
+  preciseAt?: (lat: number, lon: number) => boolean;
   /** Appelée régulièrement pendant le calcul (pour laisser la page respirer et suivre l'avancement). */
   tick?: (done: number, total: number) => Promise<void> | void;
   /** Routes déjà mises bout à bout (sinon calculé ici). */
@@ -660,15 +668,19 @@ export async function findClimbs(data: OsmData, eleAt: ElevationAt, route: Route
         const i0 = Math.round(s.startM / STEP);
         const i1 = Math.min(profile.dist.length - 1, Math.round(s.endM / STEP));
         if (i1 - i0 < 2) continue;
-        // Pente max sur 200 m : le relief (~25 m par pixel) est trop bruité pour une pente sur 100 m.
-        const win = Math.round(200 / STEP);
+        const lat = profile.lat.slice(i0, i1 + 1);
+        const lon = profile.lon.slice(i0, i1 + 1);
+        const preciseAt = opts.preciseAt;
+        let precise = !!preciseAt && preciseAt(lat[lat.length - 1], lon[lon.length - 1]);
+        for (let k = 0; precise && preciseAt && k < lat.length; k += 5) precise = preciseAt(lat[k], lon[k]);
+        // Pente max sur une fenêtre glissante : 100 m avec un relief précis, sinon 200 m.
+        const windowM = precise ? 100 : 200;
+        const win = Math.round(windowM / STEP);
         let maxGrade = -Infinity;
         for (let i = i0; i + win <= i1; i++) {
           maxGrade = Math.max(maxGrade, ((profile.ele[i + win] - profile.ele[i]) / Math.max(1, profile.dist[i + win] - profile.dist[i])) * 100);
         }
         if (!Number.isFinite(maxGrade)) maxGrade = s.avgGrade;
-        const lat = profile.lat.slice(i0, i1 + 1);
-        const lon = profile.lon.slice(i0, i1 + 1);
         // Proximité du parcours : un point tous les ~100 m.
         let dMin = Infinity;
         let atMin = 0;
@@ -738,6 +750,8 @@ export async function findClimbs(data: OsmData, eleAt: ElevationAt, route: Route
           onRoute,
           footPlace: footPlace?.name,
           topPlace: pass?.name ?? topPlace?.name,
+          preciseRelief: precise,
+          maxGradeWindowM: windowM,
         });
       }
     }

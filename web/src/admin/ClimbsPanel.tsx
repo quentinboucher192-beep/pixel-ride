@@ -85,7 +85,7 @@ export function ClimbCard({ c, onZoom, onClose }: { c: FoundClimb; onZoom: () =>
     ['Longueur', fmtDistance(c.lengthM)],
     ['D+', fmtMeters(c.gainM)],
     ['Pente moyenne', fmtGrade(c.avgGrade)],
-    ['Pente max (sur 200 m)', fmtGrade(c.maxGrade)],
+    [`Pente max (sur ${c.maxGradeWindowM} m)`, fmtGrade(c.maxGrade)],
     ['Altitude', `${fmtMeters(c.footEle)} → ${fmtMeters(c.topEle)}`],
     ['Cotation', c.category ? CLIMB_CATEGORY_LABELS[c.category] : 'non classée'],
     ['Versant', c.face],
@@ -94,6 +94,7 @@ export function ClimbCard({ c, onZoom, onClose }: { c: FoundClimb; onZoom: () =>
   ];
   if (c.footPlace) rows.push(['Pied', `près de ${c.footPlace}`]);
   if (c.topPlace) rows.push(['Sommet', `près de ${c.topPlace}`]);
+  rows.push(['Relief', c.preciseRelief ? 'IGN (terrain, précis)' : 'Terrarium (approché)']);
   return (
     <div class="panel climb-card stack" data-climb={c.id} aria-live="polite">
       <div class="row">
@@ -131,7 +132,9 @@ export function ClimbsPanel(props: {
 }) {
   const [streets, setStreets] = useState(false);
   const key = climbsKey(props.routeId, props.profile, streets);
-  const [all, setAll] = useState<FoundClimb[] | null>(() => cachedClimbs(key));
+  const [all, setAll] = useState<FoundClimb[] | null>(() => cachedClimbs(key)?.climbs ?? null);
+  /** Tuiles IGN illisibles pendant la recherche (relief Terrarium à la place). */
+  const [ignFailed, setIgnFailed] = useState(() => cachedClimbs(key)?.ignFailed ?? 0);
   const [progress, setProgress] = useState<ClimbProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Réponse de chaque serveur OpenStreetMap quand aucun n'a répondu. */
@@ -150,7 +153,8 @@ export function ClimbsPanel(props: {
   useEffect(() => {
     const cached = cachedClimbs(key);
     if (cached) {
-      setAll(cached);
+      setAll(cached.climbs);
+      setIgnFailed(cached.ignFailed);
       return;
     }
     const ctl = new AbortController();
@@ -159,7 +163,11 @@ export function ClimbsPanel(props: {
     setError(null);
     setProgress({ step: 'routes', done: 0, total: 1 });
     searchClimbs(key, props.profile, streets, setProgress, ctl.signal)
-      .then((r) => !ctl.signal.aborted && setAll(r))
+      .then((r) => {
+        if (ctl.signal.aborted) return;
+        setAll(r.climbs);
+        setIgnFailed(r.ignFailed);
+      })
       .catch((e) => {
         if (ctl.signal.aborted || (e as Error).name === 'AbortError') return;
         setError(errorText(e));
@@ -287,9 +295,22 @@ export function ClimbsPanel(props: {
             })}
             {kept.length === 0 && <div class="muted">Aucune côte avec ces filtres.</div>}
           </div>
+          {ignFailed > 0 && (
+            <div class="row">
+              <p class="muted grow">
+                Service de l’IGN indisponible pour {ignFailed} tuile{ignFailed > 1 ? 's' : ''} : relief approché à cet endroit.
+              </p>
+              <button type="button" class="btn small secondary" onClick={() => setRun((n) => n + 1)}>
+                RELANCER
+              </button>
+            </div>
+          )}
         </>
       )}
-      <p class="muted small-print">© contributeurs OpenStreetMap (ODbL) · relief : tuiles Terrarium (Mapzen, AWS Open Data), un point tous les ~25 m : pentes approchées, parfois exagérées en forêt (les arbres comptent comme du relief)</p>
+      <p class="muted small-print">
+        © contributeurs OpenStreetMap (ODbL) · relief : IGN, RGE ALTI® (Licence Ouverte), modèle du terrain sans les arbres ni les bâtiments, en France ; ailleurs
+        tuiles Terrarium (Mapzen, AWS Open Data), approchées et parfois exagérées en forêt
+      </p>
       <div class="row">
         <button type="button" class="btn secondary" onClick={props.onClose}>
           FERMER

@@ -16,11 +16,21 @@ const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANN
 
 // Faux terrain pour les côtes de l'éditeur : colline « Mont-Test » à 3 km à l'est du départ du parcours e2e,
 // traversée d'ouest en est par la D 99 (deux voies OSM qui se rejoignent au sommet).
+// Le relief IGN (précis) donne une colline de 160 m ; les tuiles Terrarium (secours) une de 60 m seulement :
+// les altitudes affichées montrent quel relief a servi.
 const HILL = { lat: 45.19, lon: 5.76, h: 160, sigma: 700 };
-function relief(lat, lon) {
+function relief(lat, lon, h = HILL.h) {
   const dx = (lon - HILL.lon) * Math.cos((HILL.lat * Math.PI) / 180) * 111320;
   const dy = (lat - HILL.lat) * 110540;
-  return 300 + HILL.h * Math.exp(-(dx * dx + dy * dy) / (2 * HILL.sigma * HILL.sigma));
+  return 300 + h * Math.exp(-(dx * dx + dy * dy) / (2 * HILL.sigma * HILL.sigma));
+}
+/** Tuile IGN (grille WGS84G) du faux relief : 256 × 256 flottants BIL. */
+function ignTile(z, x, y) {
+  const d = 180 / (256 * 2 ** z);
+  const buf = Buffer.alloc(256 * 256 * 4);
+  for (let j = 0; j < 256; j++)
+    for (let i = 0; i < 256; i++) buf.writeFloatLE(relief(90 - (y * 256 + j + 0.5) * d, -180 + (x * 256 + i + 0.5) * d), (j * 256 + i) * 4);
+  return buf;
 }
 function osmWay(id, from, to) {
   const n = 12;
@@ -43,7 +53,7 @@ function demTile(z, x, y) {
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y * 256 + j + 0.5)) / n))) * 180) / Math.PI;
     for (let i = 0; i < 256; i++) {
       const lon = ((x * 256 + i + 0.5) / n) * 360 - 180;
-      const v = relief(lat, lon) + 32768;
+      const v = relief(lat, lon, 60) + 32768;
       const o = j * (256 * 3 + 1) + 1 + i * 3;
       raw[o] = Math.floor(v / 256);
       raw[o + 1] = Math.floor(v) % 256;
@@ -81,6 +91,11 @@ const meteo = createServer((req, res) => {
   } else if (dem) {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     res.end(demTile(Number(dem[1]), Number(dem[2]), Number(dem[3])));
+  } else if (req.url?.startsWith('/wmts?')) {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const ok = q.get('LAYER') === 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES' && q.get('TILEMATRIXSET') === 'WGS84G';
+    res.writeHead(ok ? 200 : 400, { 'Content-Type': 'image/x-bil;bits=32' });
+    res.end(ok ? ignTile(Number(q.get('TILEMATRIX')), Number(q.get('TILECOL')), Number(q.get('TILEROW'))) : 'InvalidParameterValue');
   } else if (req.url?.startsWith('/v1/forecast') && req.url.includes('hourly=')) {
     // Grilles de vent : vent d'ouest qui forcit vers le nord (de 22 km/h au parcours).
     const q = new URL(req.url, 'http://x').searchParams;
@@ -123,6 +138,7 @@ const child = spawn(
     '--var', `OPEN_METEO_BASE:http://127.0.0.1:${meteoPort}`,
     '--var', `OVERPASS_BASE:http://127.0.0.1:${meteoPort}/api/interpreter`,
     '--var', `DEM_BASE:http://127.0.0.1:${meteoPort}/terrarium`,
+    '--var', `IGN_BASE:http://127.0.0.1:${meteoPort}/wmts`,
   ],
   { cwd: worker, stdio: 'inherit', env },
 );

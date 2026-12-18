@@ -1,4 +1,4 @@
-import { decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
+import { decodeElevationTile, decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
 import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { Hono } from 'hono';
@@ -866,5 +866,48 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
       expect((await api(`/api/admin/terrain${bad}`, { headers: h })).status).toBe(400);
     }
     expect((await api('/api/admin/terrain/dem/12/1/0', { headers: h })).status).toBe(404);
+  });
+
+  it('altitudes IGN : tuile BIL convertie au format compact, hors couverture en 404 gardé en cache', async () => {
+    expect((await api('/api/admin/terrain/ign/12/4000/1000')).status).toBe(401);
+    const h = adminHeaders(await editorAdminCookie());
+    const requests = () => (globalThis as { __ignRequests?: string[] }).__ignRequests ?? [];
+    const first = await api('/api/admin/terrain/ign/12/4000/1000', { headers: h });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('X-Cache')).toBe('MISS');
+    const q = new URL(requests()[requests().length - 1]).searchParams;
+    expect(Object.fromEntries(q)).toMatchObject({
+      REQUEST: 'GetTile',
+      LAYER: 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES',
+      TILEMATRIXSET: 'WGS84G',
+      TILEMATRIX: '12',
+      TILEROW: '1000',
+      TILECOL: '4000',
+      FORMAT: 'image/x-bil;bits=32',
+    });
+    const bytes = new Uint8Array(await first.arrayBuffer());
+    expect(bytes.length).toBeLessThan(256 * 256 * 4);
+    const { values } = await decodeElevationTile(bytes);
+    expect(values[0]).toBeCloseTo(150, 1);
+    expect(Math.abs(values[3 * 256 + 10] - (150 + 5 + 0.75))).toBeLessThanOrEqual(0.051);
+    const n = requests().length;
+    const again = await api('/api/admin/terrain/ign/12/4000/1000', { headers: h });
+    expect(again.headers.get('X-Cache')).toBe('HIT');
+    expect(new Uint8Array(await again.arrayBuffer())).toEqual(bytes);
+    // Hors de la couche (exception TileOutOfRange) ou tuile sans donnée : 404, sans redemander à l'IGN.
+    for (const col of [4001, 4003]) {
+      expect((await api(`/api/admin/terrain/ign/12/${col}/1000`, { headers: h })).status).toBe(404);
+      expect((await api(`/api/admin/terrain/ign/12/${col}/1000`, { headers: h })).status).toBe(404);
+    }
+    expect(requests().length).toBe(n + 2);
+    // Demande refusée pour une autre raison, service indisponible : erreur, pas mise en cache.
+    for (const col of [4002, 4004]) {
+      expect((await api(`/api/admin/terrain/ign/12/${col}/1000`, { headers: h })).status).toBe(502);
+      expect((await api(`/api/admin/terrain/ign/12/${col}/1000`, { headers: h })).status).toBe(502);
+    }
+    expect(requests().length).toBe(n + 6);
+    for (const bad of ['/ign/20/1/1', '/ign/12/8192/1', '/ign/12/1/4096', '/ign/12/1/abc', '/ign/5/1/1']) {
+      expect((await api(`/api/admin/terrain${bad}`, { headers: h })).status).toBe(400);
+    }
   });
 });

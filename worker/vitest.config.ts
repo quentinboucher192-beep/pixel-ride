@@ -15,6 +15,7 @@ export default defineConfig(async () => {
             OPEN_METEO_BASE: 'http://meteo.test',
             OVERPASS_BASE: 'http://overpass1.test/api/interpreter, http://overpass2.test/api/interpreter',
             DEM_BASE: 'http://dem.test/terrarium',
+            IGN_BASE: 'http://ign.test/wmts',
             PUBLIC_URL: 'https://velo.test',
           },
         },

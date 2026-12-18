@@ -172,6 +172,22 @@ describe('côtes autour du parcours', () => {
       expect(climbs[i - 1].lengthM * climbs[i - 1].avgGrade).toBeGreaterThanOrEqual(climbs[i].lengthM * climbs[i].avgGrade);
   });
 
+  it('mesure la pente max sur 100 m là où le relief est précis, sur 200 m ailleurs', async () => {
+    const d = osm([way(1, { ref: 'D 1' }, [45, 4.95], [45, 5]), way(2, { ref: 'D 1' }, [45, 5], [45, 5.05])]);
+    const coarse = await findClimbs(d, relief, route());
+    expect(coarse.every((c) => !c.preciseRelief && c.maxGradeWindowM === 200)).toBe(true);
+    // Relief précis seulement à l'ouest du sommet : seule la côte du versant ouest en profite.
+    const fine = await findClimbs(d, relief, route(), { preciseAt: (_la, lo) => lo <= 5.002 });
+    const west = fine.find((c) => c.face === 'ouest')!;
+    const east = fine.find((c) => c.face === 'est')!;
+    expect(west.preciseRelief).toBe(true);
+    expect(west.maxGradeWindowM).toBe(100);
+    expect(east.preciseRelief).toBe(false);
+    expect(east.maxGradeWindowM).toBe(200);
+    // Sur une fenêtre plus courte, la pente max ne peut qu'augmenter.
+    expect(west.maxGrade).toBeGreaterThanOrEqual(coarse.find((c) => c.face === 'ouest')!.maxGrade - 1e-9);
+  });
+
   it('nomme une côte d’après le col à son sommet, sinon d’après la route', async () => {
     const d = osm([
       way(1, { ref: 'D 1' }, [45, 4.95], [45, 5]),

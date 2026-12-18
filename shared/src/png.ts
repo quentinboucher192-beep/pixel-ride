@@ -15,6 +15,12 @@ export async function inflateZlib(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** Compresse au format zlib (« deflate » des Compression Streams). */
+export async function deflateZlib(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data.slice()]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
 export function isPng(bytes: Uint8Array): boolean {
