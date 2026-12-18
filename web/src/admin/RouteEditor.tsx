@@ -293,7 +293,7 @@ export function RouteEditor({ id }: { id: string }) {
               }, `« ${cp.name} » déplacé à km ${km(distM)}.`)}
             />
           </div>
-          {climbsOpen && climb && <ClimbCard c={climb} onZoom={() => mapApi.current?.fitPath(climb.path)} onClose={() => setClimb(null)} />}
+          {climbsOpen && climb && <ClimbCard c={climb} profile={profile} onZoom={() => mapApi.current?.fitPath(climb.path)} onClose={() => setClimb(null)} />}
           <ProfileSelect
             profile={profile}
             checkpoints={checkpoints}

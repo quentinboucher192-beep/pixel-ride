@@ -8,6 +8,7 @@ import {
   lineLength,
   mergeOverpass,
   overpassRoadsQuery,
+  routeClimbStats,
   routeQueryLines,
   TerrariumDem,
   tileXY,
@@ -186,6 +187,24 @@ describe('côtes autour du parcours', () => {
     expect(east.maxGradeWindowM).toBe(200);
     // Sur une fenêtre plus courte, la pente max ne peut qu'augmenter.
     expect(west.maxGrade).toBeGreaterThanOrEqual(coarse.find((c) => c.face === 'ouest')!.maxGrade - 1e-9);
+  });
+
+  it('statistiques d’une côte selon les altitudes du parcours, dans le sens de la montée', () => {
+    // Parcours d'ouest en est par-dessus la colline : il monte jusqu'au km ~3,9 puis redescend.
+    const r = route();
+    const top = r.dist[r.ele.indexOf(Math.max(...r.ele))];
+    const up = routeClimbStats(r, top - 2000, top, 100);
+    expect(up.lengthM).toBeCloseTo(2000, 0);
+    expect(up.topEle).toBeGreaterThan(up.footEle + 80);
+    expect(up.gainM).toBeCloseTo(up.topEle - up.footEle, 0);
+    expect(up.avgGrade).toBeCloseTo(((up.topEle - up.footEle) / 2000) * 100, 5);
+    expect(up.maxGrade).toBeGreaterThan(up.avgGrade);
+    expect(up.category).not.toBeNull();
+    // Versant descendu par le parcours : mesuré du pied (plus loin sur le parcours) vers le sommet.
+    const down = routeClimbStats(r, top + 2000, top, 100);
+    expect(down.topEle).toBeGreaterThan(down.footEle + 80);
+    expect(down.avgGrade).toBeGreaterThan(3);
+    expect(down.gainM).toBeGreaterThan(80);
   });
 
   it('nomme une côte d’après le col à son sommet, sinon d’après la route', async () => {

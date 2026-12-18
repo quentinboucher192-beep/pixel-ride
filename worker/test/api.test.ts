@@ -808,6 +808,80 @@ describe('image d’aperçu', () => {
   });
 });
 
+describe('côtes enregistrées depuis l’éditeur', () => {
+  const climb = (over: Record<string, unknown> = {}) => ({
+    id: '45.10000,5.10000>45.11000,5.10000',
+    name: 'Côte secrète de test',
+    kind: 'grosse_montee',
+    road: 'D 1',
+    lengthM: 2400,
+    gainM: 160,
+    avgGrade: 6.6,
+    maxGrade: 9.1,
+    footEle: 300,
+    topEle: 460,
+    category: '3',
+    face: 'sud',
+    path: [
+      [45.1, 5.1],
+      [45.11, 5.1],
+    ],
+    profile: { d: [0, 2400], e: [300, 460] },
+    distM: 1200,
+    routeAtM: 3000,
+    onRoute: null,
+    topPlace: 'Mont-Test',
+    preciseRelief: true,
+    maxGradeWindowM: 100,
+    ...over,
+  });
+
+  it('réservé à l’admin, validées, jamais montrées aux visiteurs, marquées si le tracé change, effacées avec le parcours', async () => {
+    const cookie = await editorAdminCookie();
+    const h = adminHeaders(cookie);
+    const created = await createRoute(cookie, 'Parcours des côtes');
+    expect(created.status).toBe(201);
+    const { id, slug } = created.body.route as { id: string; slug: string };
+    const url = `/api/admin/routes/${id}/climbs`;
+    expect((await json(url)).status).toBe(401);
+    expect((await json(url, { method: 'PUT', json: { streets: false, climbs: [climb()] } })).status).toBe(401);
+    expect((await json(url, { headers: h })).status).toBe(404);
+    for (const bad of [
+      { streets: false, climbs: [climb({ kind: 'descente' })] },
+      { streets: false, climbs: [climb({ path: [[95, 5]] })] },
+      { streets: false, climbs: [climb({ gainM: Infinity })] },
+      { streets: 'non', climbs: [] },
+      { streets: false, climbs: [climb(), climb()] },
+    ]) {
+      expect((await json(url, { method: 'PUT', json: bad, headers: h })).status).toBe(400);
+    }
+    const put = await json(url, { method: 'PUT', json: { streets: true, climbs: [climb({ extra: 'ignoré' })] }, headers: h });
+    expect(put.status).toBe(200);
+    expect(put.body.count).toBe(1);
+    const got = await json(url, { headers: h });
+    expect(got.status).toBe(200);
+    expect(got.body.streets).toBe(true);
+    expect(got.body.stale).toBe(false);
+    expect(got.body.climbs).toEqual([climb()]);
+    // Les visiteurs ne voient rien des côtes enregistrées.
+    const pub = await api(`/api/routes/${slug}`);
+    expect(pub.status).toBe(200);
+    expect(await pub.text()).not.toContain('Côte secrète de test');
+    // Tracé remplacé : l'enregistrement est signalé comme ancien.
+    const fd = new FormData();
+    fd.append('file', new File([GPX], 'parcours.gpx', { type: 'application/gpx+xml' }));
+    expect((await json(`/api/admin/routes/${id}/gpx`, { method: 'PUT', body: fd, headers: h })).status).toBe(200);
+    expect((await json(url, { headers: h })).body.stale).toBe(true);
+    expect((await json(url, { method: 'DELETE', headers: h })).status).toBe(200);
+    expect((await json(url, { headers: h })).status).toBe(404);
+    // Supprimées avec le parcours.
+    expect((await json(url, { method: 'PUT', json: { streets: false, climbs: [climb()] }, headers: h })).status).toBe(200);
+    expect(await ((env as any).BUCKET as R2Bucket).head(`routes/${id}/climbs.json`)).not.toBeNull();
+    expect((await json(`/api/admin/routes/${id}`, { method: 'DELETE', headers: h })).status).toBe(200);
+    expect(await ((env as any).BUCKET as R2Bucket).head(`routes/${id}/climbs.json`)).toBeNull();
+  });
+});
+
 describe('terrain autour du parcours (côtes de l’éditeur)', () => {
   const queries = () => (globalThis as unknown as { __overpassQueries?: string[] }).__overpassQueries ?? [];
 

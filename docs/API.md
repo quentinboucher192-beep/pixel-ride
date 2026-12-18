@@ -188,6 +188,9 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | PUT | `/api/admin/routes/:id/track` | JSON `{ lat[], lon[], ele[] }` (2 à 200 000 points, `ele` à `null` pour un point ajouté ou déplacé, 12 Mo max) : nouveau tracé de l'éditeur. 409 pendant un direct sur ce parcours |
 | GET | `/api/admin/routes/:id/export.gpx` | GPX 1.1 du parcours (trace sans heures + checkpoints en `<wpt>`, type = libellé du checkpoint), `Content-Disposition: attachment; filename="<slug>.gpx"` |
 | DELETE | `/api/admin/routes/:id` | Supprime (refusé si un direct l'utilise) |
+| GET | `/api/admin/routes/:id/climbs` | Côtes enregistrées depuis l'éditeur : `{ savedAt, streets, stale, climbs: FoundClimb[] }` (`stale` : tracé modifié depuis) ; 404 s'il n'y en a pas. Jamais servies aux visiteurs |
+| PUT | `/api/admin/routes/:id/climbs` | `{ streets, climbs: FoundClimb[] }` (≤ 5000 côtes, 8 Mo) : remplace l'enregistrement (R2 `routes/<id>/climbs.json`, effacé avec le parcours) ; chaque champ est vérifié, les champs inconnus sont ignorés |
+| DELETE | `/api/admin/routes/:id/climbs` | Supprime l'enregistrement |
 | POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45 }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** (voir plus bas). Arrête la simulation en cours ; 409 pendant un vrai direct |
 | GET | `/api/admin/live` | `{ session: SessionInfo \| null, shareUrl? }` : direct en cours (vrai ou simulé) |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |

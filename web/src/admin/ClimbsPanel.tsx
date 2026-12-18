@@ -6,6 +6,7 @@ import {
   fmtDistance,
   fmtGrade,
   fmtMeters,
+  routeClimbStats,
   SEGMENT_KIND_COLORS,
   SEGMENT_KIND_LABELS,
   type FoundClimb,
@@ -16,7 +17,18 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
 import { gradeColor } from '../lib/palette';
 import { cachedClimbs, climbsKey, progressText, searchClimbs, type ClimbProgress } from './climbs';
-import { Field } from './ui';
+import { adminApi, Field } from './ui';
+
+/** Côtes enregistrées pour ce parcours (visibles seulement dans l'éditeur). */
+interface SavedInfo {
+  savedAt: number;
+  streets: boolean;
+  /** Tracé modifié depuis l'enregistrement. */
+  stale: boolean;
+}
+
+const fmtSavedAt = (t: number) =>
+  new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const KINDS: SegmentKind[] = ['montee', 'grosse_montee', 'raidard'];
 const MIN_GAINS = [20, 40, 80, 150, 300];
@@ -79,15 +91,22 @@ function ClimbProfile({ c }: { c: FoundClimb }) {
   );
 }
 
-/** Fiche de la côte choisie. */
-export function ClimbCard({ c, onZoom, onClose }: { c: FoundClimb; onZoom: () => void; onClose: () => void }) {
-  const rows: [string, string][] = [
-    ['Longueur', fmtDistance(c.lengthM)],
-    ['D+', fmtMeters(c.gainM)],
-    ['Pente moyenne', fmtGrade(c.avgGrade)],
-    [`Pente max (sur ${c.maxGradeWindowM} m)`, fmtGrade(c.maxGrade)],
-    ['Altitude', `${fmtMeters(c.footEle)} → ${fmtMeters(c.topEle)}`],
-    ['Cotation', c.category ? CLIMB_CATEGORY_LABELS[c.category] : 'non classée'],
+const categoryText = (c: FoundClimb['category']) => (c ? CLIMB_CATEGORY_LABELS[c] : 'non classée');
+
+/**
+ * Fiche de la côte choisie. Côte empruntée par le parcours : chaque statistique est aussi donnée selon
+ * les altitudes du tracé (GPX), pour comparer.
+ */
+export function ClimbCard({ c, profile, onZoom, onClose }: { c: FoundClimb; profile: RouteProfile; onZoom: () => void; onClose: () => void }) {
+  const r = useMemo(() => (c.onRoute ? routeClimbStats(profile, c.onRoute.footM, c.onRoute.topM, c.maxGradeWindowM) : null), [c, profile]);
+  // [libellé, valeur (relief), valeur selon le tracé]
+  const rows: [string, string, string?][] = [
+    ['Longueur', fmtDistance(c.lengthM), r ? fmtDistance(r.lengthM) : undefined],
+    ['D+', fmtMeters(c.gainM), r ? fmtMeters(r.gainM) : undefined],
+    ['Pente moyenne', fmtGrade(c.avgGrade), r ? fmtGrade(r.avgGrade) : undefined],
+    [`Pente max (sur ${c.maxGradeWindowM} m)`, fmtGrade(c.maxGrade), r ? fmtGrade(r.maxGrade) : undefined],
+    ['Altitude', `${fmtMeters(c.footEle)} → ${fmtMeters(c.topEle)}`, r ? `${fmtMeters(r.footEle)} → ${fmtMeters(r.topEle)}` : undefined],
+    ['Cotation', categoryText(c.category), r ? categoryText(r.category) : undefined],
     ['Versant', c.face],
     ['Route', c.road || 'sans nom ni numéro'],
     ['Parcours', routeRelation(c)],
@@ -108,11 +127,13 @@ export function ClimbCard({ c, onZoom, onClose }: { c: FoundClimb; onZoom: () =>
         </button>
       </div>
       <p class="muted">{SEGMENT_KIND_LABELS[c.kind]}</p>
+      {r && <p class="muted">Sur le parcours : en petit sous chaque valeur, la même mesure selon les altitudes du tracé (GPX).</p>}
       <dl class="climb-stats">
-        {rows.map(([k, v]) => (
+        {rows.map(([k, v, onTrack]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
+            {onTrack != null && <dd class="climb-track">tracé : {onTrack}</dd>}
           </div>
         ))}
       </dl>
@@ -132,9 +153,14 @@ export function ClimbsPanel(props: {
 }) {
   const [streets, setStreets] = useState(false);
   const key = climbsKey(props.routeId, props.profile, streets);
-  const [all, setAll] = useState<FoundClimb[] | null>(() => cachedClimbs(key)?.climbs ?? null);
+  /** null : lecture des côtes enregistrées ; 'saved' : elles sont affichées ; 'search' : recherche (ou mémoire). */
+  const [mode, setMode] = useState<'saved' | 'search' | null>(null);
+  const [saved, setSaved] = useState<SavedInfo | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [all, setAll] = useState<FoundClimb[] | null>(null);
   /** Tuiles IGN illisibles pendant la recherche (relief Terrarium à la place). */
-  const [ignFailed, setIgnFailed] = useState(() => cachedClimbs(key)?.ignFailed ?? 0);
+  const [ignFailed, setIgnFailed] = useState(0);
   const [progress, setProgress] = useState<ClimbProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Réponse de chaque serveur OpenStreetMap quand aucun n'a répondu. */
@@ -150,7 +176,53 @@ export function ClimbsPanel(props: {
     panel.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, []);
 
+  // À l'ouverture : les côtes enregistrées pour ce parcours, sinon une recherche.
   useEffect(() => {
+    const ctl = new AbortController();
+    adminApi<SavedInfo & { climbs: FoundClimb[] }>(`/routes/${encodeURIComponent(props.routeId)}/climbs`, { signal: ctl.signal })
+      .then((r) => {
+        if (ctl.signal.aborted) return;
+        setSaved({ savedAt: r.savedAt, streets: r.streets, stale: r.stale });
+        setStreets(r.streets);
+        setAll(r.climbs);
+        setIgnFailed(0);
+        setMode('saved');
+      })
+      .catch(() => !ctl.signal.aborted && setMode('search'));
+    return () => ctl.abort();
+  }, [props.routeId]);
+
+  const save = async () => {
+    if (!all) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const r = await adminApi<SavedInfo>(`/routes/${encodeURIComponent(props.routeId)}/climbs`, { method: 'PUT', body: { streets, climbs: all } });
+      setSaved({ savedAt: r.savedAt, streets: r.streets, stale: false });
+      setMode('saved');
+    } catch (e) {
+      setSaveError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const forget = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await adminApi(`/routes/${encodeURIComponent(props.routeId)}/climbs`, { method: 'DELETE' });
+      setSaved(null);
+      setMode('search');
+    } catch (e) {
+      setSaveError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== 'search') return;
     const cached = cachedClimbs(key);
     if (cached) {
       setAll(cached.climbs);
@@ -178,7 +250,7 @@ export function ClimbsPanel(props: {
         if (!ctl.signal.aborted) setProgress(null);
       });
     return () => ctl.abort();
-  }, [key, run]);
+  }, [key, run, mode]);
 
   const kept = useMemo(() => (all ?? []).filter((c) => !off.includes(c.kind) && c.gainM >= minGain), [all, off, minGain]);
   const shown = useMemo(() => [...kept].sort(SORTS.find((s) => s.key === sort)!.cmp), [kept, sort]);
@@ -203,13 +275,21 @@ export function ClimbsPanel(props: {
         liste pour voir ses statistiques.
       </p>
       <label class="check">
-        <input type="checkbox" checked={streets} onChange={(e) => setStreets((e.target as HTMLInputElement).checked)} />
+        <input
+          type="checkbox"
+          checked={streets}
+          disabled={mode === null}
+          onChange={(e) => {
+            setStreets((e.target as HTMLInputElement).checked);
+            setMode('search');
+          }}
+        />
         <span>Aussi les rues des villes et villages (recherche bien plus longue près des villes)</span>
       </label>
       {loading && (
         <div class="row">
           <span class="blink grow" role="status">
-            {progress ? progressText(progress) : 'Recherche…'}
+            {mode === null ? 'Lecture des côtes enregistrées…' : progress ? progressText(progress) : 'Recherche…'}
           </span>
           <button type="button" class="btn small secondary" onClick={() => {
               abort.current?.abort();
@@ -239,6 +319,34 @@ export function ClimbsPanel(props: {
       )}
       {all && (
         <>
+          <div class="climbs-saved stack">
+            {mode === 'saved' && saved ? (
+              <>
+                <p class="ok-box">
+                  Côtes enregistrées le {fmtSavedAt(saved.savedAt)} : visibles seulement ici, dans l’éditeur (jamais par les visiteurs).
+                </p>
+                {saved.stale && <p class="warn-box">Le tracé a été modifié depuis : les positions sur le parcours ont pu changer. Relancez une recherche.</p>}
+                <div class="row">
+                  <button type="button" class="btn small secondary" disabled={saving} onClick={() => setMode('search')}>
+                    NOUVELLE RECHERCHE
+                  </button>
+                  <button type="button" class="btn small danger" disabled={saving} onClick={forget}>
+                    SUPPRIMER L’ENREGISTREMENT
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div class="row">
+                <button type="button" class="btn small" disabled={saving} onClick={save}>
+                  {saving ? 'ENREGISTREMENT…' : 'ENREGISTRER CES CÔTES'}
+                </button>
+                <span class="muted grow">
+                  {saved ? `Remplace l’enregistrement du ${fmtSavedAt(saved.savedAt)}.` : 'Pour les retrouver sans relancer la recherche. Visibles seulement dans l’éditeur.'}
+                </span>
+              </div>
+            )}
+            {saveError && <div class="error-box">{saveError}</div>}
+          </div>
           <div class="auto-kinds" role="group" aria-label="Types de côtes affichés">
             {KINDS.map((k) => {
               const on = !off.includes(k);

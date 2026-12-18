@@ -34,6 +34,12 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   fausse côte. Les rues des villes et villages sont en option (très nombreuses près des villes : recherche
   bien plus longue). Routes gardées 30 jours (R2) ; si les serveurs OpenStreetMap sont occupés, la page
   réessaie d'elle-même (compte à rebours affiché).
+  Petites flèches le long de chaque côte dans le sens de la montée (plus grandes sur la côte choisie,
+  même écart à l'écran à tous les zooms). Côte empruntée par le parcours : chaque statistique de la fiche
+  est aussi donnée selon les altitudes du tracé (GPX), pour comparer. ENREGISTRER CES CÔTES garde le
+  résultat pour ce parcours : il se rouvre aussitôt, sans nouvelle recherche, et n'est visible que dans
+  l'éditeur (aucune page ni API publique ne le lit) ; signalé si le tracé a changé depuis, effacé avec le
+  parcours.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
   rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
   s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone

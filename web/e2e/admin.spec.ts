@@ -206,6 +206,8 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(items.nth(0)).toContainText(/D\+ 1\d\d\sm/);
     const map = page.locator('.admin-map .map');
     await expect(map).toHaveAttribute('data-climbs', '2');
+    // Petites flèches dans le sens de la montée, le long des côtes.
+    await expect.poll(async () => Number(await map.getAttribute('data-climb-arrows'))).toBeGreaterThan(1);
     await expect(panel).toContainText('© contributeurs OpenStreetMap');
 
     // Clic dans la liste : la carte se cadre sur la côte et sa fiche s'affiche sous la carte.
@@ -257,6 +259,21 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(map).toHaveAttribute('data-climbs', '0');
     // Réouverture : résultat gardé en mémoire, sans nouvelle recherche.
     await page.getByRole('button', { name: 'CÔTES' }).click();
+    await expect(items).toHaveCount(2);
+
+    // Enregistrement : retrouvé après rechargement de la page, sans recherche ; puis supprimé.
+    await panel.getByRole('button', { name: 'ENREGISTRER CES CÔTES' }).click();
+    await expect(panel.locator('.ok-box')).toContainText('Côtes enregistrées le');
+    await expect(panel.locator('.ok-box')).toContainText('jamais par les visiteurs');
+    await page.reload();
+    await page.getByRole('button', { name: 'CÔTES' }).click();
+    await expect(panel.locator('.ok-box')).toContainText('Côtes enregistrées le');
+    await expect(items).toHaveCount(2);
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    await items.filter({ hasText: 'versant ouest' }).click();
+    await expect(card).toContainText(/Relief\s*IGN/);
+    await panel.getByRole('button', { name: 'SUPPRIMER L’ENREGISTREMENT' }).click();
+    await expect(panel.getByRole('button', { name: 'ENREGISTRER CES CÔTES' })).toBeVisible();
     await expect(items).toHaveCount(2);
   });
 

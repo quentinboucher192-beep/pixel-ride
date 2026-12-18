@@ -20,6 +20,7 @@ import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from '../live
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { kmLabel, type ProfileHighlight } from './ProfileSelect';
 import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
+import { ClimbArrowsLayer, type ArrowPath } from './climbArrows';
 
 /** Commandes directes (sans nouveau rendu) : curseur du profil, zoom sur une portion. */
 export interface EditorMapApi {
@@ -59,6 +60,7 @@ export function EditorMap(props: EditorMapProps) {
   const climbLayer = useRef<L.LayerGroup | null>(null);
   const climbSelLayer = useRef<L.LayerGroup | null>(null);
   const climbRenderer = useRef<L.Canvas | null>(null);
+  const climbArrows = useRef<ClimbArrowsLayer | null>(null);
   const hoverMarker = useRef<L.CircleMarker | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -79,6 +81,11 @@ export function EditorMap(props: EditorMapProps) {
     // Dessinées sur un canevas (des centaines de côtes restent fluides), clic toléré à quelques pixels du trait.
     m.createPane('climbs').style.zIndex = '405';
     m.createPane('climbSel').style.zIndex = '406';
+    // Flèches du sens de la montée, au-dessus des côtes, sans gêner les clics.
+    const arrowPane = m.createPane('climbArrows');
+    arrowPane.style.zIndex = '407';
+    arrowPane.style.pointerEvents = 'none';
+    climbArrows.current = new ClimbArrowsLayer('climbArrows').addTo(m);
     climbRenderer.current = L.canvas({ pane: 'climbs', tolerance: 6 });
     climbLayer.current = L.layerGroup().addTo(m);
     climbSelLayer.current = L.layerGroup().addTo(m);
@@ -254,6 +261,15 @@ export function EditorMap(props: EditorMapProps) {
         .addTo(g);
     }
   }, [selectedClimb]);
+
+  // Flèches : du pied vers le sommet de chaque côte ; plus grandes sur la côte choisie.
+  useEffect(() => {
+    const layer = climbArrows.current;
+    if (!layer) return;
+    const paths: ArrowPath[] = (climbs ?? []).filter((c) => c.id !== selectedClimb?.id).map((c) => ({ path: c.path }));
+    if (selectedClimb) paths.push({ path: selectedClimb.path, selected: true });
+    layer.setPaths(paths);
+  }, [climbs, selectedClimb]);
 
   return <div ref={el} class="map" aria-label="Carte de l'éditeur" />;
 }

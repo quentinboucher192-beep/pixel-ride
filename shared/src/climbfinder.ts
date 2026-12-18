@@ -2,7 +2,7 @@
 // relief (tuiles d'altitude Terrarium), puis montées repérées comme dans le découpage automatique.
 import { bearing, EARTH_RADIUS_M, haversine, normalizeDeg, signedDeg, toRad } from './geo';
 import type { DecodedPng } from './png';
-import { autoSegments, buildProfile, simplifyIndices } from './profile';
+import { autoSegments, buildProfile, profileAt, simplifyIndices } from './profile';
 import type { GpxPoint, RouteProfile, SegmentKind } from './types';
 
 /** Rayon de recherche autour du parcours (m). */
@@ -510,6 +510,43 @@ export function climbCategory(lengthM: number, avgGrade: number): ClimbCategory 
   if (avgGrade < 3) return null;
   const s = lengthM * avgGrade;
   return s >= 80_000 ? 'HC' : s >= 64_000 ? '1' : s >= 32_000 ? '2' : s >= 16_000 ? '3' : s >= 8_000 ? '4' : null;
+}
+
+export interface ClimbStats {
+  lengthM: number;
+  gainM: number;
+  avgGrade: number;
+  maxGrade: number;
+  footEle: number;
+  topEle: number;
+  category: ClimbCategory | null;
+}
+
+/**
+ * Statistiques d'une côte selon les altitudes du parcours (de footM à topM, dans le sens de la montée,
+ * même si le parcours la descend) : pour comparer avec celles du relief.
+ */
+export function routeClimbStats(route: RouteProfile, footM: number, topM: number, windowM = 200): ClimbStats {
+  const lengthM = Math.abs(topM - footM);
+  const n = Math.max(1, Math.round(lengthM / STEP));
+  const ele: number[] = [];
+  for (let k = 0; k <= n; k++) ele.push(profileAt(route, footM + ((topM - footM) * k) / n).ele);
+  const step = lengthM / n;
+  let gainM = 0;
+  for (let k = 1; k <= n; k++) gainM += Math.max(0, ele[k] - ele[k - 1]);
+  const avgGrade = lengthM > 0 ? ((ele[n] - ele[0]) / lengthM) * 100 : 0;
+  const win = Math.max(1, Math.min(n, Math.round(windowM / Math.max(1, step))));
+  let maxGrade = -Infinity;
+  for (let k = 0; k + win <= n; k++) maxGrade = Math.max(maxGrade, ((ele[k + win] - ele[k]) / (win * step || 1)) * 100);
+  return {
+    lengthM,
+    gainM,
+    avgGrade,
+    maxGrade: Number.isFinite(maxGrade) ? maxGrade : avgGrade,
+    footEle: ele[0],
+    topEle: ele[n],
+    category: climbCategory(lengthM, avgGrade),
+  };
 }
 
 /** « Côte de … » avec les élisions du français (du, des, de la, de l’, d’). */

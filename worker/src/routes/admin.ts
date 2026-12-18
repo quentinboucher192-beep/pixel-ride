@@ -63,6 +63,7 @@ import {
   settingsSchema,
   simulationSchema,
 } from '../lib/schemas';
+import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
@@ -247,6 +248,40 @@ adminRoutes.get('/routes/:id/export.gpx', async (c) => {
       'Cache-Control': 'no-store',
     },
   });
+});
+
+// ---------- Côtes enregistrées (éditeur seulement, jamais montrées aux visiteurs) ----------
+
+adminRoutes.get('/routes/:id/climbs', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const obj = await c.env.BUCKET.get(climbsKey(route.id));
+  if (!obj) fail(404, 'Aucune côte enregistrée pour ce parcours.');
+  const saved = (await obj.json()) as SavedClimbs;
+  return c.json({ savedAt: saved.savedAt, streets: saved.streets, stale: saved.profileKey !== route.profile_key, climbs: saved.climbs });
+});
+
+adminRoutes.put('/routes/:id/climbs', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const len = Number(c.req.header('Content-Length') ?? 0);
+  if (len > MAX_CLIMBS_BYTES) fail(413, 'Trop de côtes à enregistrer (8 Mo maximum).');
+  const text = await c.req.text();
+  if (text.length > MAX_CLIMBS_BYTES) fail(413, 'Trop de côtes à enregistrer (8 Mo maximum).');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    fail(400, 'JSON invalide.');
+  }
+  const { streets, climbs } = parseClimbsBody(body);
+  const saved: SavedClimbs = { v: 1, savedAt: Date.now(), streets, profileKey: route.profile_key, climbs };
+  await c.env.BUCKET.put(climbsKey(route.id), JSON.stringify(saved), { httpMetadata: { contentType: 'application/json' } });
+  return c.json({ savedAt: saved.savedAt, streets, stale: false, count: climbs.length });
+});
+
+adminRoutes.delete('/routes/:id/climbs', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  await c.env.BUCKET.delete(climbsKey(route.id));
+  return c.json({ ok: true });
 });
 
 adminRoutes.delete('/routes/:id', async (c) => {
