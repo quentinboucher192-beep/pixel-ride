@@ -85,7 +85,7 @@ export function ClimbCard({ c, onZoom, onClose }: { c: FoundClimb; onZoom: () =>
     ['Longueur', fmtDistance(c.lengthM)],
     ['D+', fmtMeters(c.gainM)],
     ['Pente moyenne', fmtGrade(c.avgGrade)],
-    ['Pente max', fmtGrade(c.maxGrade)],
+    ['Pente max (sur 200 m)', fmtGrade(c.maxGrade)],
     ['Altitude', `${fmtMeters(c.footEle)} → ${fmtMeters(c.topEle)}`],
     ['Cotation', c.category ? CLIMB_CATEGORY_LABELS[c.category] : 'non classée'],
     ['Versant', c.face],
@@ -289,7 +289,7 @@ export function ClimbsPanel(props: {
           </div>
         </>
       )}
-      <p class="muted small-print">© contributeurs OpenStreetMap (ODbL) · relief : tuiles Terrarium (Mapzen, AWS Open Data)</p>
+      <p class="muted small-print">© contributeurs OpenStreetMap (ODbL) · relief : tuiles Terrarium (Mapzen, AWS Open Data), un point tous les ~25 m : pentes approchées, parfois exagérées en forêt (les arbres comptent comme du relief)</p>
       <div class="row">
         <button type="button" class="btn secondary" onClick={props.onClose}>
           FERMER

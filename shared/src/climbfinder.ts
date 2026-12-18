@@ -660,6 +660,13 @@ export async function findClimbs(data: OsmData, eleAt: ElevationAt, route: Route
         const i0 = Math.round(s.startM / STEP);
         const i1 = Math.min(profile.dist.length - 1, Math.round(s.endM / STEP));
         if (i1 - i0 < 2) continue;
+        // Pente max sur 200 m : le relief (~25 m par pixel) est trop bruité pour une pente sur 100 m.
+        const win = Math.round(200 / STEP);
+        let maxGrade = -Infinity;
+        for (let i = i0; i + win <= i1; i++) {
+          maxGrade = Math.max(maxGrade, ((profile.ele[i + win] - profile.ele[i]) / Math.max(1, profile.dist[i + win] - profile.dist[i])) * 100);
+        }
+        if (!Number.isFinite(maxGrade)) maxGrade = s.avgGrade;
         const lat = profile.lat.slice(i0, i1 + 1);
         const lon = profile.lon.slice(i0, i1 + 1);
         // Proximité du parcours : un point tous les ~100 m.
@@ -719,7 +726,7 @@ export async function findClimbs(data: OsmData, eleAt: ElevationAt, route: Route
           lengthM: s.lengthM,
           gainM: s.gainM,
           avgGrade: s.avgGrade,
-          maxGrade: s.maxGrade,
+          maxGrade,
           footEle: profile.ele[i0],
           topEle: profile.ele[i1],
           category: climbCategory(s.lengthM, s.avgGrade),
