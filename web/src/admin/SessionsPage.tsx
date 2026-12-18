@@ -1,12 +1,52 @@
-// Sorties : en cours / terminées, arrêt forcé, lien de partage, export GPX, suppression.
+// Sorties : en cours / terminées, arrêt forcé, lien de partage, export GPX, envoi Strava, suppression.
 import { fmtChrono, fmtDate, fmtKm, fmtSpeed, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { StravaStatus } from './StravaPanel';
 import { adminApi, useAction, useLoad } from './ui';
+
+interface SessionStrava {
+  status: 'queued' | 'uploading' | 'done' | 'duplicate' | 'error' | null;
+  activityId: string | null;
+  error: string | null;
+  url: string | null;
+}
 
 interface AdminSession extends SessionInfo {
   shareToken: string;
   shareUrl: string;
   summary: SessionSummary | null;
+  strava: SessionStrava;
+}
+
+/** État Strava d'une sortie terminée : lien vers l'activité, envoi en cours, erreur ou bouton d'envoi. */
+function StravaCell({ s, linked, busy, onSend }: { s: AdminSession; linked: boolean; busy: boolean; onSend: () => void }) {
+  const st = s.strava;
+  if (s.status !== 'finished') return null;
+  if ((st.status === 'done' || st.status === 'duplicate') && st.url) {
+    return (
+      <a
+        class="btn small strava"
+        href={st.url}
+        target="_blank"
+        rel="noopener"
+        title={st.status === 'duplicate' ? 'Cette sortie existait déjà sur Strava' : 'Voir l’activité sur Strava'}
+      >
+        {st.status === 'duplicate' ? 'DÉJÀ SUR STRAVA' : 'STRAVA ✓'}
+      </a>
+    );
+  }
+  if (st.status === 'queued' || st.status === 'uploading')
+    return (
+      <span class="chip strava" title={st.error ?? undefined}>
+        STRAVA : ENVOI…
+      </span>
+    );
+  if (!linked) return null;
+  return (
+    <button class="btn small strava" disabled={busy} title={st.error ?? 'Créer l’activité sur Strava'} onClick={onSend}>
+      {st.status === 'error' ? 'RÉESSAYER STRAVA' : 'ENVOYER SUR STRAVA'}
+    </button>
+  );
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -18,7 +58,15 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 
 export function SessionsPage() {
   const { data, error, reload } = useLoad<{ sessions: AdminSession[] }>('/sessions');
+  const strava = useLoad<StravaStatus>('/strava');
   const act = useAction();
+  // Envoi Strava en cours : on suit son avancement.
+  const sending = data?.sessions.some((s) => s.strava.status === 'queued' || s.strava.status === 'uploading') ?? false;
+  useEffect(() => {
+    if (!sending) return;
+    const id = setInterval(() => void reload(), 5000);
+    return () => clearInterval(id);
+  }, [sending, reload]);
   const [copied, setCopied] = useState<string | null>(null);
 
   const copy = async (url: string, id: string) => {
@@ -51,6 +99,12 @@ export function SessionsPage() {
                     {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {fmtSpeed(s.summary.avgMovingKmh)} km/h · {s.summary.messagesCount} message(s)
                   </span>
                 )}
+                {s.strava.status === 'error' && s.strava.error && (
+                  <span class="error-text">
+                    <br />
+                    Strava : {s.strava.error}
+                  </span>
+                )}
               </span>
               <button class="btn small blue" onClick={() => void copy(s.shareUrl, s.id)}>
                 {copied === s.id ? 'COPIÉ ✓' : 'COPIER LE LIEN'}
@@ -68,16 +122,42 @@ export function SessionsPage() {
               <a class="btn small secondary" href={live ? '/' : `/replay/${s.id}`} target="_blank" rel="noopener">
                 {live ? 'VOIR LE DIRECT' : 'REPLAY'}
               </a>
-              <a class="btn small secondary" href={`/api/admin/sessions/${s.id}/gpx`} download>
+              <a class="btn small secondary" href={`/api/admin/sessions/${s.id}/gpx`} download title="Trace GPX (à importer dans Garmin Connect : Importer des données)">
                 GPX
               </a>
+              <StravaCell
+                s={s}
+                linked={!!strava.data?.canUpload}
+                busy={act.busy}
+                onSend={async () => {
+                  if (
+                    await act.run(
+                      () =>
+                        adminApi(`/sessions/${s.id}/strava`, {
+                          method: 'POST',
+                        }),
+                      'Envoi sur Strava lancé.',
+                    )
+                  )
+                    void reload();
+                }}
+              />
               {live ? (
                 <button
                   class="btn small danger"
                   disabled={act.busy}
                   onClick={async () => {
                     if (!confirm('Arrêter le direct maintenant ? La sortie sera archivée.')) return;
-                    if (await act.run(() => adminApi(`/sessions/${s.id}/stop`, { method: 'POST' }), 'Direct arrêté.')) void reload();
+                    if (
+                      await act.run(
+                        () =>
+                          adminApi(`/sessions/${s.id}/stop`, {
+                            method: 'POST',
+                          }),
+                        'Direct arrêté.',
+                      )
+                    )
+                      void reload();
                   }}
                 >
                   ARRÊTER

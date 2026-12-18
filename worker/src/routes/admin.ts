@@ -10,7 +10,6 @@ import {
   SEGMENT_KIND_COLORS,
   segmentStats,
   toCompactPoints,
-  type CompactTrack,
   type RouteProfile,
 } from '@pixel-ride/shared';
 import { Hono } from 'hono';
@@ -69,6 +68,8 @@ import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessio
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
+import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
+import { gpxResponse, sessionGpxFile, sessionGpxName, sessionStrava } from '../lib/strava';
 
 export const adminRoutes = new Hono<AppEnv>();
 
@@ -103,6 +104,9 @@ adminRoutes.use('*', requireAdmin);
 adminRoutes.route('/terrain', terrainRoutes);
 
 adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
+
+// Strava : clés de l'application, liaison du compte, envoi automatique.
+adminRoutes.route('/strava', stravaSettingsRoutes('admin'));
 
 // ---------- Parcours ----------
 
@@ -463,9 +467,12 @@ adminRoutes.get('/sessions', async (c) => {
       shareToken: s.share_token,
       shareUrl: `${base}/live?k=${encodeURIComponent(s.share_token)}`,
       summary: sessionSummary(s),
+      strava: sessionStrava(s),
     })),
   });
 });
+
+adminRoutes.post('/sessions/:id/strava', queueSessionStrava);
 
 adminRoutes.post('/sessions/:id/stop', async (c) => {
   const s = await getSession(c.env, c.req.param('id'));
@@ -490,25 +497,10 @@ adminRoutes.post('/sessions/:id/link', async (c) => {
 adminRoutes.get('/sessions/:id/gpx', async (c) => {
   const s = await getSession(c.env, c.req.param('id'));
   if (!s) fail(404, 'Sortie introuvable.');
-  let track: CompactTrack;
-  if (s.status === 'live' || s.status === 'paused') {
-    const res = await liveStub(c.env, s.id).track(0, 'admin');
-    if ('error' in res) fail(res.status, res.error);
-    track = res.track;
-  } else {
-    const obj = s.track_key ? await c.env.BUCKET.get(`${s.track_key}full.json`) : null;
-    if (!obj) fail(404, 'Trace introuvable.');
-    track = (await obj.json<{ track: CompactTrack }>()).track;
-  }
-  const name = `${s.route_name} — ${new Date(s.started_at).toISOString().slice(0, 10)}`;
-  const xml = buildGpx(name, decodeTrack(track));
-  const file = `${s.route_slug}-${new Date(s.started_at).toISOString().slice(0, 10)}.gpx`;
-  return new Response(xml, {
-    headers: {
-      'Content-Type': 'application/gpx+xml; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${file}"`,
-    },
-  });
+  if (s.status !== 'live' && s.status !== 'paused') return exportSessionGpx(c);
+  const res = await liveStub(c.env, s.id).track(0, 'admin');
+  if ('error' in res) fail(res.status, res.error);
+  return gpxResponse(buildGpx(sessionGpxName(s), decodeTrack(res.track), { type: 'cycling' }), sessionGpxFile(s));
 });
 
 adminRoutes.delete('/sessions/:id', async (c) => {

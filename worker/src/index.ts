@@ -5,6 +5,7 @@ import { adminRoutes } from './routes/admin';
 import { deviceRoutes } from './routes/device';
 import { ogRoutes, servePage } from './routes/pages';
 import { publicRoutes } from './routes/public';
+import { stravaCallbackPage } from './routes/strava';
 
 export { LiveSession } from './live/LiveSession';
 
@@ -33,6 +34,8 @@ app.use('/api/*', async (c, next) => {
   c.res.headers.set('Referrer-Policy', 'no-referrer');
 });
 
+// Retour de Strava après l'autorisation (lien signé, sans session admin : ouvert depuis le téléphone).
+app.get('/api/strava/callback', stravaCallbackPage);
 app.route('/api/device', deviceRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api', publicRoutes);

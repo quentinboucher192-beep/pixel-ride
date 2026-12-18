@@ -119,6 +119,19 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   est complétée et checkpoints et segments sont recalés.
 - **Sélection du niveau** : chaque carte indique le nombre de replays du parcours (vraies sorties,
   comptées seulement si le direct est public, et simulations).
+- **Strava** (admin → RÉGLAGES → STRAVA, ou l'application → RÉGLAGES) : une fois le compte relié, chaque
+  sortie terminée devient une activité Strava toute seule, avec sa trace et une description (parcours,
+  temps, vitesses, pauses, kcal, montées, messages des amis, lien du replay). Les simulations arrivées
+  au bout sont envoyées en « sortie virtuelle », nommées « SIMULATION · … » et gardées hors du fil des
+  abonnés (réglable, et choix à chaque lancement). En cas de panne de Strava, l'envoi est réessayé ;
+  bouton ENVOYER SUR STRAVA pour une ancienne sortie (onglet SORTIES ou historique de l'application).
+- **Garmin Connect** : Garmin n'ouvre pas d'API d'envoi aux particuliers ; chaque sortie (simulations
+  comprises) se télécharge en GPX (onglet SORTIES, ou bouton GPX de l'historique de l'application) puis
+  s'importe sur connect.garmin.com → Importer des données. Voir [docs/STRAVA.md](docs/STRAVA.md).
+- **Simulation depuis le téléphone** : la page d'un parcours de l'application a un bouton SIMULER
+  (accélération, vitesse, envoi Strava) ; la progression s'affiche et la simulation s'arrête d'un appui.
+- **Détection de la montre** (application → RÉGLAGES → MONTRE GARMIN) : Garmin Connect installé, accès
+  aux notifications accordé, montre Garmin appairée et connectée en Bluetooth, notification test.
 - **Exporter en GPX** : trace et checkpoints (bouton dans l'éditeur et la liste des parcours).
 - **Aperçu local** : `/simulation/<slug>` (bouton « ▶ APERÇU LOCAL » sur la page d'un parcours) :
   un cycliste virtuel roule le parcours en temps accéléré dans le vrai lecteur du direct (HUD,
@@ -202,7 +215,8 @@ docs/            INSTALL, API, GARMIN, DECISIONS
 
 - [Installation et mise en ligne](docs/INSTALL.md) : Cloudflare (D1, R2, secrets, Access, Turnstile,
   domaine), APK, coûts.
-- [Montre Garmin](docs/GARMIN.md) : recevoir les messages pendant la sortie.
+- [Montre Garmin](docs/GARMIN.md) : recevoir les messages pendant la sortie, détecter la montre.
+- [Strava et Garmin Connect](docs/STRAVA.md) : créer les activités automatiquement.
 - [API](docs/API.md) : routes, formats, WebSockets.
 - [Décisions](docs/DECISIONS.md) : choix techniques et limites connues.
 - [Application Android](android/README.md) : compilation, signature, tests manuels.

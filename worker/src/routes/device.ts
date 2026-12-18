@@ -9,15 +9,19 @@ import {
   listCheckpoints,
   listRoutes,
   listSegments,
+  listSessions,
   loadCompactProfile,
   routeSummary,
   sessionInfo,
+  sessionSummary,
   type SessionRow,
 } from '../lib/db';
-import { controlSchema, createSessionSchema, pointsSchema, readJson, riderMessageSchema } from '../lib/schemas';
+import { controlSchema, createSessionSchema, pointsSchema, readJson, riderMessageSchema, simulationSchema } from '../lib/schemas';
+import { sessionStrava } from '../lib/strava';
 import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { cleanText, fail } from '../lib/util';
 import { liveStub } from './public';
+import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
 
 export const deviceRoutes = new Hono<AppEnv>();
 
@@ -127,4 +131,61 @@ deviceRoutes.get('/sessions/:id/ws', async (c) => {
   const headers = new Headers(c.req.raw.headers);
   headers.set('X-Role', 'device');
   return liveStub(c.env, s.id).fetch(new Request('https://live/ws', { headers }));
+});
+
+// ---------- Strava, sorties terminées et simulation depuis le téléphone ----------
+
+deviceRoutes.route('/strava', stravaSettingsRoutes('app'));
+
+/** Dernières sorties terminées ou interrompues (vraies et simulées), avec leur état Strava. */
+deviceRoutes.get('/sessions', async (c) => {
+  const sessions = (await listSessions(c.env)).filter((s) => s.status === 'finished' || s.status === 'aborted').slice(0, 50);
+  return c.json({
+    sessions: sessions.map((s) => {
+      const sum = sessionSummary(s);
+      return {
+        ...sessionInfo(s),
+        distM: Math.round(sum?.distM ?? 0),
+        movingS: Math.round(sum?.movingS ?? 0),
+        gainM: Math.round(sum?.gainDoneM ?? 0),
+        arrived: sum?.arrived ?? false,
+        strava: sessionStrava(s),
+      };
+    }),
+  });
+});
+
+deviceRoutes.post('/sessions/:id/strava', queueSessionStrava);
+deviceRoutes.get('/sessions/:id/export.gpx', exportSessionGpx);
+
+/** Lance une simulation (cycliste virtuel, temps accéléré) ; refusé pendant une vraie sortie. */
+deviceRoutes.post('/routes/:id/simulate', async (c) => {
+  const route = await getRoute(c.env, c.req.param('id'));
+  if (!route) fail(404, 'Parcours introuvable.');
+  const body = await readJson(c, simulationSchema);
+  await stopActiveSimulation(c.env);
+  const active = await getActiveSession(c.env);
+  if (active) fail(409, `Un vrai direct est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
+  const s = await createLiveSession(c.env, route, body);
+  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) }, 201);
+});
+
+/** Simulation en cours (et sa progression), s'il y en a une. */
+deviceRoutes.get('/simulation', async (c) => {
+  const s = await getActiveSession(c.env);
+  if (!s || s.sim_factor == null) return c.json({ session: null });
+  const st = await liveStub(c.env, s.id).status();
+  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), stats: st.stats });
+});
+
+/** Arrête la simulation en cours : elle devient un replay (envoyée sur Strava seulement si elle est arrivée). */
+deviceRoutes.post('/simulation/stop', async (c) => {
+  const s = await getActiveSession(c.env);
+  if (!s || s.sim_factor == null) return c.json({ ok: true, session: null });
+  const res = await liveStub(c.env, s.id).stop('finished');
+  if ('error' in res) {
+    await c.env.DB.prepare("UPDATE sessions SET status = 'aborted', ended_at = ? WHERE id = ?").bind(Date.now(), s.id).run();
+    return c.json({ ok: true, status: 'aborted' });
+  }
+  return c.json(res);
 });

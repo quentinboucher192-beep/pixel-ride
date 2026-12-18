@@ -28,6 +28,7 @@ import {
 import type { Env } from '../env';
 import { loadProfile, recentMessages, undeliveredMessages } from '../lib/db';
 import { fetchWeather } from '../lib/openmeteo';
+import { runStravaJob, type StravaJob } from '../lib/strava';
 import { newId } from '../lib/util';
 
 export interface LiveMeta {
@@ -38,8 +39,11 @@ export interface LiveMeta {
   profileKey: string;
   startedAt: number;
   status: SessionStatus;
-  /** Direct simulé : le serveur génère lui-même les points d'un cycliste virtuel. */
-  sim?: { factor: number; flatKmh: number; seed: number };
+  /**
+   * Direct simulé : le serveur génère lui-même les points d'un cycliste virtuel.
+   * `strava` : choix fait au lancement (envoyer ou non l'activité), sinon les préférences.
+   */
+  sim?: { factor: number; flatKmh: number; seed: number; strava?: boolean };
 }
 
 export interface LiveConfig {
@@ -635,7 +639,33 @@ export class LiveSession extends DurableObject<Env> {
     this.meta = null;
     this.simPlan = null;
     this.st = { ...DEFAULT_STATE };
+    // Sortie terminée : envoi sur Strava (si le compte est relié et les préférences le veulent).
+    if (status === 'finished') {
+      this.kvSet('strava', { sessionId: meta.id, step: 'upload', manual: false, want: meta.sim?.strava, tries: 0, polls: 0 } satisfies StravaJob);
+      await this.ctx.storage.setAlarm(Date.now() + 1500);
+    }
     return summary;
+  }
+
+  /** Envoi sur Strava demandé à la main pour cette sortie terminée. */
+  async queueStrava(sessionId: string): Promise<{ ok: boolean }> {
+    if ((await this.ensureLoaded()) && this.meta) return { ok: false }; // direct en cours
+    this.kvSet('strava', { sessionId, step: 'upload', manual: true, tries: 0, polls: 0 } satisfies StravaJob);
+    await this.ctx.storage.setAlarm(Date.now() + 200);
+    return { ok: true };
+  }
+
+  /** Une étape de l'envoi sur Strava, puis la suivante programmée par l'alarme. */
+  private async runStrava(): Promise<void> {
+    const job = this.kvGet<StravaJob>('strava');
+    if (!job) return;
+    const res = await runStravaJob(this.env, job);
+    if ('done' in res) {
+      this.sql.exec("DELETE FROM kv WHERE key = 'strava'");
+      return;
+    }
+    this.kvSet('strava', res.job);
+    await this.ctx.storage.setAlarm(Date.now() + res.retryInMs);
   }
 
   async postMessage(input: { author: string; text: string; ipHash: string; fromRider: boolean }): Promise<{ message: ChatMessage } | RpcError> {
@@ -791,7 +821,10 @@ export class LiveSession extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    if (!(await this.ensureLoaded()) || !this.meta) return;
+    if (!(await this.ensureLoaded()) || !this.meta) {
+      await this.runStrava();
+      return;
+    }
     const now = Date.now();
     if (this.meta.sim) {
       if (await this.feedSim(now)) {

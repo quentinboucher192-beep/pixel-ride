@@ -93,7 +93,21 @@ export const simulationSchema = z.object({
     .number()
     .refine((v) => (SIM_FACTORS as readonly number[]).includes(v), { message: 'Accélération invalide (×1, ×10, ×30, ×60, ×120 ou ×300).' }),
   flatKmh: z.number().min(10, 'Vitesse trop faible (10 km/h minimum).').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
+  /** Envoyer l'activité sur Strava à l'arrivée (sinon : préférences Strava). */
+  strava: z.boolean().optional(),
 });
+
+export const stravaAppSchema = z.object({
+  clientId: z.string().trim().regex(/^\d{1,12}$/, 'Client ID invalide : un nombre (ex. 123456).'),
+  /** Vide : garder le secret déjà enregistré. */
+  clientSecret: z
+    .string()
+    .trim()
+    .max(100, 'Client Secret trop long.')
+    .regex(/^[A-Za-z0-9]*$/, 'Client Secret invalide : lettres et chiffres seulement.'),
+});
+
+export const stravaPrefsSchema = z.object({ rides: z.boolean().optional(), sims: z.boolean().optional() });
 
 export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });
 

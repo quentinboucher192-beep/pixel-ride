@@ -1073,3 +1073,141 @@ describe('nombre de replays sur la sélection du niveau', () => {
     }
   });
 });
+
+describe('Strava', () => {
+  it('liaison du compte, envoi automatique d’une simulation lancée depuis l’appli, doublon, export GPX', async () => {
+    const cookie = await editorAdminCookie();
+    const g = globalThis as any;
+    const db = (env as unknown as { DB: D1Database }).DB;
+    try {
+      // Rien de réglé : liaison impossible ; réservé à l'admin et à l'appareil.
+      expect((await json('/api/device/strava')).status).toBe(401);
+      expect((await json('/api/admin/strava')).status).toBe(401);
+      const empty = await json('/api/device/strava', { headers: DEVICE });
+      expect(empty.body).toMatchObject({ configured: false, linked: false, canUpload: false, callbackDomain: 'velo.test', prefs: { rides: true, sims: true } });
+      expect((await json('/api/device/strava/link', { method: 'POST', headers: DEVICE })).status).toBe(409);
+
+      // Clés de l'application : validées, secret jamais renvoyé ni stocké en clair.
+      expect((await json('/api/admin/strava/app', { method: 'PUT', headers: adminHeaders(cookie), json: { clientId: 'abc', clientSecret: 'x' } })).status).toBe(400);
+      expect((await json('/api/admin/strava/app', { method: 'PUT', headers: adminHeaders(cookie), json: { clientId: '12345', clientSecret: '' } })).status).toBe(400);
+      const saved = await json('/api/admin/strava/app', { method: 'PUT', headers: adminHeaders(cookie), json: { clientId: '12345', clientSecret: 'secretdetest42' } });
+      expect(saved.status).toBe(200);
+      expect(saved.body).toMatchObject({ configured: true, clientId: '12345', linked: false });
+      expect(JSON.stringify(saved.body)).not.toContain('secretdetest42');
+      const rows = await db.prepare("SELECT value FROM settings WHERE key LIKE 'strava.%'").all<{ value: string }>();
+      expect(rows.results.map((r) => r.value).join()).not.toContain('secretdetest42');
+      // Secret vide : on garde le précédent.
+      expect((await json('/api/device/strava/app', { method: 'PUT', headers: DEVICE, json: { clientId: '12345', clientSecret: '' } })).status).toBe(200);
+
+      // Lien d'autorisation (depuis l'appli) puis retour de Strava.
+      const link = await json('/api/device/strava/link', { method: 'POST', headers: DEVICE });
+      const url = new URL(link.body.url);
+      expect(url.origin + url.pathname).toBe('http://strava.test/oauth/authorize');
+      expect(url.searchParams.get('client_id')).toBe('12345');
+      expect(url.searchParams.get('redirect_uri')).toBe('https://velo.test/api/strava/callback');
+      expect(url.searchParams.get('scope')).toContain('activity:write');
+      const state = url.searchParams.get('state')!;
+      const callback = (q: Record<string, string>) => api(`/api/strava/callback?${new URLSearchParams(q)}`);
+      const forged = await callback({ state: 'strava-link:app.9999999999999.abc', code: 'bon-code', scope: 'read,activity:write' });
+      expect(forged.status).toBe(400);
+      expect(await forged.text()).toContain('Lien expiré');
+      const noWrite = await callback({ state, code: 'bon-code', scope: 'read' });
+      expect(await noWrite.text()).toContain('Importer vos activités');
+      const badCode = await callback({ state, code: 'mauvais', scope: 'read,activity:write' });
+      expect(badCode.status).toBe(400);
+      const ok = await callback({ state, code: 'bon-code', scope: 'read,activity:write' });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+      const page = await ok.text();
+      expect(page).toContain('STRAVA RELIÉ');
+      expect(page).toContain('quedeswatts://strava');
+      const linked = await json('/api/admin/strava', { headers: adminHeaders(cookie) });
+      expect(linked.body).toMatchObject({ linked: true, canUpload: true, athleteName: 'Cycliste Test' });
+      expect(JSON.stringify(linked.body)).not.toMatch(/acc-|ref-/);
+
+      // Simulation lancée depuis le téléphone, menée jusqu'à l'arrivée.
+      const route = (await createRoute(cookie, 'Col Strava')).body.route;
+      expect((await json(`/api/device/routes/${route.id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 7, flatKmh: 25 } })).status).toBe(400);
+      const sim = await json(`/api/device/routes/${route.id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 300, flatKmh: 25 } });
+      expect(sim.status).toBe(201);
+      const sid = sim.body.session.id;
+      expect((await json('/api/device/simulation', { headers: DEVICE })).body.session.id).toBe(sid);
+      const ns = (env as any).LIVE as DurableObjectNamespace;
+      const stub = ns.get(ns.idFromName(sid));
+      const origNow = Date.now;
+      const t0 = origNow();
+      try {
+        Date.now = () => t0 + 10 * 60_000;
+        await runDurableObjectAlarm(stub);
+      } finally {
+        Date.now = origNow;
+      }
+      expect((await json('/api/device/simulation', { headers: DEVICE })).body.session).toBeNull();
+      const stravaOf = async (id: string) => {
+        const list = await json('/api/device/sessions', { headers: DEVICE });
+        return list.body.sessions.find((x: Json) => x.id === id);
+      };
+      const settle = async (id: string) => {
+        for (let i = 0; i < 12; i++) {
+          const st = (await stravaOf(id)).strava;
+          if (st.status && st.status !== 'queued' && st.status !== 'uploading') return st;
+          await runDurableObjectAlarm(stub);
+        }
+        return (await stravaOf(id)).strava;
+      };
+      const done = await settle(sid);
+      expect(done).toMatchObject({ status: 'done', activityId: '5555', url: 'https://www.strava.com/activities/5555', error: null });
+      const up = g.__strava.uploads.at(-1);
+      expect(up).toMatchObject({ name: 'SIMULATION · Col Strava', data_type: 'gpx.gz', external_id: `qdw-${sid}`, fileName: `${sid}.gpx.gz` });
+      expect(up.description).toContain('SIMULÉE');
+      expect(up.description).toContain(`Replay : https://velo.test/replay/${sid}`);
+      expect(up.description).toMatch(/Parcours « Col Strava » : 10,0\skm/);
+      expect(up.gpx).toContain('<type>cycling</type>');
+      // Trace décalée pour finir à l'heure de fin (l'horloge simulée était en avance).
+      const times = [...up.gpx.matchAll(/<time>([^<]+)<\/time>/g)].map((m: RegExpMatchArray) => Date.parse(m[1]));
+      expect(times.at(-1)).toBe((await stravaOf(sid)).endedAt);
+      expect(times.at(-1)! - times[0]).toBeGreaterThan(15 * 60_000);
+      // Jeton rafraîchi avant l'envoi ; type de sport fixé, simulation hors du fil des abonnés.
+      expect(g.__strava.tokens).toContain('refresh_token');
+      expect(g.__strava.auth.every((a: string) => a === 'Bearer acc-2')).toBe(true);
+      expect(g.__strava.puts.at(-1)).toEqual({ sport_type: 'VirtualRide', hide_from_home: true });
+      expect((await json('/api/admin/sessions', { headers: adminHeaders(cookie) })).body.sessions.find((x: Json) => x.id === sid).strava.status).toBe('done');
+      // Déjà envoyée : pas de second envoi.
+      expect((await json(`/api/device/sessions/${sid}/strava`, { method: 'POST', headers: DEVICE })).status).toBe(409);
+
+      // GPX pour Garmin Connect.
+      const gpx = await api(`/api/device/sessions/${sid}/export.gpx`, { headers: DEVICE });
+      expect(gpx.status).toBe(200);
+      expect(gpx.headers.get('Content-Disposition')).toContain('-simulation.gpx');
+      expect(await gpx.text()).toContain('<type>cycling</type>');
+
+      // Nouvel essai à la main : panne passagère puis doublon reconnu.
+      await db.prepare('UPDATE sessions SET strava_status = NULL, strava_activity_id = NULL WHERE id = ?').bind(sid).run();
+      g.__stravaFail = 503;
+      expect((await json(`/api/admin/sessions/${sid}/strava`, { method: 'POST', headers: adminHeaders(cookie) })).status).toBe(202);
+      await runDurableObjectAlarm(stub);
+      const waiting = (await stravaOf(sid)).strava;
+      expect(waiting.status).toBe('queued');
+      expect(waiting.error).toContain('Nouvel essai');
+      g.__stravaFail = 0;
+      g.__stravaDuplicate = true;
+      expect(await settle(sid)).toMatchObject({ status: 'duplicate', activityId: '777' });
+
+      // Préférences, puis retrait de la liaison.
+      const prefs = await json('/api/device/strava/prefs', { method: 'PUT', headers: DEVICE, json: { sims: false } });
+      expect(prefs.body.prefs).toEqual({ rides: true, sims: false });
+      const deauth = g.__strava.deauth;
+      const unlinked = await json('/api/admin/strava', { method: 'DELETE', headers: adminHeaders(cookie) });
+      expect(unlinked.body).toMatchObject({ configured: true, linked: false });
+      expect(g.__strava.deauth).toBe(deauth + 1);
+      const refused = await json(`/api/device/sessions/${sid}/strava`, { method: 'POST', headers: DEVICE });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toContain('Reliez');
+    } finally {
+      g.__stravaFail = 0;
+      g.__stravaDuplicate = false;
+      await json('/api/admin/strava/app', { method: 'DELETE', headers: adminHeaders(cookie) });
+      await json('/api/admin/strava/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { rides: true, sims: true } });
+    }
+  });
+});

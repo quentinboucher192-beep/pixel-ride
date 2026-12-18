@@ -15,6 +15,8 @@ export interface SimOptions {
   factor: number;
   /** Vitesse du cycliste virtuel sur le plat (km/h). */
   flatKmh: number;
+  /** Envoyer l'activité sur Strava à l'arrivée (absent : préférences Strava). */
+  strava?: boolean;
 }
 
 /** Arrête la simulation en cours, s'il y en a une (une vraie sortie passe toujours avant). */
@@ -41,7 +43,9 @@ export async function createLiveSession(env: Env, route: RouteRow, sim?: SimOpti
       profileKey: route.profile_key,
       startedAt: now,
       status: 'live',
-      ...(sim ? { sim: { factor: sim.factor, flatKmh: sim.flatKmh, seed: now >>> 0 } } : {}),
+      ...(sim
+        ? { sim: { factor: sim.factor, flatKmh: sim.flatKmh, seed: now >>> 0, ...(sim.strava != null ? { strava: sim.strava } : {}) } }
+        : {}),
     },
     { settings, checkpoints, segments },
   );

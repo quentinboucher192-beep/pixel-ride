@@ -92,5 +92,55 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (col === 4004) return new Response('indisponible', { status: 503 });
     return tile((i) => 150 + (i % 256) * 0.5 + Math.floor(i / 256) * 0.25);
   }
+  // Strava simulé : jetons, envoi d'une trace (traitée au deuxième coup d'œil), mise à jour de l'activité.
+  if (url.startsWith('http://strava.test/')) {
+    const g = globalThis as unknown as {
+      __strava?: { tokens: string[]; uploads: Record<string, unknown>[]; puts: unknown[]; polls: number; deauth: number; auth: string[] };
+      __stravaFail?: number;
+      __stravaDuplicate?: boolean;
+    };
+    const st = (g.__strava ??= { tokens: [], uploads: [], puts: [], polls: 0, deauth: 0, auth: [] });
+    const path = new URL(url).pathname;
+    const nowS = Math.floor(Date.now() / 1000);
+    if (path === '/oauth/token') {
+      const form = new URLSearchParams(String(init?.body ?? ''));
+      st.tokens.push(form.get('grant_type') ?? '');
+      if (form.get('client_secret') !== 'secretdetest42') return Response.json({ message: 'Bad Request', errors: [{ field: 'client_secret', code: 'invalid' }] }, { status: 400 });
+      if (form.get('grant_type') === 'authorization_code') {
+        if (form.get('code') !== 'bon-code') return Response.json({ message: 'Bad Request', errors: [{ field: 'code', code: 'invalid' }] }, { status: 400 });
+        // Jeton presque expiré : le premier appel à l'API le rafraîchit.
+        return Response.json({ access_token: 'acc-1', refresh_token: 'ref-1', expires_at: nowS + 60, athlete: { id: 42, firstname: 'Cycliste', lastname: 'Test' } });
+      }
+      if (form.get('refresh_token') !== 'ref-1' && form.get('refresh_token') !== 'ref-2') return Response.json({ message: 'Bad Request' }, { status: 400 });
+      return Response.json({ access_token: 'acc-2', refresh_token: 'ref-2', expires_at: nowS + 6 * 3600 });
+    }
+    if (path === '/oauth/deauthorize') {
+      st.deauth++;
+      return Response.json({ access_token: 'acc-2' });
+    }
+    st.auth.push(new Headers(init?.headers).get('Authorization') ?? '');
+    if (g.__stravaFail) return new Response('indisponible', { status: g.__stravaFail });
+    if (path === '/api/v3/uploads' && init?.method === 'POST') {
+      const form = init.body as FormData;
+      const file = form.get('file') as File;
+      const gpx = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      st.uploads.push({ ...Object.fromEntries([...form.entries()].filter(([k]) => k !== 'file')), fileName: file.name, gpx });
+      if (g.__stravaDuplicate) {
+        return Response.json({ id: 2002, id_str: '2002', status: 'There was an error processing your activity.', error: "sortie.gpx.gz duplicate of <a href='/activities/777' target='_blank'>Sortie</a>", activity_id: null }, { status: 201 });
+      }
+      st.polls = 0;
+      return Response.json({ id: 1001, id_str: '1001', status: 'Your activity is still being processed.', error: null, activity_id: null }, { status: 201 });
+    }
+    if (path === '/api/v3/uploads/1001') {
+      st.polls++;
+      if (st.polls < 2) return Response.json({ id: 1001, id_str: '1001', status: 'Your activity is still being processed.', error: null, activity_id: null });
+      return Response.json({ id: 1001, id_str: '1001', status: 'Your activity is ready.', error: null, activity_id: 5555 });
+    }
+    if (path === '/api/v3/activities/5555' && init?.method === 'PUT') {
+      st.puts.push(JSON.parse(String(init.body)));
+      return Response.json({ id: 5555 });
+    }
+    return Response.json({ message: 'Record Not Found' }, { status: 404 });
+  }
   return realFetch(input, init);
 }) as typeof fetch;

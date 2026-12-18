@@ -17,6 +17,7 @@ export default defineConfig(async () => {
             DEM_BASE: 'http://dem.test/terrarium',
             IGN_BASE: 'http://ign.test/wmts',
             PUBLIC_URL: 'https://velo.test',
+            STRAVA_BASE: 'http://strava.test',
           },
         },
       }),

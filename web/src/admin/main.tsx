@@ -12,6 +12,7 @@ import { RouteEditor } from './RouteEditor';
 import { RoutesPage } from './RoutesPage';
 import { SessionsPage } from './SessionsPage';
 import { SettingsPage } from './SettingsPage';
+import { StravaPanel } from './StravaPanel';
 
 type Mode = 'access' | 'password' | 'none';
 
@@ -183,7 +184,13 @@ function AdminApp() {
   if (editor) page = <RouteEditor key={editor[1]} id={editor[1]} />;
   else if (hash.startsWith('/sessions')) page = <SessionsPage />;
   else if (hash.startsWith('/messages')) page = <MessagesPage />;
-  else if (hash.startsWith('/settings')) page = <SettingsPage />;
+  else if (hash.startsWith('/settings'))
+    page = (
+      <div class="stack">
+        <SettingsPage />
+        <StravaPanel />
+      </div>
+    );
   else page = <RoutesPage />;
 
   return (

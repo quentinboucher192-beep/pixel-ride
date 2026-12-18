@@ -144,6 +144,13 @@ En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
 | POST | `/api/device/sessions/:id/messages` | `{ text }` (réponse du cycliste) → `{ message }` |
 | POST | `/api/device/messages/:mid/ack` | Accusé de réception → `{ ok, deliveredAt }` |
 | GET (WS) | `/api/device/sessions/:id/ws` | Messages en temps réel (en-tête `Authorization` ou paramètre `token`) |
+| GET | `/api/device/sessions` | 50 dernières sorties terminées ou interrompues (vraies et simulées) : `SessionInfo & { distM, movingS, gainM, arrived, strava: SessionStrava }` |
+| POST | `/api/device/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` ; 409 si le compte n'est pas relié ou si elle y est déjà |
+| GET | `/api/device/sessions/:id/export.gpx` | GPX de la sortie (sport « cycling », simulation recalée pour finir à son heure de fin) : à importer dans Garmin Connect |
+| POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation (201), comme l'admin ; 409 pendant une vraie sortie |
+| GET | `/api/device/simulation` | Simulation en cours : `{ session \| null, shareUrl?, stats?: LiveStats }` |
+| POST | `/api/device/simulation/stop` | Arrête la simulation en cours (elle devient un replay) |
+| GET, PUT, POST, DELETE | `/api/device/strava…` | Mêmes réglages Strava que l'admin (ci-dessous), lien d'autorisation qui revient vers l'application |
 
 ### TrackPoint
 
@@ -204,10 +211,17 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/terrain/roads` | `{ line: [lat, lon][], streets?: boolean }` (2 à 150 points, ≤ 60 km) : routes revêtues ouvertes aux vélos à moins de 10 km de la ligne (avec `streets`, aussi les rues résidentielles), plus les cols et lieux habités nommés (réponse JSON d'Overpass, telle quelle ; `X-Cache: HIT \| MISS`). La requête Overpass est écrite par le serveur ; réponses gardées 30 jours dans R2 (`terrain/roads/<sha256>.json`) ; serveurs Overpass essayés l'un après l'autre pendant ~75 s au plus (`OVERPASS_BASE`, liste séparée par des virgules) ; 502 si aucun ne répond, avec `details` : la réponse de chaque serveur |
 | GET | `/api/admin/terrain/dem/:z/:x/:y` | Tuile d'altitude Terrarium (PNG, z de 8 à 14) relayée depuis `DEM_BASE` (par défaut les tuiles publiques d'AWS Open Data), 30 jours en cache ; 404 si la tuile n'existe pas |
 | GET | `/api/admin/terrain/ign/:z/:x/:y` | Tuile d'altitude de l'IGN (RGE ALTI, couche `ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES`, grille WGS84G, z de 6 à 14) lue en BIL float32 depuis `IGN_BASE` (par défaut la Géoplateforme, `https://data.geopf.fr/wmts`) et renvoyée au format compact `QDWE` (décimètres, écart à la prédiction des voisins, zlib : voir `shared/src/elevtile.ts`), 30 jours en cache ; 404 (gardé en cache) hors de la couverture, 502 si l'IGN refuse ou ne répond pas |
-| GET | `/api/admin/sessions` | `{ sessions: (SessionInfo & { shareToken, summary })[] }` |
+| GET | `/api/admin/sessions` | `{ sessions: (SessionInfo & { shareToken, shareUrl, summary, strava: SessionStrava })[] }` |
 | POST | `/api/admin/sessions/:id/stop` | Force l'arrêt |
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
-| GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète |
+| GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète (sport « cycling » ; simulation recalée pour finir à son heure de fin) |
+| POST | `/api/admin/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` |
+| GET | `/api/admin/strava` | `StravaStatus` : `{ configured, clientId, linked, athleteName, linkedAt, canUpload, prefs: { rides, sims }, callbackDomain }` (jamais de secret ni de jeton) |
+| PUT | `/api/admin/strava/app` | `{ clientId, clientSecret }` (secret vide : inchangé) → `StravaStatus` |
+| DELETE | `/api/admin/strava/app` | Oublie les clés et le compte |
+| PUT | `/api/admin/strava/prefs` | `{ rides?, sims? }` : envoi automatique des vraies sorties, des simulations arrivées → `StravaStatus` |
+| POST | `/api/admin/strava/link` | `{ url }` : page d'autorisation Strava (état signé, 15 min) |
+| DELETE | `/api/admin/strava` | Délie le compte (et retire l'autorisation chez Strava) → `StravaStatus` |
 | DELETE | `/api/admin/sessions/:id` | Supprime la sortie, sa trace et ses messages |
 | GET | `/api/admin/messages?session=<id>` | `{ messages: (ChatMessage & { sessionId, hidden, ipHash })[] }` |
 | PATCH | `/api/admin/messages/:id` | `{ hidden }` |
@@ -217,6 +231,18 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | DELETE | `/api/admin/bans/:id` | |
 | GET | `/api/admin/settings` | `Settings` |
 | PUT | `/api/admin/settings` | `Settings` (partiel accepté) |
+
+**Strava.** `GET /api/strava/callback` (sans compte : ouvert depuis le navigateur du téléphone)
+vérifie l'état signé, exige le droit `activity:write` (« Importer vos activités »), échange le code
+contre les jetons et affiche une page autonome (retour aux réglages ou à l'application,
+`quedeswatts://strava`). Clés et jetons sont rangés chiffrés (AES-GCM, clé tirée de `IP_SALT`) dans la
+table `settings`. À la fin d'une sortie (`finished`), le Durable Object programme l'envoi : GPX gzippé
+(`POST /api/v3/uploads`, `external_id` = `qdw-<id>`), suivi du traitement, puis type de sport fixé
+(`Ride`, ou `VirtualRide` masquée du fil pour une simulation). Pannes (réseau, 429, 5xx) : jusqu'à
+5 nouveaux essais espacés ; doublon reconnu (`duplicate`). `SessionStrava` : `{ status: null | "queued"
+| "uploading" | "done" | "duplicate" | "error", activityId, error, url }`. Envoi automatique : vraie
+sortie d'au moins 200 m si `prefs.rides`, simulation arrivée au bout si `prefs.sims` (ou le choix
+`strava` passé au lancement).
 
 **Direct simulé (`POST …/simulate`).** Le Durable Object de la session génère lui-même les points
 d'un cycliste virtuel (ralenti en montée, arrêts aux ravitos et aux sommets, même tirage après une

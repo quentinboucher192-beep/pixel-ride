@@ -32,6 +32,8 @@ export interface Env {
   DEM_BASE?: string;
   /** Base WMTS des altitudes de l'IGN (modifiable pour les tests). */
   IGN_BASE?: string;
+  /** Base de Strava (OAuth et API ; modifiable pour les tests). */
+  STRAVA_BASE?: string;
 }
 
 export type AppEnv = {

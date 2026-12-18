@@ -227,6 +227,14 @@ textarea:focus-visible,
   background: var(--red);
   color: var(--snow);
 }
+/* Couleur de Strava (boutons d'envoi et liens vers l'activité). */
+.btn.strava {
+  background: #fc4c02;
+  color: var(--snow);
+}
+.chip.strava {
+  background: #fc4c02;
+}
 .btn.small {
   font-size: 11px;
   padding: 6px 8px 8px;
@@ -1756,4 +1764,18 @@ table.admin th {
   padding: 0 4px;
   border: 2px solid var(--night);
   text-align: center;
+}
+
+/* Étapes numérotées (réglages Strava). */
+ol.steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Message d'erreur dans une ligne de liste (ex. envoi Strava refusé). */
+.error-text {
+  color: var(--red);
+  overflow-wrap: anywhere;
 }

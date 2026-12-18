@@ -1,6 +1,7 @@
 // Simulation diffusée : un cycliste virtuel roule le parcours sur le serveur ; tout le site affiche ce direct.
 import type { SessionInfo } from '@pixel-ride/shared';
 import { useEffect, useState } from 'preact/hooks';
+import type { StravaStatus } from './StravaPanel';
 import { adminApi, Field, useAction, useLoad } from './ui';
 
 const FACTORS = [1, 10, 30, 60, 120, 300];
@@ -28,6 +29,11 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
   const act = useAction();
   const [factor, setFactor] = useState(60);
   const [kmh, setKmh] = useState(25);
+  // Envoi de l'activité sur Strava à l'arrivée (compte relié) : par défaut selon les préférences.
+  const strava = useLoad<StravaStatus>('/strava');
+  const [toStrava, setToStrava] = useState<boolean | null>(null);
+  const canStrava = !!strava.data?.canUpload;
+  const sendStrava = toStrava ?? strava.data?.prefs.sims ?? false;
 
   // Suit la fin de la simulation (arrivée, arrêt, vraie sortie lancée depuis l'application).
   const active = live.data?.session ?? null;
@@ -50,7 +56,7 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
       )
     )
       return;
-    if (await act.run(() => adminApi(`/routes/${routeId}/simulate`, { method: 'POST', body: { factor, flatKmh: kmh } }), 'Simulation lancée : ouvrez le site sur n’importe quel appareil pour la voir.'))
+    if (await act.run(() => adminApi(`/routes/${routeId}/simulate`, { method: 'POST', body: { factor, flatKmh: kmh, ...(canStrava ? { strava: sendStrava } : {}) } }), 'Simulation lancée : ouvrez le site sur n’importe quel appareil pour la voir.'))
       await live.reload();
   };
 
@@ -114,6 +120,12 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
             </Field>
           </div>
           <p class="muted">Durée réelle : environ {fmtMinutes(realMinutes(distanceM, kmh, factor))}.</p>
+          {canStrava && (
+            <label class="check">
+              <input type="checkbox" checked={sendStrava} onChange={(e) => setToStrava((e.target as HTMLInputElement).checked)} />
+              <span>Créer l'activité sur Strava à l'arrivée (sortie virtuelle)</span>
+            </label>
+          )}
           <div class="row">
             <button class="btn small go" disabled={act.busy} onClick={() => void start()}>
               {active ? 'RELANCER ICI' : 'LANCER LA SIMULATION'}

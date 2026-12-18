@@ -98,13 +98,17 @@ function esc(s: string): string {
   return s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!);
 }
 
-/** Produit un GPX 1.1 à partir des points enregistrés. */
-export function buildGpx(name: string, points: TrackPoint[]): string {
+/**
+ * Produit un GPX 1.1 à partir des points enregistrés. `type` : sport de la trace (« cycling »),
+ * lu par Strava et Garmin Connect à l'import.
+ */
+export function buildGpx(name: string, points: TrackPoint[], opts: { type?: string } = {}): string {
+  const type = opts.type ? `<type>${esc(opts.type)}</type>` : '';
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Que des watts" xmlns="http://www.topografix.com/GPX/1/1">',
     `  <metadata><name>${esc(name)}</name></metadata>`,
-    `  <trk><name>${esc(name)}</name><trkseg>`,
+    `  <trk><name>${esc(name)}</name>${type}<trkseg>`,
   ];
   for (const p of points) {
     const ele = p.ele != null && Number.isFinite(p.ele) ? `<ele>${p.ele.toFixed(1)}</ele>` : '';

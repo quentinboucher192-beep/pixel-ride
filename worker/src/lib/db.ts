@@ -167,6 +167,10 @@ export interface SessionRow {
   summary_json: string | null;
   track_key: string | null;
   sim_factor: number | null;
+  /** Envoi sur Strava (migration 0004). */
+  strava_status?: string | null;
+  strava_activity_id?: string | null;
+  strava_error?: string | null;
   route_slug: string;
   route_name: string;
 }

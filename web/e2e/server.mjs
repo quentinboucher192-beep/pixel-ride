@@ -76,7 +76,7 @@ function demTile(z, x, y) {
 }
 
 // Fausse API Open-Meteo : météo fixe (vent d'ouest à 22 km/h) et grilles de vent ; l'altitude reste indisponible.
-// Le même serveur joue Overpass (routes OSM) et les tuiles d'altitude.
+// Le même serveur joue Overpass (routes OSM), les tuiles d'altitude et l'autorisation Strava.
 const meteoPort = Number(port) + 1;
 const meteo = createServer((req, res) => {
   const dem = /^\/terrarium\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(req.url ?? '');
@@ -142,6 +142,19 @@ const meteo = createServer((req, res) => {
         },
       }),
     );
+  } else if (req.url?.startsWith('/oauth/authorize?')) {
+    // Faux Strava : l'utilisateur accepte aussitôt ; retour vers le site local (pas vers PUBLIC_URL).
+    const q = new URL(req.url, 'http://x').searchParams;
+    const back = new URL(q.get('redirect_uri') ?? '/', `http://127.0.0.1:${port}`);
+    const target = `http://127.0.0.1:${port}${back.pathname}?${new URLSearchParams({ state: q.get('state') ?? '', code: 'code-e2e', scope: 'read,activity:write' })}`;
+    res.writeHead(302, { Location: target });
+    res.end();
+  } else if (req.method === 'POST' && req.url === '/oauth/token') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ access_token: 'acc-e2e', refresh_token: 'ref-e2e', expires_at: Math.floor(Date.now() / 1000) + 6 * 3600, athlete: { id: 7, firstname: 'Cycliste', lastname: 'E2E' } }));
+  } else if (req.method === 'POST' && req.url === '/oauth/deauthorize') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
   } else {
     res.writeHead(404);
     res.end();
@@ -162,6 +175,7 @@ const child = spawn(
     '--var', `OVERPASS_BASE:http://127.0.0.1:${meteoPort}/api/interpreter`,
     '--var', `DEM_BASE:http://127.0.0.1:${meteoPort}/terrarium`,
     '--var', `IGN_BASE:http://127.0.0.1:${meteoPort}/wmts`,
+    '--var', `STRAVA_BASE:http://127.0.0.1:${meteoPort}`,
   ],
   { cwd: worker, stdio: 'inherit', env },
 );
