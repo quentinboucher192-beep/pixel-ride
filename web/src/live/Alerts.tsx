@@ -78,11 +78,13 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
         {state === 'ios-install' && guide && (
           <div class="warn-box wrap" role="status">
             Sur iPhone et iPad, Apple n'autorise les notifications que pour un site ouvert depuis son icône sur l'écran d'accueil, pas dans un onglet. Pour les activer (une seule
-            fois) :
+            fois) :{isIosInApp() && <strong class="block">Cette page n'est pas ouverte dans Safari : commencez par l'étape 1.</strong>}
             <ol class="steps">
-              {isIosInApp() && <li>ouvrez d'abord cette page dans Safari (menu ⋯ ou boussole → Ouvrir dans Safari) ;</li>}
-              <li>touchez Partager (le carré avec une flèche vers le haut) ; sur iOS 26, touchez d'abord ⋯ à droite de l'adresse ;</li>
-              <li>choisissez « Sur l'écran d'accueil », laissez « Ouvrir en tant qu'app web » activé s'il est proposé, puis Ajouter ;</li>
+              <li>ouvrez la page dans Safari : depuis une autre appli (Google, Gmail, Instagram, Messenger…), touchez Partager ou ⋯ puis « Ouvrir dans Safari » ;</li>
+              <li>dans Safari, touchez Partager (le carré avec une flèche vers le haut) ; sur iOS 26, touchez d'abord ⋯ à droite de l'adresse ;</li>
+              <li>
+                faites défiler la liste jusqu'à « Sur l'écran d'accueil » (seul Safari le propose), laissez « Ouvrir en tant qu'app web » activé s'il est proposé, puis Ajouter ;
+              </li>
               <li>ouvrez Que des watts depuis la nouvelle icône, puis 🔔 ALERTES → ACTIVER LES ALERTES. DÉSACTIVER s'y trouve aussi.</li>
             </ol>
           </div>

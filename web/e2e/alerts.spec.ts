@@ -118,7 +118,8 @@ test('Alertes sur iPhone (onglet Safari) : bouton ACTIVER et étapes lisibles', 
   await expect(dialog.getByText('même quand l’appli web est fermée', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'ACTIVER LES ALERTES' }).click();
   const steps = dialog.locator('ol.steps');
-  await expect(steps.locator('li')).toHaveCount(3);
+  await expect(steps.locator('li')).toHaveCount(4);
+  await expect(dialog.getByText("n'est pas ouverte dans Safari", { exact: false })).toHaveCount(0);
   await expect(steps).toContainText("Sur l'écran d'accueil");
   await expect(dialog.getByRole('button', { name: 'ACTIVER LES ALERTES' })).toHaveCount(0);
   expect(await steps.evaluate((el) => getComputedStyle(el).textAlign)).toBe('left');
@@ -132,4 +133,19 @@ test('Alertes sur iPhone (onglet Safari) : bouton ACTIVER et étapes lisibles', 
   });
   expect(fits).toBe(true);
   await context.close();
+
+  // Depuis l'appli Google : rappel de passer d'abord par Safari.
+  const gsa = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/380.0.1 Mobile/15E148 Safari/604.1',
+  });
+  const other = await gsa.newPage();
+  await other.addInitScript(() => {
+    delete (window as { PushManager?: unknown }).PushManager;
+  });
+  await other.goto('/niveaux');
+  await other.getByRole('button', { name: '🔔 ALERTES' }).click();
+  await other.getByRole('button', { name: 'ACTIVER LES ALERTES' }).click();
+  await expect(other.getByText("Cette page n'est pas ouverte dans Safari : commencez par l'étape 1.")).toBeVisible();
+  await gsa.close();
 });

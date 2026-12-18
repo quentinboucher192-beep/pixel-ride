@@ -7,8 +7,13 @@ export type AlertState = 'unsupported' | 'ios-install' | 'denied' | 'off' | 'on'
 const SYNC_KEY = 'qdw-alerts-sync';
 
 export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-/** Navigateur intégré d'une autre appli (Instagram, Facebook…) : pas de « Sur l'écran d'accueil ». */
-export const isIosInApp = () => isIos() && !/Safari\//.test(navigator.userAgent);
+/**
+ * Autre navigateur que Safari (appli Google, Chrome, Firefox, Instagram, Facebook…) : sa feuille de
+ * partage n'a pas « Sur l'écran d'accueil ». Les navigateurs intégrés à Safari (Gmail…) passent
+ * inaperçus : le tuto dit toujours de commencer par Safari.
+ */
+export const isIosInApp = () =>
+  isIos() && (!/Safari\//.test(navigator.userAgent) || /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|LinkedInApp|Snapchat|Line\//.test(navigator.userAgent));
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 

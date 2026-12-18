@@ -1122,6 +1122,10 @@ label > span.lbl {
 .alerts-modal h2 {
   text-align: center;
 }
+.alerts-modal .block {
+  display: block;
+  margin: 4px 0;
+}
 .qr {
   width: min(240px, 70vw);
   height: auto;
