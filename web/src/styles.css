@@ -442,9 +442,9 @@ label > span.lbl {
   padding: 12px;
 }
 .title-canvas {
-  width: min(520px, 100%);
+  width: min(560px, 100%);
   height: auto;
-  aspect-ratio: 520 / 150;
+  aspect-ratio: 560 / 216;
 }
 
 /* ---------- Sélection du niveau ---------- */

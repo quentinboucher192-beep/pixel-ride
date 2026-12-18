@@ -22,6 +22,12 @@ test.describe.serial('direct', () => {
   test('hors direct : écran titre puis sélection du niveau', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'PRESS START' })).toBeVisible();
+    // Le grimpeur de l'écran titre ne fait que monter : D+ grandit, D- reste à zéro.
+    const scene = page.locator('.title-canvas');
+    await expect(scene).toHaveAttribute('data-dplus', /\d+/);
+    const d1 = Number(await scene.getAttribute('data-dplus'));
+    await expect.poll(async () => Number(await scene.getAttribute('data-dplus'))).toBeGreaterThan(d1 + 50);
+    await expect(scene).toHaveAttribute('data-dminus', '0');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/niveaux$/);
     await expect(page.locator('.card')).toContainText('Boucle e2e');

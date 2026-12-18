@@ -163,7 +163,7 @@ export function drawCloud(ctx: Ctx, x: number, y: number) {
 }
 
 /**
- * Texte en pixels avec une mini-police 3×5 maison (chiffres et quelques signes),
+ * Texte en pixels avec une mini-police 3×5 maison (chiffres, quelques lettres et signes),
  * pour les repères kilométriques dessinés dans le canvas.
  */
 const GLYPHS: Record<string, string[]> = {
@@ -185,6 +185,11 @@ const GLYPHS: Record<string, string[]> = {
   '-': ['000', '000', '111', '000', '000'],
   '%': ['101', '001', '010', '100', '101'],
   '!': ['010', '010', '010', '000', '010'],
+  C: ['111', '100', '100', '100', '111'],
+  D: ['110', '101', '101', '101', '110'],
+  L: ['100', '100', '100', '100', '111'],
+  M: ['101', '111', '111', '101', '101'],
+  O: ['111', '101', '101', '101', '111'],
 };
 
 export function pixelText(ctx: Ctx, text: string, x: number, y: number, color: string) {
