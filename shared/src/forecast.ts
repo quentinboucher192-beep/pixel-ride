@@ -25,6 +25,7 @@ const VARS = [
   'wind_speed_10m',
   'wind_direction_10m',
   'wind_gusts_10m',
+  'is_day',
 ] as const;
 
 export interface ForecastPoint {
@@ -50,6 +51,8 @@ export interface RouteForecast {
   wind: (number | null)[][];
   dir: (number | null)[][];
   gust: (number | null)[][];
+  /** 1 de jour, 0 de nuit. */
+  day: (number | null)[][];
 }
 
 /** Points du parcours où demander les prévisions : départ, arrivée et au plus 40 en tout (un tous les 8 km au moins). */
@@ -95,6 +98,7 @@ const RANGES: Record<(typeof VARS)[number], [number, number]> = {
   wind_speed_10m: [0, 400],
   wind_direction_10m: [0, 360],
   wind_gusts_10m: [0, 500],
+  is_day: [0, 1],
 };
 
 /** Lit la réponse d'Open-Meteo (un objet par point) ; null si elle est incomplète ou incohérente. */
@@ -130,6 +134,7 @@ export function parseOpenMeteoForecast(json: unknown, points: ForecastPoint[], g
     wind: cols.wind_speed_10m,
     dir: cols.wind_direction_10m,
     gust: cols.wind_gusts_10m,
+    day: cols.is_day,
   };
 }
 
@@ -152,6 +157,8 @@ export interface ForecastSample {
   label: WindLabel | null;
   /** Flèche du vent par rapport au cycliste (0 : il pousse droit devant). */
   arrowDeg: number | null;
+  /** Passage de nuit. */
+  night: boolean | null;
 }
 
 export interface DepartureForecast {
@@ -175,6 +182,8 @@ export interface DepartureForecast {
   tempMin: number;
   tempMax: number;
   feelsMin: number;
+  /** Part de la distance parcourue de nuit (0 à 1). */
+  nightShare: number;
   /** Temps le plus fréquent en route. */
   sky: string;
   /** 0 (très mauvaises conditions) à 100 (idéales). */
@@ -268,6 +277,7 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
   let tempMax = -Infinity;
   let feelsMin = Infinity;
   let complete = true;
+  let nightShare = 0;
   const sky = new Map<string, number>();
   const samples: ForecastSample[] = [];
   const every = Math.max(1, Math.round(Math.max(10_000, total / 40) / STEP_M));
@@ -284,6 +294,9 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     const code = valueAt(f, f.code, d, t);
     const gust = valueAt(f, f.gust, d, t);
     const wd = windAt(f, d, t);
+    const isDay = f.day ? valueAt(f, f.day, d, t) : null;
+    const night = isDay == null ? null : isDay < 0.5;
+    if (night) nightShare += w;
     let rel: ReturnType<typeof relativeWind> | null = null;
     if (wd) {
       rel = relativeWind(wd.dir, wd.kmh, routeHeadingAt(profile, d));
@@ -334,6 +347,7 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
         head: rel ? rel.headKmh : null,
         label: rel ? rel.label : null,
         arrowDeg: rel ? rel.arrowDeg : null,
+        night,
       });
     }
   }
@@ -351,11 +365,11 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     (headCost > 0 ? Math.min(35, headCost) * 2 : Math.max(-15, headCost)) +
     Math.max(0, windMean - 15) * 0.6 +
     cross * 0.3 +
-    Math.max(0, gustMax - 45) * 0.5 +
+    Math.max(0, gustMax - 40) * 0.7 +
     rainMm * 6 +
     wet * 40 +
     probMean * 0.1 +
-    (Number.isFinite(feelsMin) ? Math.max(0, 8 - feelsMin) * 1.5 : 0) +
+    (Number.isFinite(feelsMin) ? Math.max(0, 8 - feelsMin) * 2 : 0) +
     (Number.isFinite(tempMax) ? Math.max(0, tempMax - 28) * 2 : 0);
   const score = Math.round(Math.max(0, Math.min(100, 100 - penalty)));
   const skyTop = [...sky.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
@@ -375,6 +389,7 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     tempMin,
     tempMax,
     feelsMin,
+    nightShare: Math.min(1, nightShare),
     sky: skyTop,
     score,
     samples,

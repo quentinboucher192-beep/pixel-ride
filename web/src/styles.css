@@ -1731,3 +1731,6 @@ table.admin th {
 .fc-wind.fc-dos {
   color: #8fbfff;
 }
+.fc-night {
+  color: var(--mist);
+}

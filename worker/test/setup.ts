@@ -28,6 +28,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       wind_speed_10m: time.map(() => 15),
       wind_direction_10m: time.map(() => 270),
       wind_gusts_10m: time.map(() => 28),
+      is_day: time.map((t) => (Math.floor(t / 3600) % 24 >= 7 && Math.floor(t / 3600) % 24 < 17 ? 1 : 0)),
     };
     return Response.json(n === 1 ? { hourly } : Array.from({ length: n }, () => ({ hourly })));
   }

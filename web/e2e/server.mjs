@@ -115,6 +115,7 @@ const meteo = createServer((req, res) => {
       wind_speed_10m: time.map((t) => (bad(t) ? 35 : 8)),
       wind_direction_10m: time.map(() => 270),
       wind_gusts_10m: time.map((t) => (bad(t) ? 60 : 15)),
+      is_day: time.map((t) => (Math.floor(t / 3600) % 24 >= 7 && Math.floor(t / 3600) % 24 < 17 ? 1 : 0)),
     };
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(n === 1 ? { hourly } : Array.from({ length: n }, () => ({ hourly }))));

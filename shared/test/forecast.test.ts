@@ -39,6 +39,8 @@ function answer(points: { lat: number; lon: number }[]) {
       wind_speed_10m: time.map(() => 20),
       wind_direction_10m: time.map((_, h) => (h < 48 ? 270 : 90)),
       wind_gusts_10m: time.map(() => 30),
+      // Jour de 7 h à 17 h (UTC).
+      is_day: time.map((_, h) => (h % 24 >= 7 && h % 24 < 17 ? 1 : 0)),
     },
   });
   return points.map(one);
@@ -90,6 +92,11 @@ describe('météo du départ', () => {
     expect(dos.score).toBeGreaterThanOrEqual(90);
     expect(departureVerdict(dos.score)).toBe('excellentes');
     expect(dos.samples[0].label).toBe('DOS');
+    // Départ à 6 h, ~1,9 h de route, jour levé entre 6 h et 7 h (vers 6 h 30) : le premier quart de nuit.
+    expect(dos.samples[0].night).toBe(true);
+    expect(dos.samples.at(-1)!.night).toBe(false);
+    expect(dos.nightShare).toBeGreaterThan(0.2);
+    expect(dos.nightShare).toBeLessThan(0.35);
     expect(dos.samples.at(-1)!.distM).toBeCloseTo(r.totalDist, 0);
 
     const face = departureForecast(f, r, T0 + 50 * H, 25);

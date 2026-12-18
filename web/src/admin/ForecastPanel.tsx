@@ -258,6 +258,10 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                     <dd>{sel.sky}</dd>
                   </div>
                 )}
+                <div>
+                  <dt>Nuit</dt>
+                  <dd>{sel.nightShare < 0.01 ? 'tout de jour' : sel.nightShare > 0.99 ? 'tout de nuit' : `${pct(sel.nightShare)} du parcours de nuit`}</dd>
+                </div>
               </dl>
               <div class="table-wrap fc-table">
                 <table class="admin">
@@ -275,7 +279,10 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                     {sel.samples.map((s) => (
                       <tr key={s.distM}>
                         <td>{Math.round(s.distM / 1000)}</td>
-                        <td>{fmtHour(s.t)}</td>
+                        <td>
+                          {fmtHour(s.t)}
+                          {s.night && <span class="fc-night"> · nuit</span>}
+                        </td>
                         <td>{fmtTemp(s.temp)}</td>
                         <td class="fc-rain">
                           {s.rain == null ? '—' : s.rain < 0.1 ? 'sec' : `${s.rain.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mm/h`}

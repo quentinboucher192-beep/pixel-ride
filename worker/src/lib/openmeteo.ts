@@ -192,7 +192,7 @@ async function fetchForecastBatch(url: string): Promise<{ json: unknown[] } | { 
  */
 export async function fetchRouteForecast(env: Env, profileKey: string, profile: RouteProfile, now = Date.now()): Promise<ForecastResult> {
   const slot = Math.floor(now / 1_800_000);
-  const key = `https://cache.pixel-ride.invalid/forecast/v2/${encodeURIComponent(profileKey)}/${slot}`;
+  const key = `https://cache.pixel-ride.invalid/forecast/v3/${encodeURIComponent(profileKey)}/${slot}`;
   const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
   const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
   if (hit) return { forecast: await hit.json<RouteForecast>() };

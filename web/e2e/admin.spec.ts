@@ -373,6 +373,7 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(panel.locator('.fc-verdict')).toContainText(/Conditions (difficiles|mauvaises)/);
     await expect(panel.locator('.fc-detail')).toContainText('mm en route');
     await expect(panel.locator('.fc-detail')).toContainText('rafales 60');
+    await expect(panel.locator('.fc-detail dl')).toContainText(/Nuit(tout de jour|tout de nuit|\d+ % du parcours de nuit)/);
 
     const duration = panel.locator('.fc-duration strong');
     const before = await duration.textContent();

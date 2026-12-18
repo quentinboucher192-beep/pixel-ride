@@ -52,7 +52,7 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   prochains jours, en quelques dizaines de points du parcours. Pour chaque heure de départ et la vitesse
   moyenne choisie, la page calcule ce que vous rencontrerez à l'heure où vous passerez à chaque endroit :
   vent de face ou de dos selon votre direction (le vent de dos ne compense qu'à moitié le vent de face),
-  rafales, pluie reçue en route, températures et ressenti. Chaque départ reçoit une note de 0 à 100 (grille
+  rafales, pluie reçue en route, températures et ressenti, part du trajet de nuit. Chaque départ reçoit une note de 0 à 100 (grille
   jours × heures en couleurs), les 3 meilleurs départs sont proposés, et le détail d'un départ donne les
   conditions kilomètre par kilomètre. Prévisions gardées 30 min en cache ; réservé à l'éditeur.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
