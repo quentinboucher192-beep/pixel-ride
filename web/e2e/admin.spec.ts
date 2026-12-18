@@ -144,12 +144,39 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     // VOIR une ligne : le profil s'étire dessus.
     await panel.getByRole('button', { name: 'VOIR' }).nth(1).click();
     await expect.poll(async () => Number(await page.locator('.profile-overview').getAttribute('data-span'))).toBeLessThan(6000);
+    // Tri de l'aperçu : par D+ (le plus grand d'abord), puis inversé.
+    const previewSort = panel.getByLabel('Trier les segments par');
+    await previewSort.selectOption('gain');
+    await expect(names.first()).toHaveText(/^Grosse montée 1/);
+    await panel.getByRole('button', { name: /^Ordre décroissant/ }).click();
+    await expect(names.last()).toHaveText(/^Grosse montée 1/);
+    await previewSort.selectOption('km');
+    await expect(names.first()).toHaveText(/^Plat 1/);
     await panel.getByRole('button', { name: 'ENREGISTRER LE DÉCOUPAGE' }).click();
     await expect(page.locator('.ok-box')).toHaveText('Découpage enregistré : 4 segments.');
     await expect(panel).toBeHidden();
     await expect(page.getByRole('heading', { name: 'SEGMENTS (4)' })).toBeVisible();
     const pub = await (await request.get('/api/routes/editeur-e2e')).json();
+    // Enregistré dans l'ordre du parcours, quel que soit le tri affiché.
     expect(pub.segments.map((x: { kind: string }) => x.kind)).toEqual(['plat', 'grosse_montee', 'descente', 'plat']);
+
+    // Liste de l'éditeur : tri par pente moyenne (la plus raide d'abord), retenu après rechargement.
+    const segNames = page.locator('.seg-list input[aria-label="Nom du segment"]');
+    const editorSort = page.locator('section', { has: page.getByRole('heading', { name: 'SEGMENTS (4)' }) }).getByLabel('Trier les segments par');
+    await editorSort.selectOption('avg');
+    await expect(segNames.first()).toHaveValue(/^Grosse montée 1/);
+    await expect(segNames.last()).toHaveValue(/^Descente 1/);
+    await page.reload();
+    await expect(editorSort).toHaveValue('avg');
+    await expect(segNames.first()).toHaveValue(/^Grosse montée 1/);
+
+    // Page publique du parcours : tri par pente max, avec les km de chaque segment.
+    await page.goto('/routes/editeur-e2e');
+    const pubSort = page.getByLabel('Trier les segments par');
+    await pubSort.selectOption('max');
+    const pubRows = page.locator('.seg-list .list-item');
+    await expect(pubRows.first()).toContainText(/Grosse montée 1 .*· Grosse montée/);
+    await expect(pubRows.first()).toContainText(/km [23],\d → [56],\d/);
     // Remise à zéro pour les tests suivants.
     const clear = await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments: [] }, headers: { Origin: baseURL!, Cookie: cookie } });
     expect(clear.status()).toBe(200);
@@ -228,6 +255,34 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await page.getByLabel('Vitesse de lecture').selectOption('300');
     await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'REJOUER UNE SIMULATION' })).toBeVisible();
+  });
+
+  test('récap d’une simulation : tableau des segments triable (temps, vitesse, ordre)', async ({ page, request, baseURL }) => {
+    // Trois segments sur le tracé actuel (raccourci par le test précédent de l'éditeur).
+    const total = (await (await request.get('/api/routes/editeur-e2e')).json()).route.distanceM as number;
+    const third = Math.floor(total / 3);
+    const segments = [0, 1, 2].map((k) => ({ name: `Tiers ${k + 1}`, kind: 'plat', startM: k * third, endM: k === 2 ? total : (k + 1) * third }));
+    const put = await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments }, headers: { Origin: baseURL!, Cookie: cookie } });
+    expect(put.status()).toBe(200);
+    await page.goto('/simulation/editeur-e2e');
+    await page.getByLabel('Vitesse de lecture').selectOption('300');
+    await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
+    const table = page.locator('table.scores', { has: page.getByRole('button', { name: /^TEMPS/ }) });
+    const firstCol = table.locator('tbody tr td:first-child');
+    await expect(firstCol).toHaveText(['Tiers 1', 'Tiers 2', 'Tiers 3']);
+    const seconds = async () =>
+      (await table.locator('tbody tr td:nth-child(2)').allTextContents()).map((t) => t.split(':').reduce((acc, v) => acc * 60 + Number(v), 0));
+    await table.getByRole('button', { name: /^TEMPS/ }).click();
+    await expect(table.locator('th', { hasText: 'TEMPS' })).toHaveAttribute('aria-sort', 'ascending');
+    const asc = await seconds();
+    expect(asc).toEqual([...asc].sort((a, b) => a - b));
+    await table.getByRole('button', { name: /^TEMPS/ }).click();
+    await expect(table.locator('th', { hasText: 'TEMPS' })).toHaveAttribute('aria-sort', 'descending');
+    const desc = await seconds();
+    expect(desc).toEqual([...desc].sort((a, b) => b - a));
+    await table.getByRole('button', { name: /^SEGMENT/ }).click();
+    await expect(firstCol).toHaveText(['Tiers 1', 'Tiers 2', 'Tiers 3']);
+    await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments: [] }, headers: { Origin: baseURL!, Cookie: cookie } });
   });
 
   test('simulation diffusée : lancée depuis l’admin, vue par un autre navigateur sans compte', async ({ page, browser, request, baseURL }) => {

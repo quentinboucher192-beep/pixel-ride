@@ -131,6 +131,21 @@ describe('LiveEngine', () => {
     expect(e.results).toHaveLength(1);
   });
 
+  it('boucle à l\'arrivée un segment qui finit au bout du parcours (découpage complet)', () => {
+    const cut: Segment[] = [
+      { id: 'a', name: 'Plat 1', kind: 'plat', color: '#9be564', startM: 0, endM: 3000, gainM: 0, avgGrade: 0, maxGrade: 0 },
+      { id: 'b', name: 'Grosse montée 1', kind: 'grosse_montee', color: '#e5484d', startM: 3000, endM: 6000, gainM: 180, avgGrade: 6, maxGrade: 6.2 },
+      { id: 'c', name: 'Plat 2', kind: 'plat', color: '#9be564', startM: 6000, endM: Math.round(profile.totalDist), gainM: 0, avgGrade: 0, maxGrade: 0 },
+    ];
+    const e = new LiveEngine(profile, [], cut);
+    const ev = feed(e, ride(routePts, 18 / 3.6, T0));
+    expect(e.results.map((r) => r.segmentId)).toEqual(['a', 'b', 'c']);
+    // Le dernier segment est bouclé juste avant l'annonce de l'arrivée.
+    const order = ev.filter((x) => x.type === 'segment_end' || x.type === 'arrived').map((x) => x.type);
+    expect(order.slice(-2)).toEqual(['segment_end', 'arrived']);
+    expect(e.results[2].avgSpeedKmh).toBeGreaterThan(15);
+  });
+
   it('masque la position sur demande', () => {
     const e = new LiveEngine(profile);
     feed(e, ride(routePts, 5, T0, 0, 100));

@@ -26,6 +26,7 @@ import { linkProps } from '../lib/router';
 import { setAdminFlag } from '../lib/admin';
 import { broadcastSimulation } from '../lib/simlive';
 import { Footer, TopBar } from './Layout';
+import { SegmentSortBar, sortSegments, useSegmentSort } from './SegmentSort';
 import { Stars, type RouteCard } from './Levels';
 
 interface RouteDetail {
@@ -37,6 +38,11 @@ interface RouteDetail {
   isAdmin?: boolean;
 }
 
+/** « 12,3 » (km, une décimale). */
+function kmText(m: number): string {
+  return (m / 1000).toFixed(1).replace('.', ',');
+}
+
 export function RoutePage({ slug }: { slug: string }) {
   const [data, setData] = useState<{ detail: RouteDetail; profile: RouteProfile } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +51,7 @@ export function RoutePage({ slug }: { slug: string }) {
 
   const [deleting, setDeleting] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
+  const [segSort, setSegSort] = useSegmentSort('parcours');
 
   const launchSim = async (detail: RouteDetail) => {
     setLaunching(true);
@@ -170,15 +177,17 @@ export function RoutePage({ slug }: { slug: string }) {
             <section class="panel stack">
               <h2>SEGMENTS</h2>
               {d.segments.length === 0 && <div class="muted">Aucun segment défini.</div>}
-              <div class="list">
-                {d.segments.map((s) => (
+              {d.segments.length > 1 && <SegmentSortBar sort={segSort} onChange={setSegSort} />}
+              <div class="list seg-list">
+                {sortSegments(d.segments, segSort).map((s) => (
                   <div class="list-item" key={s.id}>
                     <span class="swatch" style={{ background: s.color }} />
                     <span class="grow">
                       <strong>{s.name}</strong> · {SEGMENT_LABELS[s.kind]}
                     </span>
                     <span class="muted">
-                      {fmtDistance(s.endM - s.startM)} · D+ {fmtMeters(s.gainM)} · {fmtGrade(s.avgGrade)} (max {fmtGrade(s.maxGrade)})
+                      km {kmText(s.startM)} → {kmText(s.endM)} · {fmtDistance(s.endM - s.startM)} · D+ {fmtMeters(s.gainM)} · {fmtGrade(s.avgGrade)} (max{' '}
+                      {fmtGrade(s.maxGrade)})
                     </span>
                   </div>
                 ))}

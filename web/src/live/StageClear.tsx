@@ -1,6 +1,7 @@
 // Écran STAGE CLEAR : récapitulatif de la sortie, temps par segment, passages aux checkpoints.
 import { fmtChrono, fmtClock, fmtDuration, fmtInt, fmtKm, fmtMeters, fmtSpeed, type SessionSummary } from '@pixel-ride/shared';
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 
 export function SummaryTable({ summary }: { summary: SessionSummary }) {
   const rows: [string, string][] = [
@@ -29,19 +30,43 @@ export function SummaryTable({ summary }: { summary: SessionSummary }) {
   );
 }
 
+type ResultSort = { key: 'ordre' | 'temps' | 'moy'; desc: boolean };
+
+/** En-tête cliquable : tri par cette colonne, un second clic inverse le sens. */
+function SortTh(props: { label: string; title: string; col: ResultSort['key']; sort: ResultSort; onSort: (s: ResultSort) => void; num?: boolean; firstDesc?: boolean }) {
+  const active = props.sort.key === props.col;
+  return (
+    <th class={props.num ? 'num' : undefined} aria-sort={active ? (props.sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button
+        type="button"
+        class="th-sort"
+        title={props.title}
+        onClick={() => props.onSort(active ? { key: props.col, desc: !props.sort.desc } : { key: props.col, desc: !!props.firstDesc })}
+      >
+        {props.label}
+        {active ? (props.sort.desc ? ' ▼' : ' ▲') : ''}
+      </button>
+    </th>
+  );
+}
+
 export function SegmentsTable({ summary }: { summary: SessionSummary }) {
+  const [sort, setSort] = useState<ResultSort>({ key: 'ordre', desc: false });
   if (!summary.segments.length) return null;
+  const rows = summary.segments.map((s, i) => ({ s, i }));
+  const value = (r: (typeof rows)[number]) => (sort.key === 'temps' ? r.s.durationS : sort.key === 'moy' ? r.s.avgSpeedKmh : r.i);
+  rows.sort((a, b) => (value(a) - value(b)) * (sort.desc ? -1 : 1) || a.i - b.i);
   return (
     <table class="scores">
       <thead>
         <tr>
-          <th>SEGMENT</th>
-          <th class="num">TEMPS</th>
-          <th class="num">MOY.</th>
+          <SortTh label="SEGMENT" title="Trier dans l'ordre du parcours" col="ordre" sort={sort} onSort={setSort} />
+          <SortTh label="TEMPS" title="Trier par temps" col="temps" sort={sort} onSort={setSort} num />
+          <SortTh label="MOY." title="Trier par vitesse moyenne (la plus rapide d'abord)" col="moy" sort={sort} onSort={setSort} num firstDesc />
         </tr>
       </thead>
       <tbody>
-        {summary.segments.map((s) => (
+        {rows.map(({ s }) => (
           <tr key={s.segmentId}>
             <td>
               {s.kind === 'boss' ? '☠ ' : ''}

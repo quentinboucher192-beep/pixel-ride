@@ -23,6 +23,7 @@ import {
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
+import { SegmentSortBar, sortSegments, useSegmentSort } from '../pages/SegmentSort';
 import { AutoSegmentsPanel } from './AutoSegments';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
@@ -86,6 +87,7 @@ export function RouteEditor({ id }: { id: string }) {
   const [editingTrack, setEditingTrack] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
   const [autoPreview, setAutoPreview] = useState<Segment[] | null>(null);
+  const [segSort, setSegSort] = useSegmentSort('editeur');
   const mapApi = useRef<EditorMapApi | null>(null);
   const profileApi = useRef<ProfileSelectApi | null>(null);
   const checkpoints = useMemo(() => (data ? [...data.checkpoints].sort((a, b) => a.distM - b.distM) : []), [data?.checkpoints]);
@@ -479,9 +481,9 @@ export function RouteEditor({ id }: { id: string }) {
               )}
             </div>
             {data.segments.length === 0 && <div class="muted">Glissez sur le profil, « + SEGMENT » et deux clics sur la carte, ou « DÉTECTER » pour tout découper.</div>}
-            <div class="list">
-              {[...data.segments]
-                .sort((a, b) => a.startM - b.startM)
+            {data.segments.length > 1 && <SegmentSortBar sort={segSort} onChange={setSegSort} />}
+            <div class="list seg-list">
+              {sortSegments(data.segments, segSort)
                 .map((s) => {
                   const f: Focus = { key: `seg-${s.id}`, title: s.name, startM: s.startM, endM: s.endM, color: s.color };
                   return (
@@ -582,7 +584,7 @@ function CheckpointRow({ cp, onChanged }: { cp: Checkpoint; onChanged: () => Pro
     <div class="list-item">
       <span class="nowrap">km {km(cp.distM)}</span>
       <input style={{ flex: '2 1 140px', width: 'auto' }} value={name} maxLength={60} aria-label="Nom du checkpoint" onInput={(e) => setName(val(e))} />
-      <select style={{ flex: '1 1 110px', width: 'auto' }} value={kind} aria-label="Type" onChange={(e) => setKind(val(e) as CheckpointKind)}>
+      <select style={{ flex: '1 1 160px', width: 'auto' }} value={kind} aria-label="Type" onChange={(e) => setKind(val(e) as CheckpointKind)}>
         {CHECKPOINT_KINDS.map((k) => (
           <option key={k} value={k}>
             {CHECKPOINT_LABELS[k]}
@@ -630,7 +632,7 @@ function SegmentRow({
     <div class={`list-item${focused ? ' focused' : ''}`} {...focusHandlers}>
       <input type="color" style={{ width: '44px', flex: 'none' }} value={color} aria-label="Couleur" onInput={(e) => setColor(val(e))} />
       <input style={{ flex: '2 1 140px', width: 'auto' }} value={name} maxLength={60} aria-label="Nom du segment" onInput={(e) => setName(val(e))} />
-      <select style={{ flex: '1 1 110px', width: 'auto' }} value={kind} aria-label="Type" onChange={(e) => setKind(val(e) as SegmentKind)}>
+      <select style={{ flex: '1 1 160px', width: 'auto' }} value={kind} aria-label="Type" onChange={(e) => setKind(val(e) as SegmentKind)}>
         {SEGMENT_KINDS.map((k) => (
           <option key={k} value={k}>
             {SEGMENT_LABELS[k]}

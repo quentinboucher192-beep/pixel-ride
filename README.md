@@ -20,6 +20,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Tri des segments** partout où ils sont listés (éditeur, aperçu du découpage, page d'un parcours) :
+  ordre du parcours, type, longueur, D+, pente moyenne, pente max ou nom, sens inversable, choix retenu.
+  Le tableau des segments du récap (fin de sortie, replays) se trie en cliquant sur ses colonnes
+  (ordre, temps, vitesse moyenne). Un segment qui finit au bout du parcours est désormais chronométré
+  à l'arrivée.
 - **Découpage automatique (bouton DÉTECTER)** dans l'éditeur : tout le parcours est découpé bout à bout en
   **plats**, **montées**, **grosses montées** (D+ ≥ 100 m), **raidards** (montée de 1,2 km au plus à 6 % ou
   plus) et **descentes**. Aperçu coloré sur le profil et la carte, seuils réglables, types à garder au choix,

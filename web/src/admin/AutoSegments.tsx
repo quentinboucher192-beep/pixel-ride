@@ -15,6 +15,7 @@ import {
   type SegmentKind,
 } from '@pixel-ride/shared';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { SegmentSortBar, sortSegments, useSegmentSort } from '../pages/SegmentSort';
 import { Field } from './ui';
 
 /** Portion à repérer sur le profil et la carte (survol ou « VOIR » d'une ligne). */
@@ -59,8 +60,11 @@ export function AutoSegmentsPanel(props: {
   );
   const [off, setOff] = useState<SegmentKind[]>([]);
   const panel = useRef<HTMLFormElement>(null);
+  const [sort, setSort] = useSegmentSort('decoupage');
   const all = useMemo(() => autoSegments(props.profile, opts), [props.profile, opts]);
   const kept = useMemo(() => all.filter((s) => !off.includes(s.kind)), [all, off]);
+  // Liste affichée triée ; l'enregistrement garde l'ordre du parcours.
+  const shown = useMemo(() => sortSegments(kept, sort), [kept, sort]);
   const counts = useMemo(() => {
     const c: Partial<Record<SegmentKind, number>> = {};
     for (const s of all) c[s.kind] = (c[s.kind] ?? 0) + 1;
@@ -146,8 +150,9 @@ export function AutoSegmentsPanel(props: {
           );
         })}
       </div>
+      {kept.length > 1 && <SegmentSortBar sort={sort} onChange={setSort} />}
       <div class="list auto-list">
-        {kept.map((s) => {
+        {shown.map((s) => {
           const f: AutoFocus = { key: `auto-${s.startM}-${s.endM}`, title: s.name, startM: s.startM, endM: s.endM, color: SEGMENT_KIND_COLORS[s.kind] };
           const pinned = props.pinnedKey === f.key;
           return (

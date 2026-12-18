@@ -278,26 +278,35 @@ export class LiveEngine {
             this.segState[k] = 'done';
           }
         } else if (this.segState[k] === 'active' && this.distOnRoute >= s.endM) {
-          this.segState[k] = 'done';
-          const durationS = Math.max(1, Math.round((t - this.segStartT[k]) / 1000));
-          const result: SegmentResult = {
-            segmentId: s.id,
-            name: s.name,
-            kind: s.kind,
-            startedAt: this.segStartT[k],
-            endedAt: t,
-            durationS,
-            avgSpeedKmh: Math.round(((s.endM - s.startM) / durationS) * 3.6 * 10) / 10,
-          };
-          this.results.push(result);
-          ev.push({ type: 'segment_end', result });
+          this.finishSegment(k, t, ev);
         }
       });
     }
     if (!this.arrived && onRoute && this.profile.totalDist - this.distOnRoute <= 50 && this.distDone > 100) {
       this.arrived = true;
+      // L'arrivée est annoncée à 50 m de la fin : un segment qui finit au bout du parcours est bouclé avec elle.
+      this.segs.forEach((s, k) => {
+        if (this.segState[k] === 'active' && s.endM >= this.profile.totalDist - 50) this.finishSegment(k, t, ev);
+      });
       ev.push({ type: 'arrived', t });
     }
+  }
+
+  private finishSegment(k: number, t: number, ev: EngineEvent[]) {
+    const s = this.segs[k];
+    this.segState[k] = 'done';
+    const durationS = Math.max(1, Math.round((t - this.segStartT[k]) / 1000));
+    const result: SegmentResult = {
+      segmentId: s.id,
+      name: s.name,
+      kind: s.kind,
+      startedAt: this.segStartT[k],
+      endedAt: t,
+      durationS,
+      avgSpeedKmh: Math.round(((s.endM - s.startM) / durationS) * 3.6 * 10) / 10,
+    };
+    this.results.push(result);
+    ev.push({ type: 'segment_end', result });
   }
 
   /** Pause ou reprise manuelle (commande de l'appli). */
