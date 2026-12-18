@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { line, ride, toGpx } from '../../shared/test/helpers';
 import type { AppEnv } from '../src/env';
+import { BADGES, OG_W, renderOgScene, textWidth } from '../src/lib/ogimage';
 import { pageMeta, rewritePage, type PageMeta } from '../src/routes/pages';
 
 const BASE = 'https://velo.test';
@@ -759,7 +760,7 @@ describe('aperçu des liens partagés', () => {
     const r = (await meta(`/routes/${route.slug}`))!;
     expect(r.title).toBe('Boucle des balises — Que des watts');
     expect(r.description).toMatch(/^Parcours de 10,0\u00a0km · D\+ 1\d\d\u00a0m\./);
-    expect(r.image).toMatch(new RegExp(`^/og/route/${route.slug}\\.png\\?v=\\d+$`));
+    expect(r.image).toMatch(new RegExp(`^/og/route/${route.slug}\\.png\\?v=\\d+-\\d+$`));
 
     const sim = (await meta(`/simulation/${route.slug}/`))!;
     expect(sim.title).toBe('SIMULATION : Boucle des balises — Que des watts');
@@ -768,7 +769,7 @@ describe('aperçu des liens partagés', () => {
     expect((await meta('/niveaux'))!.title).toBe('NIVEAUX — Que des watts');
     // Replay inconnu, parcours inconnu : aperçu générique ; autre chemin : rien.
     expect((await meta('/replay/s_inconnu'))!.title).toBe('Que des watts');
-    expect((await meta('/routes/nexiste-pas'))!.image).toBe('/og/site.png');
+    expect((await meta('/routes/nexiste-pas'))!.image).toMatch(/^\/og\/site\.png\?v=\d+$/);
     expect(await meta('/admin/')).toBeNull();
     expect((await meta('/'))!.title).toContain('Que des watts');
 
@@ -785,5 +786,24 @@ describe('aperçu des liens partagés', () => {
     expect(html).toContain(`<meta property="og:image" content="${BASE}/og/route/${route.slug}.png?v=`);
     expect(html).toContain(`<meta name="twitter:image" content="${BASE}/og/route/${route.slug}.png?v=`);
     expect(html).toContain(`<meta property="og:url" content="${BASE}/routes/${route.slug}?utm=1"`);
+  });
+});
+
+describe('image d’aperçu', () => {
+  it('dessine chaque badge en entier à droite du logo, sans le chevaucher', () => {
+    const flat = { dist: [0, 5000, 10000], ele: [100, 100, 100] };
+    for (const badge of ['live', 'sim', 'replay'] as const) {
+      const img = renderOgScene({ headline: 'Parcours', info: '10 km', badge, profile: flat });
+      const at = (x: number, y: number) => img.palette[img.data[y * img.w + x]];
+      const bg = BADGES[badge].bg.toLowerCase();
+      // Rangée du haut du badge (sans texte) : de la marge droite (12 px) jusqu'à son bord gauche,
+      // qui reste à droite du logo (ombre comprise).
+      const top = 12;
+      expect(at(OG_W - 13, top)).toBe(bg);
+      let left = OG_W - 13;
+      while (left > 0 && at(left - 1, top) === bg) left--;
+      expect(left).toBeGreaterThan(12 + textWidth('QUE DES WATTS', 3) + 2 + 3);
+      expect(OG_W - 12 - left).toBeGreaterThan(textWidth('REPLAY', 2));
+    }
   });
 });

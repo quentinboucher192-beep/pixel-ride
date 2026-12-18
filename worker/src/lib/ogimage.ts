@@ -200,7 +200,7 @@ export interface OgScene {
   profile?: { dist: ArrayLike<number>; ele: ArrayLike<number> } | null;
 }
 
-const BADGES: Record<Exclude<OgBadge, null>, { text: string; bg: string; fg: string }> = {
+export const BADGES: Record<Exclude<OgBadge, null>, { text: string; bg: string; fg: string }> = {
   live: { text: 'EN DIRECT', bg: C.red, fg: C.snow },
   sim: { text: 'SIMULATION', bg: C.purple, fg: C.snow },
   replay: { text: 'REPLAY', bg: C.cyan, fg: C.night },
@@ -262,21 +262,25 @@ export function renderOgScene(scene: OgScene): PixelImage {
   drawText(img, 'QUE DES WATTS', M, M, C.sun, 3);
   const logoRight = M + textWidth('QUE DES WATTS', 3) + 2;
 
-  // Badge (EN DIRECT, SIMULATION, REPLAY) en haut à droite, avec une pastille
+  // Badge (EN DIRECT, SIMULATION, REPLAY) en haut à droite, avec une pastille : à l'échelle 2 s'il tient
+  // à droite du logo, sinon à l'échelle 1 (jamais omis, jamais sur le logo).
   if (scene.badge) {
     const b = BADGES[scene.badge];
-    const tw = textWidth(b.text, 2);
-    const w = 6 + 6 + 6 + tw + 6;
-    const x = OG_W - M - w;
-    if (x > logoRight + 4) {
-      img.fillStyle = C.night;
-      img.fillRect(x - 2, M - 2, w + 4, 26);
-      img.fillStyle = b.bg;
-      img.fillRect(x, M, w, 22);
-      img.fillStyle = b.fg;
-      img.fillRect(x + 6, M + 8, 6, 6);
-      drawText(img, b.text, x + 18, M + 4, b.fg, 2);
-    }
+    const room = OG_W - M - (logoRight + 4);
+    const layout = (k: number) => {
+      const pad = 2 * k;
+      const dot = 3 * k;
+      const tw = textWidth(b.text, k);
+      return { k, pad, dot, w: pad + dot + pad + tw + pad, h: 11 * k };
+    };
+    const L = layout(2).w <= room ? layout(2) : layout(1);
+    const x = OG_W - M - L.w;
+    const y = M + Math.round((21 - L.h) / 2);
+    img.fillStyle = b.bg;
+    img.fillRect(x, y, L.w, L.h);
+    img.fillStyle = b.fg;
+    img.fillRect(x + L.pad, y + Math.round((L.h - L.dot) / 2), L.dot, L.dot);
+    drawText(img, b.text, x + L.pad + L.dot + L.pad, y + 2 * L.k, b.fg, L.k);
   }
 
   // Titre et infos (mesurés et coupés pour tenir dans la largeur)

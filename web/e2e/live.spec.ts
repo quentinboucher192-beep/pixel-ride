@@ -47,7 +47,7 @@ test.describe.serial('direct', () => {
     const home = await preview(request, '/');
     expect(ogTag(home, 'og:title')).toBe('Que des watts');
     // Adresse absolue (en local, wrangler présente la requête sous l'hôte du domaine).
-    expect(ogTag(home, 'og:image')).toMatch(/^https?:\/\/[^/]+\/og\/site\.png$/);
+    expect(ogTag(home, 'og:image')).toMatch(/^https?:\/\/[^/]+\/og\/site\.png\?v=\d+$/);
     expect(ogTag(home, 'twitter:card')).toBe('summary_large_image');
     const route = await preview(request, '/routes/boucle-e2e');
     expect(route).toContain('<title>Boucle e2e — Que des watts</title>');
@@ -151,13 +151,13 @@ test.describe.serial('direct', () => {
     // Aperçu des liens : « EN DIRECT » pour tous, mais le parcours seulement avec le lien d'invitation.
     const anonHtml = await preview(request, '/');
     expect(ogTag(anonHtml, 'og:title')).toBe('EN DIRECT — Que des watts');
-    expect(ogTag(anonHtml, 'og:image')).toMatch(/\/og\/site\.png\?b=live$/);
+    expect(ogTag(anonHtml, 'og:image')).toMatch(/\/og\/site\.png\?b=live&(amp;)?v=\d+$/);
     expect(anonHtml).not.toContain('Boucle e2e');
     const share = new URL(shareUrl);
     const invited = await preview(request, share.pathname + share.search);
     expect(ogTag(invited, 'og:title')).toBe('EN DIRECT : Boucle e2e — Que des watts');
     expect(ogTag(invited, 'og:description')).toMatch(/roule en ce moment : Boucle e2e/);
-    expect(ogTag(invited, 'og:image')).toMatch(/\/og\/route\/boucle-e2e\.png\?b=live&(amp;)?v=\d+$/);
+    expect(ogTag(invited, 'og:image')).toMatch(/\/og\/route\/boucle-e2e\.png\?b=live&(amp;)?v=\d+-\d+$/);
 
     // Un visiteur sans invitation voit l'écran d'invitation (le direct est secret par défaut).
     const anon = await browser.newPage();

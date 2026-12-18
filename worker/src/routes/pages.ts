@@ -28,8 +28,11 @@ function badgeParam(c: Context<AppEnv>): OgBadge {
 }
 
 const routeInfo = (r: RouteRow) => `${fmtKm(r.distance_m)} · D+ ${fmtMeters(r.gain_m)}`;
-const routeImage = (r: RouteRow, badge: OgBadge) => `/og/route/${encodeURIComponent(r.slug)}.png?${badge ? `b=${badge}&` : ''}v=${r.updated_at}`;
-const siteImage = (badge: OgBadge) => `/og/site.png${badge ? `?b=${badge}` : ''}`;
+/** Version du dessin : à augmenter quand l'image change, pour ne pas resservir l'ancienne (caches d'un jour). */
+const OG_DRAW_VERSION = 2;
+const routeImage = (r: RouteRow, badge: OgBadge) =>
+  `/og/route/${encodeURIComponent(r.slug)}.png?${badge ? `b=${badge}&` : ''}v=${r.updated_at}-${OG_DRAW_VERSION}`;
+const siteImage = (badge: OgBadge) => `/og/site.png?${badge ? `b=${badge}&` : ''}v=${OG_DRAW_VERSION}`;
 const routeAlt = (r: RouteRow) => `Profil du parcours ${r.name} en pixel art`;
 const SITE_ALT = 'Logo Que des watts et un cycliste qui ne fait que monter, en pixel art';
 
