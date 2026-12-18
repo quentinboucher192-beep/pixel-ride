@@ -7,10 +7,12 @@ import { weatherLabel } from './weather';
 import { relativeWind, type WindLabel } from './wind';
 import { HOUR_MS, windUV } from './windfield';
 
-/** Jours de prévisions demandés : 3 jours de départs possibles, plus la durée de la sortie. */
-export const FORECAST_DAYS = 5;
 /** Fenêtre des départs proposés (h). */
 export const DEPARTURE_WINDOW_H = 72;
+/** Vitesse moyenne la plus basse proposée (km/h) : fixe la durée de sortie la plus longue à prévoir. */
+export const FORECAST_MIN_SPEED_KMH = 15;
+/** Points par demande à Open-Meteo (plusieurs petites demandes en parallèle plutôt qu'une lourde). */
+export const FORECAST_BATCH = 8;
 const MAX_POINTS = 40;
 const MIN_SPACING_M = 8000;
 
@@ -63,11 +65,24 @@ export function forecastPoints(profile: RouteProfile): ForecastPoint[] {
   return out;
 }
 
-export function openMeteoForecastUrl(base: string, points: ForecastPoint[]): string {
+/**
+ * Heures à demander : de l'heure en cours jusqu'à la fin de la sortie la plus tardive (dernier départ
+ * proposé, à la vitesse la plus basse), sans dépasser les 16 jours d'Open-Meteo.
+ */
+export function forecastHours(profile: RouteProfile, now: number): { start: number; end: number } {
+  const start = Math.floor(now / HOUR_MS) * HOUR_MS;
+  const rideH = Math.ceil(profile.totalDist / 1000 / FORECAST_MIN_SPEED_KMH);
+  return { start, end: start + Math.min(15 * 24, DEPARTURE_WINDOW_H + 1 + rideH + 1) * HOUR_MS };
+}
+
+const isoHour = (t: number) => new Date(t).toISOString().slice(0, 13) + ':00';
+
+export function openMeteoForecastUrl(base: string, points: ForecastPoint[], hours: { start: number; end: number }): string {
   return (
     `${base.replace(/\/+$/, '')}/v1/forecast?latitude=${points.map((p) => p.lat.toFixed(4)).join(',')}` +
     `&longitude=${points.map((p) => p.lon.toFixed(4)).join(',')}` +
-    `&hourly=${VARS.join(',')}&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&forecast_days=${FORECAST_DAYS}`
+    `&hourly=${VARS.join(',')}&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT` +
+    `&start_hour=${isoHour(hours.start)}&end_hour=${isoHour(hours.end)}`
   );
 }
 

@@ -2,6 +2,8 @@ import {
   applySampledElevations,
   buildWindField,
   cumulativeDistances,
+  FORECAST_BATCH,
+  forecastHours,
   forecastPoints,
   gridPoints,
   openMeteoForecastUrl,
@@ -157,29 +159,60 @@ export async function fetchWindField(env: Env, specs: WindGridSpec[], hourT: num
   return p;
 }
 
+export type ForecastResult = { forecast: RouteForecast } | { error: string };
+
+const FORECAST_TIMEOUT_MS = 25_000;
+
+/** Une demande de prévisions pour quelques points ; un nouvel essai si le service est occupé. */
+async function fetchForecastBatch(url: string): Promise<{ json: unknown[] } | { error: string }> {
+  for (let attempt = 1; ; attempt++) {
+    let error: string;
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'pixel-ride/1.0' }, signal: AbortSignal.timeout(FORECAST_TIMEOUT_MS) });
+      if (res.ok) {
+        const json = (await res.json()) as unknown;
+        return { json: Array.isArray(json) ? json : [json] };
+      }
+      error = res.status === 429 ? 'service saturé (429)' : `erreur ${res.status}`;
+      // Demande refusée : inutile de la refaire.
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) return { error };
+    } catch (e) {
+      error = (e as Error).name === 'TimeoutError' ? `pas de réponse en ${FORECAST_TIMEOUT_MS / 1000} s` : 'connexion impossible';
+      if ((e as Error).name === 'TimeoutError') return { error };
+    }
+    if (attempt >= 2) return { error };
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
 /**
  * Prévisions heure par heure le long d'un parcours (pour choisir l'heure de départ), gardées 30 minutes
- * par tracé : plusieurs ouvertures du panneau ne refont pas la demande.
+ * par tracé : plusieurs ouvertures du panneau ne refont pas la demande. Les points sont demandés par petits
+ * lots en parallèle (une seule grosse demande est lente chez Open-Meteo).
  */
-export async function fetchRouteForecast(env: Env, profileKey: string, profile: RouteProfile, now = Date.now()): Promise<RouteForecast | null> {
+export async function fetchRouteForecast(env: Env, profileKey: string, profile: RouteProfile, now = Date.now()): Promise<ForecastResult> {
   const slot = Math.floor(now / 1_800_000);
-  const key = `https://cache.pixel-ride.invalid/forecast/v1/${encodeURIComponent(profileKey)}/${slot}`;
+  const key = `https://cache.pixel-ride.invalid/forecast/v2/${encodeURIComponent(profileKey)}/${slot}`;
   const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
   const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
-  if (hit) return hit.json<RouteForecast>();
+  if (hit) return { forecast: await hit.json<RouteForecast>() };
   const points = forecastPoints(profile);
-  try {
-    const res = await fetch(openMeteoForecastUrl(base(env), points), { headers: { 'User-Agent': 'pixel-ride/1.0' }, signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) return null;
-    const forecast = parseOpenMeteoForecast(await res.json(), points, now);
-    if (!forecast) return null;
-    if (cache) {
-      await cache
-        .put(key, new Response(JSON.stringify(forecast), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } }))
-        .catch(() => undefined);
-    }
-    return forecast;
-  } catch {
-    return null;
+  const hours = forecastHours(profile, now);
+  const batches: (typeof points)[] = [];
+  for (let i = 0; i < points.length; i += FORECAST_BATCH) batches.push(points.slice(i, i + FORECAST_BATCH));
+  const answers = await Promise.all(batches.map((b) => fetchForecastBatch(openMeteoForecastUrl(base(env), b, hours))));
+  const failed = answers.find((a): a is { error: string } => 'error' in a);
+  if (failed) return failed;
+  const forecast = parseOpenMeteoForecast(
+    answers.flatMap((a) => ('json' in a ? a.json : [])),
+    points,
+    now,
+  );
+  if (!forecast) return { error: 'réponse incomplète' };
+  if (cache) {
+    await cache
+      .put(key, new Response(JSON.stringify(forecast), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } }))
+      .catch(() => undefined);
   }
+  return { forecast };
 }

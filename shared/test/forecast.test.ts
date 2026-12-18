@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { bestDepartures, departureForecast, departureVerdict, forecastPoints, openMeteoForecastUrl, parseOpenMeteoForecast } from '../src/forecast';
+import {
+  bestDepartures,
+  departureForecast,
+  departureVerdict,
+  forecastHours,
+  forecastPoints,
+  openMeteoForecastUrl,
+  parseOpenMeteoForecast,
+} from '../src/forecast';
 import { buildProfile } from '../src/profile';
 import type { GpxPoint } from '../src/types';
 
@@ -43,9 +51,13 @@ describe('météo du départ', () => {
     expect(pts.length).toBeGreaterThanOrEqual(6);
     expect(pts[0].distM).toBe(0);
     expect(pts.at(-1)!.distM).toBe(Math.round(r.totalDist));
-    const url = openMeteoForecastUrl('http://meteo.test/', pts);
+    const hours = forecastHours(r, T0 + 25 * 60_000);
+    expect(hours.start).toBe(T0);
+    // 72 h de départs + la sortie à 15 km/h (47 km : 4 h) + marges.
+    expect((hours.end - hours.start) / H).toBe(72 + 1 + 4 + 1);
+    const url = openMeteoForecastUrl('http://meteo.test/', pts, hours);
     expect(url).toMatch(/^http:\/\/meteo\.test\/v1\/forecast\?latitude=45\.0000,/);
-    expect(url).toContain('forecast_days=5');
+    expect(url).toContain('&start_hour=2026-12-18T00:00&end_hour=2026-12-21T06:00');
     expect(url).toContain('wind_gusts_10m');
     const f = parseOpenMeteoForecast(answer(pts), pts, T0)!;
     expect(f.times).toHaveLength(120);

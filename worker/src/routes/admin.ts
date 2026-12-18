@@ -255,9 +255,9 @@ adminRoutes.get('/routes/:id/export.gpx', async (c) => {
 
 adminRoutes.get('/routes/:id/forecast', async (c) => {
   const route = await routeOr404(c.env, c.req.param('id'));
-  const forecast = await fetchRouteForecast(c.env, route.profile_key, await loadProfile(c.env, route.profile_key));
-  if (!forecast) fail(502, 'Le service de prévisions météo ne répond pas. Réessayez dans un moment.');
-  return c.json(forecast);
+  const result = await fetchRouteForecast(c.env, route.profile_key, await loadProfile(c.env, route.profile_key));
+  if ('error' in result) fail(502, `Le service de prévisions météo ne répond pas (${result.error}). Réessayez dans un moment.`);
+  return c.json(result.forecast);
 });
 
 // ---------- Côtes enregistrées (éditeur seulement, jamais montrées aux visiteurs) ----------

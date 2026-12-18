@@ -1,4 +1,4 @@
-import { decodeElevationTile, decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
+import { buildProfile, decodeElevationTile, decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
 import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { Hono } from 'hono';
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { line, ride, toGpx } from '../../shared/test/helpers';
 import type { AppEnv } from '../src/env';
 import { BADGES, OG_W, renderOgScene, textWidth } from '../src/lib/ogimage';
+import { fetchRouteForecast } from '../src/lib/openmeteo';
 import { pageMeta, rewritePage, type PageMeta } from '../src/routes/pages';
 
 const BASE = 'https://velo.test';
@@ -816,12 +817,21 @@ describe('météo du départ', () => {
     const id = (created.body.route as { id: string }).id;
     const url = `/api/admin/routes/${id}/forecast`;
     expect((await json(url)).status).toBe(401);
-    const calls = () => (globalThis as unknown as { __forecastCalls?: number }).__forecastCalls ?? 0;
+    const g = globalThis as unknown as { __forecastCalls?: number; __forecastFail?: number };
+    const calls = () => g.__forecastCalls ?? 0;
+    // Demande refusée par le service : la raison est donnée, rien n'est gardé en cache.
+    g.__forecastFail = 400;
+    const refused = await json(url, { headers: adminHeaders(cookie) });
+    g.__forecastFail = 0;
+    expect(refused.status).toBe(502);
+    expect(String(refused.body.error)).toContain('(erreur 400)');
     const before = calls();
     const r = await json(url, { headers: adminHeaders(cookie) });
     expect(r.status).toBe(200);
     const f = r.body as { times: number[]; points: { distM: number }[]; wind: number[][]; prob: (number | null)[][] };
-    expect(f.times).toHaveLength(120);
+    // De l'heure en cours aux 72 h de départs, plus la sortie.
+    expect(f.times[0]).toBe(Math.floor(Date.now() / 3_600_000) * 3_600_000);
+    expect(f.times.length).toBeGreaterThanOrEqual(76);
     expect(f.points.length).toBeGreaterThanOrEqual(2);
     expect(f.points[0].distM).toBe(0);
     expect(f.wind).toHaveLength(f.points.length);
@@ -831,6 +841,21 @@ describe('météo du départ', () => {
     expect((await json(url, { headers: adminHeaders(cookie) })).status).toBe(200);
     expect(calls()).toBe(before + 1);
     expect((await json('/api/admin/routes/inconnu/forecast', { headers: adminHeaders(cookie) })).status).toBe(404);
+  });
+
+  it('long parcours : points demandés par petits lots en parallèle, réunis dans l’ordre', async () => {
+    const g = globalThis as unknown as { __forecastCalls?: number };
+    const before = g.__forecastCalls ?? 0;
+    // ~300 km d'ouest en est : 38 points de prévision, 5 lots.
+    const profile = buildProfile(Array.from({ length: 400 }, (_, k) => ({ lat: 46, lon: 1 + (k * 3.9) / 399, ele: 100 })));
+    const result = await fetchRouteForecast(env as never, 'test/forecast-long', profile);
+    if ('error' in result) throw new Error(result.error);
+    const f = result.forecast;
+    expect(f.points.length).toBe(38);
+    expect((g.__forecastCalls ?? 0) - before).toBe(5);
+    expect(f.wind).toHaveLength(38);
+    expect(f.temp.every((row) => row.length === f.times.length && row[0] === 12)).toBe(true);
+    expect(f.points.at(-1)!.distM).toBe(Math.round(profile.totalDist));
   });
 });
 

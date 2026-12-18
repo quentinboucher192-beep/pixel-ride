@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Cookie, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { ADMIN_PASSWORD, adminLogin, demoGpx } from './helpers';
 
@@ -22,10 +22,18 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     if (routeId) await request.delete(`/api/admin/routes/${routeId}`, { headers: { Origin: baseURL!, Cookie: cookie } });
   });
 
+  // Session du navigateur gardée d'un test à l'autre : la connexion est limitée à 10 par minute.
+  let session: Cookie[] = [];
   const openEditor = async (page: Page) => {
-    await page.goto('/admin/');
-    await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'CONNEXION' }).click();
+    if (session.length) {
+      await page.context().addCookies(session);
+    } else {
+      await page.goto('/admin/');
+      await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
+      await page.getByRole('button', { name: 'CONNEXION' }).click();
+      await expect(page.locator('input[type=password]')).toHaveCount(0);
+      session = await page.context().cookies();
+    }
     await page.goto(`/admin/#/routes/${routeId}`);
     await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
   };
