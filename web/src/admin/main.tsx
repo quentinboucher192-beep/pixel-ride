@@ -11,6 +11,7 @@ import { MessagesPage } from './MessagesPage';
 import { RouteEditor } from './RouteEditor';
 import { RoutesPage } from './RoutesPage';
 import { SessionsPage } from './SessionsPage';
+import { AlertsPanel } from './AlertsPanel';
 import { PhonePanel } from './PhonePanel';
 import { SettingsPage } from './SettingsPage';
 import { StravaPanel } from './StravaPanel';
@@ -190,6 +191,7 @@ function AdminApp() {
       <div class="stack">
         <SettingsPage />
         <PhonePanel />
+        <AlertsPanel />
         <StravaPanel />
       </div>
     );

@@ -5,9 +5,11 @@ import { adminRoutes } from './routes/admin';
 import { deviceRoutes } from './routes/device';
 import { ogRoutes, servePage } from './routes/pages';
 import { publicRoutes } from './routes/public';
+import { pushPublicRoutes } from './routes/push';
 import { stravaCallbackPage } from './routes/strava';
 
 export { LiveSession } from './live/LiveSession';
+export { PushHub } from './live/PushHub';
 
 const app = new Hono<AppEnv>();
 
@@ -38,6 +40,7 @@ app.use('/api/*', async (c, next) => {
 app.get('/api/strava/callback', stravaCallbackPage);
 app.route('/api/device', deviceRoutes);
 app.route('/api/admin', adminRoutes);
+app.route('/api/push', pushPublicRoutes);
 app.route('/api', publicRoutes);
 
 app.all('/api/*', (c) => c.json({ error: 'Route inconnue.' }, 404));

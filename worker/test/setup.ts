@@ -142,5 +142,17 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     return Response.json({ message: 'Record Not Found' }, { status: 404 });
   }
+  // Services de notifications des navigateurs simulés : chaque envoi est gardé (en-têtes et corps
+  // chiffré) ; une adresse qui contient « parti » répond 410 (abonnement retiré), « panne » 500.
+  if (url.startsWith('https://fcm.googleapis.com/') || url.startsWith('https://updates.push.services.mozilla.com/')) {
+    const g = globalThis as unknown as { __push?: { url: string; headers: Record<string, string>; body: Uint8Array }[] };
+    g.__push ??= [];
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    g.__push.push({ url, headers, body: new Uint8Array(init?.body as Uint8Array) });
+    if (url.includes('parti')) return new Response('', { status: 410 });
+    if (url.includes('panne')) return new Response('', { status: 500 });
+    return new Response('', { status: 201 });
+  }
   return realFetch(input, init);
 }) as typeof fetch;

@@ -165,6 +165,9 @@ fun RoutesScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
+                AlertsPanel(full = false)
+            }
+            item {
                 Text("CHOISIS TON NIVEAU", style = PxText.TitleS.copy(color = Px.Cyan))
             }
             active?.let { rec ->

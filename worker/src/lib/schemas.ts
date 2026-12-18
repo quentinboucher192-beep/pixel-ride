@@ -114,6 +114,23 @@ export const pairClaimSchema = z.object({
 
 export const stravaPrefsSchema = z.object({ rides: z.boolean().optional(), sims: z.boolean().optional() });
 
+/** Abonnement Web Push du navigateur (`PushSubscription.toJSON()`). */
+export const pushSubscribeSchema = z.object({
+  endpoint: z.string().min(10).max(1024),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({
+    // Clé publique P-256 (65 octets) et secret (16 octets), en base64url.
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}={0,1}$/, 'Clé du navigateur invalide.'),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22}={0,2}$/, 'Secret du navigateur invalide.'),
+  }),
+});
+
+export const pushEndpointSchema = z.object({ endpoint: z.string().min(10).max(1024) });
+
+export const pushSendSchema = z.object({ text: z.string().trim().min(1, 'Écrivez un message.').max(140, '140 caractères au plus.') });
+
+export const pushPrefsSchema = z.object({ start: z.boolean().optional(), finish: z.boolean().optional(), sims: z.boolean().optional() });
+
 export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });
 
 export const loginSchema = z.object({ password: z.string().min(1).max(200) });

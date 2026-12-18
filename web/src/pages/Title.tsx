@@ -7,6 +7,7 @@ import { C, gradeColor } from '../lib/palette';
 import { pixelText, pixelTextWidth } from '../lib/pixels';
 import { navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
+import { AlertsButton } from '../live/Alerts';
 import { MusicButton, SoundButton } from './Layout';
 
 type Ctx = CanvasRenderingContext2D;
@@ -278,6 +279,7 @@ export function TitleScreen() {
       </button>
       <p class="muted">Aucun direct en cours. Choisissez un niveau pour voir les parcours et les replays.</p>
       <div class="title-sound">
+        <AlertsButton />
         <SoundButton />
         <MusicButton />
       </div>

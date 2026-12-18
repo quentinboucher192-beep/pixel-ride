@@ -7,6 +7,7 @@ import { useNow, usePrefs, useSubscribe } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { sfx } from '../lib/sound';
 import { MusicButton, SoundButton } from '../pages/Layout';
+import { AlertsButton } from './Alerts';
 import { broadcastSimulation, nearestSimFactor } from '../lib/simlive';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
@@ -273,6 +274,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             )}
             {player.route.name}
           </div>
+          <AlertsButton />
           <SoundButton />
           <MusicButton />
           <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">

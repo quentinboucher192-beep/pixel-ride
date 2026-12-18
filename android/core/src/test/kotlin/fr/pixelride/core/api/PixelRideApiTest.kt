@@ -264,4 +264,33 @@ class PixelRideApiTest {
         assertEquals(null, PairingLink.parse("https://quedeswatts.com", "court"))
         assertEquals(null, PairingLink.parse(null, "AbCdEfGhIjKlMnOpQrStUvWx"))
     }
+
+    @Test
+    fun `alertes des amis`() = runBlocking {
+        server.enqueue(json(200, """{"subscribers":3,"prefs":{"start":true,"finish":false,"sims":false}}"""))
+        val st = api.pushStatus()
+        assertEquals(3, st.subscribers)
+        assertEquals(false, st.prefs.finish)
+        assertEquals("/api/device/push", server.takeRequest().path)
+
+        server.enqueue(json(200, """{"subscribers":3,"prefs":{"start":true,"finish":true,"sims":true}}"""))
+        assertEquals(true, api.setPushPrefs(sims = true).prefs.sims)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/api/device/push/prefs", put.path)
+        assertEquals("""{"sims":true}""", put.body.readUtf8())
+
+        server.enqueue(json(202, """{"subscribers":3}"""))
+        assertEquals(3, api.sendPush("Je pars !"))
+        assertEquals("""{"text":"Je pars !"}""", server.takeRequest().body.readUtf8())
+
+        server.enqueue(json(429, """{"error":"Patientez 12 s avant la prochaine notification.","retryAfterS":12}"""))
+        try {
+            api.sendPush("Encore")
+            fail("429 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(429, e.code)
+            assertTrue(e.userMessage.contains("Patientez"))
+        }
+    }
 }

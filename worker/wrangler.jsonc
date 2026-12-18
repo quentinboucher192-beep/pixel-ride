@@ -20,9 +20,15 @@
     "run_worker_first": ["/api/*", "/og/*", "/", "/live", "/live/", "/niveaux", "/niveaux/", "/routes/*", "/simulation/*", "/replay/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "LIVE", "class_name": "LiveSession" }]
+    "bindings": [
+      { "name": "LIVE", "class_name": "LiveSession" },
+      { "name": "PUSH", "class_name": "PushHub" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveSession"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LiveSession"] },
+    { "tag": "v2", "new_sqlite_classes": ["PushHub"] }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

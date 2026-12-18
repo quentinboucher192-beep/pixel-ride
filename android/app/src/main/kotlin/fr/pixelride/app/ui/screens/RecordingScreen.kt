@@ -283,6 +283,7 @@ fun RecordingScreen(onBack: () -> Unit, onExit: () -> Unit) {
                 )
             }
             if (rec != null) Messages(messages, pendingReplies, canReply = phase != RecordingPhase.FINISHED && phase != RecordingPhase.CLOSED_BY_SERVER, onReply = vm::reply)
+            if (rec != null) AlertsPanel(full = false)
         }
         if (phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED || phase == RecordingPhase.STARTING) {
             Column(

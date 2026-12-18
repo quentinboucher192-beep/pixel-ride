@@ -65,10 +65,11 @@ import {
 import { createPairing } from '../lib/pairing';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
-import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
+import { announceStart, createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
+import { pushSettingsRoutes } from './push';
 import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
 import { gpxResponse, sessionGpxFile, sessionGpxName, sessionStrava } from '../lib/strava';
 
@@ -108,6 +109,7 @@ adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
 
 // Strava : clés de l'application, liaison du compte, envoi automatique.
 adminRoutes.route('/strava', stravaSettingsRoutes('admin'));
+adminRoutes.route('/push', pushSettingsRoutes());
 
 // QR code d'appairage du téléphone (le précédent code ne vaut plus rien).
 adminRoutes.post('/device/pairing', async (c) => c.json(await createPairing(c.env, c.req.url), 201));
@@ -199,6 +201,7 @@ adminRoutes.post('/routes/:id/simulate', async (c) => {
   const active = await getActiveSession(c.env);
   if (active) fail(409, `Un vrai direct est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
   const s = await createLiveSession(c.env, route, body);
+  announceStart(c, s);
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
 });
 

@@ -18,9 +18,10 @@ import {
 } from '../lib/db';
 import { controlSchema, createSessionSchema, pointsSchema, readJson, riderMessageSchema, simulationSchema } from '../lib/schemas';
 import { sessionStrava } from '../lib/strava';
-import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
+import { announceStart, createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { cleanText, fail } from '../lib/util';
 import { liveStub } from './public';
+import { pushSettingsRoutes } from './push';
 import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
 
 export const deviceRoutes = new Hono<AppEnv>();
@@ -73,6 +74,7 @@ deviceRoutes.post('/sessions', async (c) => {
     fail(409, `Une session est déjà en cours sur « ${active.route_name} ».`, { session: sessionInfo(active) });
   }
   const s = await createLiveSession(c.env, route);
+  announceStart(c, s);
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
 });
 
@@ -136,6 +138,7 @@ deviceRoutes.get('/sessions/:id/ws', async (c) => {
 // ---------- Strava, sorties terminées et simulation depuis le téléphone ----------
 
 deviceRoutes.route('/strava', stravaSettingsRoutes('app'));
+deviceRoutes.route('/push', pushSettingsRoutes());
 
 /** Dernières sorties terminées ou interrompues (vraies et simulées), avec leur état Strava. */
 deviceRoutes.get('/sessions', async (c) => {
@@ -167,6 +170,7 @@ deviceRoutes.post('/routes/:id/simulate', async (c) => {
   const active = await getActiveSession(c.env);
   if (active) fail(409, `Un vrai direct est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
   const s = await createLiveSession(c.env, route, body);
+  announceStart(c, s);
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) }, 201);
 });
 

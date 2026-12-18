@@ -1,9 +1,12 @@
 import type { LiveSession } from './live/LiveSession';
+import type { PushHub } from './live/PushHub';
 
 export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
   LIVE: DurableObjectNamespace<LiveSession>;
+  /** File des notifications Web Push (instance unique « hub »). */
+  PUSH: DurableObjectNamespace<PushHub>;
   ASSETS: Fetcher;
   MSG_LIMITER?: RateLimit;
   LOGIN_LIMITER?: RateLimit;

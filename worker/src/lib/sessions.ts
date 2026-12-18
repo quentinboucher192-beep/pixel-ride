@@ -1,7 +1,9 @@
 // Démarrage d'un direct : vraie sortie (appareil) ou simulation lancée depuis l'admin.
-import type { Env } from '../env';
+import type { Context } from 'hono';
+import type { AppEnv, Env } from '../env';
 import { liveStub } from '../routes/public';
 import { getActiveSession, getSession, getSettings, listCheckpoints, listSegments, type RouteRow, type SessionRow } from './db';
+import { notifyRide } from './push';
 import { newId, publicUrl, randomToken } from './util';
 
 /** Lien à envoyer : celui du site pour une simulation (visible de tous), le lien d'invitation sinon. */
@@ -50,4 +52,9 @@ export async function createLiveSession(env: Env, route: RouteRow, sim?: SimOpti
     { settings, checkpoints, segments },
   );
   return (await getSession(env, id))!;
+}
+
+/** Prévient les abonnés aux alertes du départ (en arrière-plan, sans retarder la réponse). */
+export function announceStart(c: Context<AppEnv>, s: SessionRow): void {
+  c.executionCtx.waitUntil(notifyRide(c.env, 'start', s, publicUrl(c.env, c.req.url)));
 }

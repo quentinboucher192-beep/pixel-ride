@@ -15,7 +15,8 @@ import {
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
 import { getRoute, getSession, getSettings, sessionSummary, type SessionRow } from './db';
-import { base64url, fail, signToken, verifyToken } from './util';
+import { deleteKey, readKey, seal, serverSecret, unseal, writeKey } from './stored';
+import { fail, signToken, verifyToken } from './util';
 
 const KEY_APP = 'strava.app';
 const KEY_AUTH = 'strava.auth';
@@ -113,69 +114,8 @@ class StravaError extends Error {
   }
 }
 
-// ---------- Réglages stockés ----------
-
-async function readKey<T>(env: Env, key: string): Promise<T | null> {
-  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
-  if (!row) return null;
-  try {
-    return JSON.parse(row.value) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function writeKey(env: Env, key: string, value: unknown): Promise<void> {
-  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .bind(key, JSON.stringify(value))
-    .run();
-}
-
-async function deleteKey(env: Env, key: string): Promise<void> {
-  await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
-}
-
 function stravaBase(env: Env): string {
   return (env.STRAVA_BASE || 'https://www.strava.com').replace(/\/+$/, '');
-}
-
-function serverSecret(env: Env): string {
-  const s = env.IP_SALT || env.DEVICE_TOKEN || env.ADMIN_PASSWORD;
-  if (!s) fail(503, 'Secret du serveur manquant (IP_SALT) : impossible de ranger les clés Strava.');
-  return s;
-}
-
-// ---------- Chiffrement des secrets (AES-GCM) ----------
-
-const enc = new TextEncoder();
-
-async function sealKey(env: Env): Promise<CryptoKey> {
-  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`pixel-ride-strava:${serverSecret(env)}`));
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-
-function fromBase64url(s: string): Uint8Array {
-  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
-}
-
-async function seal(env: Env, text: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sealKey(env), enc.encode(text)));
-  const out = new Uint8Array(iv.length + data.length);
-  out.set(iv);
-  out.set(data, iv.length);
-  return base64url(out);
-}
-
-async function unseal(env: Env, sealed: string): Promise<string | null> {
-  try {
-    const bytes = fromBase64url(sealed);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await sealKey(env), bytes.slice(12));
-    return new TextDecoder().decode(plain);
-  } catch {
-    return null; // secret du serveur changé : il faudra relier le compte
-  }
 }
 
 // ---------- État, clés et préférences ----------

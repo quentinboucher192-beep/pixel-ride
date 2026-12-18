@@ -1241,3 +1241,152 @@ describe('Appairage du téléphone', () => {
     expect((await json('/api/pair', { method: 'POST', json: { code: second } })).status).toBe(200);
   });
 });
+
+describe('Notifications', () => {
+  const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (ch) => ch.charCodeAt(0));
+  const te = new TextEncoder();
+  const cat = (...p: Uint8Array[]) => {
+    const out = new Uint8Array(p.reduce((n, x) => n + x.length, 0));
+    let o = 0;
+    for (const x of p) (out.set(x, o), (o += x.length));
+    return out;
+  };
+  const hmac = async (key: Uint8Array, data: Uint8Array) =>
+    new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), data));
+
+  /** Côté navigateur : déchiffre un message reçu (RFC 8291). */
+  async function decrypt(body: Uint8Array, browser: { keys: CryptoKeyPair; pub: Uint8Array; auth: Uint8Array }) {
+    const salt = body.slice(0, 16);
+    const idlen = body[20];
+    const asPublic = body.slice(21, 21 + idlen);
+    const asKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const secret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: asKey } as any, browser.keys.privateKey, 256));
+    const ikm = await hmac(await hmac(browser.auth, secret), cat(te.encode('WebPush: info\0'), browser.pub, asPublic, new Uint8Array([1])));
+    const prk = await hmac(salt, ikm);
+    const cek = (await hmac(prk, cat(te.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1])))).slice(0, 16);
+    const nonce = (await hmac(prk, cat(te.encode('Content-Encoding: nonce\0'), new Uint8Array([1])))).slice(0, 12);
+    const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, body.slice(21 + idlen)));
+    expect(plain.at(-1)).toBe(2);
+    return JSON.parse(new TextDecoder().decode(plain.slice(0, -1)));
+  }
+
+  it('abonnement, essai, envoi depuis l’appli, départ et arrivée envoyés par lots', async () => {
+    const cookie = await editorAdminCookie();
+    const g = globalThis as any;
+    const db = (env as unknown as { DB: D1Database }).DB;
+    const hubNs = (env as any).PUSH as DurableObjectNamespace;
+    const hub = hubNs.get(hubNs.idFromName('hub'));
+    const sent = () => (g.__push ?? []) as { url: string; headers: Record<string, string>; body: Uint8Array }[];
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 40 && !ok(); i++) {
+        await runDurableObjectAlarm(hub);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return ok();
+    };
+
+    // Clé publique VAPID créée au premier besoin, toujours la même ensuite.
+    const key = (await json('/api/push')).body.publicKey as string;
+    expect(unb64u(key)).toHaveLength(65);
+    expect((await json('/api/push')).body.publicKey).toBe(key);
+    const vapid = (await db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").first<{ value: string }>())!.value;
+    expect(vapid).not.toContain('"d"');
+
+    // Un navigateur : clés ECDH P-256 et secret.
+    const keys = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+    const pub = new Uint8Array((await crypto.subtle.exportKey('raw', keys.publicKey)) as ArrayBuffer);
+    const auth = crypto.getRandomValues(new Uint8Array(16));
+    const browser = { keys, pub, auth };
+    const sub = (endpoint: string) => ({ endpoint, expirationTime: null, keys: { p256dh: b64u(pub), auth: b64u(auth) } });
+    const subscribe = (endpoint: string) => json('/api/push/subscribe', { method: 'POST', json: sub(endpoint) });
+
+    expect((await subscribe('https://evil.example/push')).status).toBe(400);
+    expect((await json('/api/push/subscribe', { method: 'POST', json: { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'abc', auth: 'x' } } })).status).toBe(400);
+    const me = 'https://fcm.googleapis.com/fcm/send/moi';
+    expect((await subscribe(me)).status).toBe(201);
+    expect((await subscribe(me)).status).toBe(201); // de nouveau : pas de doublon
+
+    // Essai : ce navigateur seul, contenu chiffré pour lui, signé VAPID.
+    expect((await json('/api/push/test', { method: 'POST', json: { endpoint: 'https://fcm.googleapis.com/fcm/send/inconnu' } })).status).toBe(404);
+    expect((await json('/api/push/test', { method: 'POST', json: { endpoint: me } })).status).toBe(200);
+    const test = sent().at(-1)!;
+    expect(test.url).toBe(me);
+    expect(test.headers['content-encoding']).toBe('aes128gcm');
+    expect(test.headers.ttl).toBe('600');
+    const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(test.headers.authorization)!;
+    expect(m[4]).toBe(key);
+    expect(JSON.parse(new TextDecoder().decode(unb64u(m[2])))).toMatchObject({ aud: 'https://fcm.googleapis.com', sub: 'https://velo.test' });
+    const vkey = await crypto.subtle.importKey('raw', unb64u(key), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    expect(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, vkey, unb64u(m[3]), te.encode(`${m[1]}.${m[2]}`))).toBe(true);
+    expect(await decrypt(test.body, browser)).toMatchObject({ title: '🔔 ALERTES ACTIVÉES', url: '/', tag: 'test' });
+
+    // 20 abonnements au plus par connexion (d'autres navigateurs de la même maison).
+    const mine = (await db.prepare('SELECT ip_hash FROM push_subscriptions WHERE endpoint = ?').bind(me).first<{ ip_hash: string }>())!.ip_hash;
+    expect(mine).toMatch(/^[0-9a-f]{24}$/);
+    for (let i = 0; i < 19; i++) {
+      await db
+        .prepare('INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash) VALUES (?, ?, ?, ?, ?)')
+        .bind(`https://updates.push.services.mozilla.com/wpush/v2/ami${i}`, b64u(pub), b64u(auth), Date.now(), mine)
+        .run();
+    }
+    const tooMany = await subscribe('https://updates.push.services.mozilla.com/wpush/v2/de-trop');
+    expect(tooMany.status).toBe(429);
+    expect(tooMany.body.error).toContain('depuis cette connexion');
+    // D'autres amis (autres connexions), dont un abonnement retiré et un service en panne : 45 en tout.
+    for (let i = 0; i < 25; i++) {
+      const endpoint = i === 3 ? 'https://fcm.googleapis.com/fcm/send/parti' : i === 4 ? 'https://fcm.googleapis.com/fcm/send/panne' : `https://fcm.googleapis.com/fcm/send/autre${i}`;
+      await db
+        .prepare('INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash) VALUES (?, ?, ?, ?, ?)')
+        .bind(endpoint, b64u(pub), b64u(auth), Date.now(), `ip${i}`)
+        .run();
+    }
+
+    // Appli et admin : nombre d'abonnés, préférences, message écrit à la main.
+    expect((await json('/api/device/push')).status).toBe(401);
+    expect((await json('/api/device/push', { headers: DEVICE })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: false } });
+    expect((await json('/api/device/push', { method: 'POST', headers: DEVICE, json: { text: '' } })).status).toBe(400);
+    g.__push = [];
+    const manual = await json('/api/device/push', { method: 'POST', headers: DEVICE, json: { text: 'Je passe au col dans 10 min !' } });
+    expect(manual.status).toBe(202);
+    expect(manual.body.subscribers).toBe(45);
+    expect((await json('/api/admin/push', { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Encore ?' } })).status).toBe(429);
+    expect(await until(() => sent().length === 45)).toBe(true);
+    expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: expect.stringMatching(/ 🚴$/), body: 'Je passe au col dans 10 min !', tag: 'manual' });
+    expect(sent().find((p) => p.url === me)!.headers.urgency).toBe('high');
+    // L'abonnement retiré (410) est oublié ; la panne est comptée.
+    expect((await json('/api/admin/push', { headers: adminHeaders(cookie) })).body.subscribers).toBe(44);
+    expect((await db.prepare("SELECT failures FROM push_subscriptions WHERE endpoint LIKE '%panne'").first<{ failures: number }>())!.failures).toBe(1);
+
+    // Départ d'une vraie sortie puis arrivée : tout le monde est prévenu.
+    const route = (await createRoute(cookie, 'Col des alertes')).body.route;
+    g.__push = [];
+    const ride = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    expect(ride.status).toBe(201);
+    expect(await until(() => sent().length === 44)).toBe(true);
+    expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: "🚴 C'EST PARTI !", url: '/', tag: 'start' });
+    expect(sent()[0].headers.topic).toBe('start');
+    g.__push = [];
+    expect((await json(`/api/device/sessions/${ride.body.session.id}/stop`, { method: 'POST', headers: DEVICE })).status).toBe(200);
+    expect(await until(() => sent().length === 44)).toBe(true);
+    const fin = await decrypt(sent().find((p) => p.url === me)!.body, browser);
+    expect(fin).toMatchObject({ tag: 'finish', url: `/replay/${ride.body.session.id}` });
+    expect(fin.body).toContain('« Col des alertes »');
+
+    // Préférences : plus d'alerte au départ ; les simulations n'en envoient pas par défaut.
+    expect((await json('/api/admin/push/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { start: false } })).body.prefs).toEqual({ start: false, finish: true, sims: false });
+    g.__push = [];
+    const sim = await json(`/api/device/routes/${route.id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 300, flatKmh: 25 } });
+    expect(sim.status).toBe(201);
+    await json('/api/device/simulation/stop', { method: 'POST', headers: DEVICE });
+    await until(() => false);
+    expect(sent()).toHaveLength(0);
+    await json('/api/admin/push/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { start: true } });
+
+    // Désabonnement.
+    expect((await json('/api/push/unsubscribe', { method: 'POST', json: { endpoint: me } })).body).toEqual({ ok: true });
+    expect((await json('/api/push/unsubscribe', { method: 'POST', json: { endpoint: me } })).body).toEqual({ ok: false });
+    expect((await json('/api/device/push', { headers: DEVICE })).body.subscribers).toBe(43);
+  });
+});

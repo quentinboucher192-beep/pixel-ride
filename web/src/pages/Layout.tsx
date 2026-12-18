@@ -1,3 +1,4 @@
+import { AlertsButton } from '../live/Alerts';
 import { useIsAdmin, usePrefs } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { linkProps } from '../lib/router';
@@ -55,6 +56,7 @@ export function TopBar() {
         <a class="btn small secondary" {...linkProps('/niveaux')} style={{ textDecoration: 'none' }}>
           NIVEAUX
         </a>
+        <AlertsButton />
         <SoundButton />
         <MusicButton />
         <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">

@@ -68,6 +68,10 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
 | GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
+| GET | `/api/push` | `{ publicKey }` : clé publique VAPID du serveur (`applicationServerKey`), créée au premier appel |
+| POST | `/api/push/subscribe` | `PushSubscription.toJSON()` : `{ endpoint, keys: { p256dh, auth } }` → 201. Adresse limitée aux services des navigateurs (HTTPS) ; 20 abonnements par connexion |
+| POST | `/api/push/unsubscribe` | `{ endpoint }` → `{ ok }` |
+| POST | `/api/push/test` | `{ endpoint }` : notification d'essai à ce seul abonnement (404 inconnu, 410 expiré) |
 | POST | `/api/pair` | Appairage du téléphone : `{ code }` (QR code de l'admin, usage unique, 10 min) → `{ token, server }`. Un mauvais code ne grille pas le bon ; 404 si expiré ou déjà utilisé ; limité par adresse IP |
 | POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
 | GET | `/og/site.png?b=live\|sim\|replay` | Image d'aperçu des liens (PNG 1200 × 630, pixel-art) : logo, accroche, badge facultatif |
@@ -148,6 +152,9 @@ En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
 | GET | `/api/device/sessions` | 50 dernières sorties terminées ou interrompues (vraies et simulées) : `SessionInfo & { distM, movingS, gainM, arrived, strava: SessionStrava }` |
 | POST | `/api/device/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` ; 409 si le compte n'est pas relié ou si elle y est déjà |
 | GET | `/api/device/sessions/:id/export.gpx` | GPX de la sortie (sport « cycling », simulation recalée pour finir à son heure de fin) : à importer dans Garmin Connect |
+| GET | `/api/device/push` | Alertes : `{ subscribers, prefs: { start, finish, sims } }` |
+| PUT | `/api/device/push/prefs` | `{ start?, finish?, sims? }` → même réponse |
+| POST | `/api/device/push` | `{ text }` (1–140) : notification à tous les abonnés → 202 `{ subscribers }` ; 429 si moins de 15 s depuis la précédente |
 | POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation (201), comme l'admin ; 409 pendant une vraie sortie |
 | GET | `/api/device/simulation` | Simulation en cours : `{ session \| null, shareUrl?, stats?: LiveStats }` |
 | POST | `/api/device/simulation/stop` | Arrête la simulation en cours (elle devient un replay) |
@@ -217,6 +224,7 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
 | GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète (sport « cycling » ; simulation recalée pour finir à son heure de fin) |
 | POST | `/api/admin/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` |
+| GET, PUT, POST | `/api/admin/push`, `/api/admin/push/prefs` | Mêmes routes que `/api/device/push` |
 | POST | `/api/admin/device/pairing` | Nouveau code d'appairage du téléphone (remplace le précédent) → `{ code, expiresAt, server, appLink: "quedeswatts://setup?server=…&code=…", pageUrl: "<site>/appairer#<code>" }`. Seule l'empreinte du code est rangée |
 | GET | `/api/admin/strava` | `StravaStatus` : `{ configured, clientId, linked, athleteName, linkedAt, canUpload, prefs: { rides, sims }, callbackDomain }` (jamais de secret ni de jeton) |
 | PUT | `/api/admin/strava/app` | `{ clientId, clientSecret }` (secret vide : inchangé) → `StravaStatus` |

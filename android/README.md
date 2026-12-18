@@ -137,6 +137,12 @@ la même chose.
 
 L'écran *Réglages* montre l'état de chaque autorisation avec un bouton **RÉGLER**.
 
+## Notifier les amis
+
+Panneau **🔔 NOTIFIER LES AMIS** sur l'accueil et pendant la sortie : messages tout prêts ou texte
+libre, envoyés en notification aux amis abonnés sur le site (bouton 🔔 ALERTES). *Réglages* → même
+panneau avec les envois automatiques (départ, arrivée, simulations). Voir `docs/NOTIFICATIONS.md`.
+
 ## Montre Garmin
 
 Les messages des amis sont des notifications Android ordinaires du canal **« Messages des amis »**

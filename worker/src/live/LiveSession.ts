@@ -26,7 +26,8 @@ import {
   type Weather,
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
-import { loadProfile, recentMessages, undeliveredMessages } from '../lib/db';
+import { getSession, loadProfile, recentMessages, undeliveredMessages } from '../lib/db';
+import { notifyRide } from '../lib/push';
 import { fetchWeather } from '../lib/openmeteo';
 import { runStravaJob, type StravaJob } from '../lib/strava';
 import { newId } from '../lib/util';
@@ -641,8 +642,11 @@ export class LiveSession extends DurableObject<Env> {
     this.meta = null;
     this.simPlan = null;
     this.st = { ...DEFAULT_STATE };
-    // Sortie terminée : envoi sur Strava (si le compte est relié et les préférences le veulent).
+    // Sortie terminée : alerte « arrivée » aux abonnés, puis envoi sur Strava (si le compte est
+    // relié et les préférences le veulent).
     if (status === 'finished') {
+      const row = await getSession(this.env, meta.id);
+      if (row) await notifyRide(this.env, 'finish', row, this.env.PUBLIC_URL ?? '');
       this.kvSet('strava', { sessionId: meta.id, step: 'upload', manual: false, want: meta.sim?.strava, tries: 0, polls: 0 } satisfies StravaJob);
       await this.ctx.storage.setAlarm(Date.now() + 1500);
     }

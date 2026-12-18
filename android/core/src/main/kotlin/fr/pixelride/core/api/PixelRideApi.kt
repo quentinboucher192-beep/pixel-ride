@@ -12,6 +12,10 @@ import fr.pixelride.core.model.ErrorResponse
 import fr.pixelride.core.model.LinkResponse
 import fr.pixelride.core.model.PairRequest
 import fr.pixelride.core.model.PairResponse
+import fr.pixelride.core.model.PushPrefsRequest
+import fr.pixelride.core.model.PushSendRequest
+import fr.pixelride.core.model.PushSendResponse
+import fr.pixelride.core.model.PushStatus
 import fr.pixelride.core.model.QueueStravaResponse
 import fr.pixelride.core.model.ServerSession
 import fr.pixelride.core.model.ServerSessionsResponse
@@ -85,6 +89,21 @@ class PixelRideApi(
     val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
 
     suspend fun ping(): PingResponse = get(url("api", "device", "ping"), PingResponse.serializer())
+
+    /** Alertes des amis : nombre d'appareils abonnés sur le site et préférences. */
+    suspend fun pushStatus(): PushStatus = get(url("api", "device", "push"), PushStatus.serializer())
+
+    suspend fun setPushPrefs(start: Boolean? = null, finish: Boolean? = null, sims: Boolean? = null): PushStatus = send(
+        "PUT",
+        url("api", "device", "push", "prefs"),
+        PushPrefsRequest.serializer(),
+        PushPrefsRequest(start, finish, sims),
+        PushStatus.serializer(),
+    )
+
+    /** Notification à tous les abonnés (au plus une toutes les 15 s) ; renvoie le nombre d'abonnés. */
+    suspend fun sendPush(text: String): Int =
+        post(url("api", "device", "push"), PushSendRequest.serializer(), PushSendRequest(text), PushSendResponse.serializer()).subscribers
 
     /** Appairage : échange le code du QR code de l'admin contre le jeton d'appareil (sans jeton). */
     suspend fun claimPairing(code: String): String =

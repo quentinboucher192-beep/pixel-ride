@@ -1,0 +1,101 @@
+import { expect, test } from '@playwright/test';
+import { ADMIN_PASSWORD } from './helpers';
+
+// 🔔 ALERTES : abonnement du navigateur (service de notifications simulé dans la page), puis
+// Réglages → ALERTES de l'admin : nombre d'abonnés, préférences, message à tous.
+test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Le Chromium des tests n'a pas de service de notifications : abonnement factice (gardé d'une
+    // page à l'autre comme dans un vrai navigateur), mais envoyé au vrai serveur.
+    const STORE = 'e2e-fake-push';
+    const saved = () => localStorage.getItem(STORE);
+    // Chromium sans écran répond « denied » quoi qu'on accorde : autorisation simulée aussi.
+    let permission: NotificationPermission = saved() ? 'granted' : 'default';
+    Object.defineProperty(Notification, 'permission', { get: () => permission });
+    Notification.requestPermission = async () => (permission = 'granted');
+    const fake = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/e2e-navigateur',
+      expirationTime: null,
+      get options() {
+        const k = saved();
+        return { userVisibleOnly: true, applicationServerKey: k ? Uint8Array.from(atob(k), (c) => c.charCodeAt(0)).buffer : null };
+      },
+      toJSON() {
+        return { endpoint: this.endpoint, expirationTime: null, keys: { p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22) } };
+      },
+      async unsubscribe() {
+        localStorage.removeItem(STORE);
+        return true;
+      },
+    };
+    PushManager.prototype.subscribe = async function (opts?: PushSubscriptionOptionsInit) {
+      const k = opts?.applicationServerKey as Uint8Array;
+      localStorage.setItem(STORE, btoa(String.fromCharCode(...k)));
+      return fake as unknown as PushSubscription;
+    };
+    PushManager.prototype.getSubscription = async function () {
+      return (saved() ? fake : null) as unknown as PushSubscription;
+    };
+  });
+
+  await page.goto('/niveaux');
+  await page.getByRole('button', { name: '🔔 ALERTES' }).click();
+  const dialog = page.getByRole('dialog', { name: '🔔 ALERTES' });
+  await dialog.getByRole('button', { name: 'ACTIVER LES ALERTES' }).click();
+  await expect(dialog.getByText('C’est fait : vous serez prévenu.')).toBeVisible();
+  await expect(dialog.getByText('Alertes activées sur cet appareil.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'ENVOYER UN ESSAI' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'FERMER' }).click();
+  await expect(page.getByRole('button', { name: '🔔 ALERTES ON' })).toBeVisible();
+
+  // Admin : un abonné, préférences, message à tous (limité à un toutes les 15 s).
+  await page.goto('/admin/');
+  await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'CONNEXION' }).click();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await page.goto('/admin/#/settings');
+  const panel = page.getByRole('region', { name: 'Alertes des amis' });
+  await expect(panel.getByText(/1\s+appareil abonné/)).toBeVisible();
+  const sims = panel.getByLabel('Aussi pour les simulations');
+  await expect(sims).not.toBeChecked();
+  await sims.check();
+  await expect(panel.getByText('Préférence enregistrée.')).toBeVisible();
+  await sims.uncheck();
+  await panel.getByLabel('Message à tous les abonnés').fill('Je passe au col dans 10 min !');
+  await panel.getByRole('button', { name: 'ENVOYER LA NOTIFICATION' }).click();
+  await expect(panel.getByText('Notification envoyée.')).toBeVisible();
+  await panel.getByLabel('Message à tous les abonnés').fill('Encore un ?');
+  await panel.getByRole('button', { name: 'ENVOYER LA NOTIFICATION' }).click();
+  await expect(panel.getByText(/Patientez \d+ s/)).toBeVisible();
+
+  // Désabonnement depuis le site.
+  await page.goto('/niveaux');
+  await page.getByRole('button', { name: '🔔 ALERTES ON' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'DÉSACTIVER' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'ACTIVER LES ALERTES' })).toBeVisible();
+});
+
+test('Barre du haut à 360 px : boutons sans débordement ni chevauchement', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/niveaux');
+  await expect(page.getByRole('button', { name: '🔔 ALERTES' })).toBeVisible();
+  const boxes = await page.locator('.topbar a, .topbar button').evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, text: (e as HTMLElement).innerText, fits: e.scrollWidth <= e.clientWidth + 1 };
+    }),
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  for (const b of boxes) {
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.w).toBeLessThanOrEqual(360);
+    expect(b.fits, b.text).toBe(true);
+  }
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlap = a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+      expect(overlap, `${a.text} / ${b.text}`).toBe(false);
+    }
+});

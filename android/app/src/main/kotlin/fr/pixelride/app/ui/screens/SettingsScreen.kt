@@ -234,6 +234,9 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
             // --- Montre Garmin : détection ---
             WatchPanel()
 
+            // --- Alertes des amis (notifications du site) ---
+            AlertsPanel(full = true)
+
             // --- Strava (et Garmin Connect) ---
             StravaPanel()
 

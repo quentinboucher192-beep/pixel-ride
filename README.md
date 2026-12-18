@@ -125,6 +125,12 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   au bout sont envoyées en « sortie virtuelle », nommées « SIMULATION · … » et gardées hors du fil des
   abonnés (réglable, et choix à chaque lancement). En cas de panne de Strava, l'envoi est réessayé ;
   bouton ENVOYER SUR STRAVA pour une ancienne sortie (onglet SORTIES ou historique de l'application).
+- **Alertes** (bouton 🔔 ALERTES du site) : les amis reçoivent une notification sur leur téléphone ou
+  leur ordinateur au départ, à l'arrivée et quand le cycliste leur écrit depuis l'application
+  (🔔 NOTIFIER LES AMIS) ou l'admin (RÉGLAGES → ALERTES). Sans compte ni appli ; sur iPhone, depuis
+  l'icône ajoutée à l'écran d'accueil. Voir [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+- **Appairage du téléphone par QR code** (admin → RÉGLAGES → TÉLÉPHONE) : l'application se relie au
+  serveur sans recopier le jeton.
 - **Garmin Connect** : Garmin n'ouvre pas d'API d'envoi aux particuliers ; chaque sortie (simulations
   comprises) se télécharge en GPX (onglet SORTIES, ou bouton GPX de l'historique de l'application) puis
   s'importe sur connect.garmin.com → Importer des données. Voir [docs/STRAVA.md](docs/STRAVA.md).
@@ -217,6 +223,7 @@ docs/            INSTALL, API, GARMIN, DECISIONS
   domaine), APK, coûts.
 - [Montre Garmin](docs/GARMIN.md) : recevoir les messages pendant la sortie, détecter la montre.
 - [Strava et Garmin Connect](docs/STRAVA.md) : créer les activités automatiquement.
+- [Alertes](docs/NOTIFICATIONS.md) : notifications sur les téléphones et ordinateurs des amis.
 - [API](docs/API.md) : routes, formats, WebSockets.
 - [Décisions](docs/DECISIONS.md) : choix techniques et limites connues.
 - [Application Android](android/README.md) : compilation, signature, tests manuels.

@@ -350,6 +350,22 @@ data class StravaPrefsRequest(val rides: Boolean? = null, val sims: Boolean? = n
 @Serializable
 data class LinkResponse(val url: String)
 
+/** Alertes des amis (notifications Web Push du site). */
+@Serializable
+data class PushPrefs(val start: Boolean = true, val finish: Boolean = true, val sims: Boolean = false)
+
+@Serializable
+data class PushStatus(val subscribers: Int = 0, val prefs: PushPrefs = PushPrefs())
+
+@Serializable
+data class PushPrefsRequest(val start: Boolean? = null, val finish: Boolean? = null, val sims: Boolean? = null)
+
+@Serializable
+data class PushSendRequest(val text: String)
+
+@Serializable
+data class PushSendResponse(val subscribers: Int = 0)
+
 /** Appairage par QR code : code à usage unique contre le jeton d'appareil. */
 @Serializable
 data class PairRequest(val code: String)
