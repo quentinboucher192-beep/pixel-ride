@@ -56,6 +56,15 @@ function completeOverpass(buf: ArrayBuffer): boolean {
   return head.trimStart().startsWith('{') && head.includes('"elements"') && tail.endsWith('}') && !tail.includes('"remark"');
 }
 
+/** Message d'erreur d'Overpass (page HTML ou « remark »), en bref. */
+function overpassError(text: string): string {
+  const remark = /"remark"\s*:\s*"([^"]{0,200})/.exec(text)?.[1];
+  if (remark) return `(${remark})`;
+  const strong = /<strong[^>]*>([\s\S]{0,300}?)<\/strong>/i.exec(text)?.[1] ?? text.replace(/<[^>]+>/g, ' ');
+  const msg = strong.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return msg ? `(${msg})` : '';
+}
+
 terrainRoutes.post('/roads', async (c) => {
   const { line } = await readJson(c, lineSchema);
   if (lineLength(line) > MAX_LINE_M) fail(400, 'Morceau de parcours trop long.');
@@ -65,7 +74,11 @@ terrainRoutes.post('/roads', async (c) => {
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
   const hit = await cache.match(key);
   if (hit) return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  // Ce que chaque serveur a répondu, renvoyé avec l'erreur (page réservée à l'admin) pour savoir quoi corriger.
+  const details: string[] = [];
   for (const server of overpassServers(c.env)) {
+    const host = new URL(server).host;
+    const t0 = Date.now();
     try {
       const res = await fetch(server, {
         method: 'POST',
@@ -74,18 +87,23 @@ terrainRoutes.post('/roads', async (c) => {
         signal: AbortSignal.timeout(150_000),
       });
       if (!res.ok) {
-        await res.body?.cancel();
+        const text = await res.text().catch(() => '');
+        details.push(`${host} : HTTP ${res.status} en ${Math.round((Date.now() - t0) / 1000)} s ${overpassError(text)}`.trim());
         continue;
       }
       const buf = await res.arrayBuffer();
-      if (!completeOverpass(buf)) continue;
+      if (!completeOverpass(buf)) {
+        details.push(`${host} : réponse incomplète (${buf.byteLength} octets) ${overpassError(new TextDecoder().decode(new Uint8Array(buf).subarray(Math.max(0, buf.byteLength - 600))))}`.trim());
+        continue;
+      }
       await cache.put(key, new Response(buf, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=604800' } }));
       return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS' } });
-    } catch {
-      // Serveur suivant.
+    } catch (e) {
+      details.push(`${host} : ${e instanceof Error ? e.name : 'erreur'} après ${Math.round((Date.now() - t0) / 1000)} s`);
     }
   }
-  fail(502, 'Le service OpenStreetMap (Overpass) ne répond pas : réessayez dans une minute.');
+  console.error('Overpass indisponible', details);
+  fail(502, 'Le service OpenStreetMap (Overpass) ne répond pas : réessayez dans une minute.', { details });
 });
 
 terrainRoutes.get('/dem/:z/:x/:y', async (c) => {
