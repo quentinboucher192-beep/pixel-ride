@@ -83,7 +83,8 @@ export function StravaPanel() {
               , créez une application (nom et site au choix).
             </li>
             <li>
-              Dans « Authorization Callback Domain », écrivez : <strong class="nowrap">{st.callbackDomain}</strong>
+              Dans « Domaine du rappel pour l'autorisation » (Authorization Callback Domain), écrivez exactement <strong class="nowrap">{st.callbackDomain}</strong>, sans https://
+              ni www. <CopyDomain domain={st.callbackDomain} />
             </li>
             <li>Copiez ici le Client ID et le Client Secret, puis enregistrez.</li>
           </ol>
@@ -118,6 +119,13 @@ export function StravaPanel() {
             <p class="wrap">
               <span class="chip">NON RELIÉ</span> <span class="muted">Application Strava n° {st.clientId}</span>
             </p>
+          )}
+          {!st.linked && (
+            <div class="warn-box wrap">
+              Strava répond « redirect_uri invalid » ? Sur strava.com/settings/api → Modifier, le champ « Domaine du rappel pour l'autorisation » doit contenir exactement{' '}
+              <strong class="nowrap">{st.callbackDomain}</strong> (sans https://, sans www., sans / à la fin), et le Client ID de cette page doit être le n° {st.clientId}.
+              Enregistrez, puis reliez de nouveau. <CopyDomain domain={st.callbackDomain} />
+            </div>
           )}
           {st.linked && !st.canUpload && <div class="warn-box wrap">Le droit « Importer vos activités » n'a pas été accordé : reliez de nouveau le compte.</div>}
           <div class="row">
@@ -155,5 +163,22 @@ export function StravaPanel() {
         . Si votre compte Garmin envoie déjà ses activités sur Strava, n'importez pas deux fois la même sortie.
       </p>
     </section>
+  );
+}
+
+/** Copie le domaine à coller dans l'application Strava. */
+function CopyDomain({ domain }: { domain: string }) {
+  const [done, setDone] = useState(false);
+  if (!domain || !navigator.clipboard) return null;
+  const copy = () => {
+    navigator.clipboard.writeText(domain).then(
+      () => setDone(true),
+      () => setDone(false),
+    );
+  };
+  return (
+    <button type="button" class="btn small secondary" onClick={copy}>
+      {done ? 'COPIÉ ✓' : 'COPIER'}
+    </button>
   );
 }

@@ -2,6 +2,9 @@ package fr.pixelride.app.ui.screens
 
 import android.Manifest
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -201,6 +204,7 @@ fun StravaPanel() {
     var clientId by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var confirmUnlink by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf<String?>(null) }
     val st = ui.status
 
     if (confirmUnlink) {
@@ -237,12 +241,14 @@ fun StravaPanel() {
         if (!st.configured || editKeys) {
             Text(
                 "1. Sur strava.com/settings/api, créez une application (nom et site au choix).\n" +
-                    "2. « Authorization Callback Domain » : ${st.callbackDomain}\n" +
+                    "2. « Domaine du rappel pour l'autorisation » (Authorization Callback Domain) : exactement ${st.callbackDomain}, sans https:// ni www.\n" +
                     "3. Copiez ici le Client ID et le Client Secret.",
                 style = PxText.Body,
                 modifier = Modifier.padding(top = 8.dp),
             )
             PixelLink("OUVRIR STRAVA.COM/SETTINGS/API", { openUrl(context, "https://www.strava.com/settings/api") }, color = Px.Orange)
+            PixelLink("COPIER « ${st.callbackDomain} »", { copied = copyText(context, st.callbackDomain) }, color = Px.Orange)
+            copied?.let { Text(it, style = PxText.BodyS.copy(color = Px.Green)) }
             PixelTextField(
                 value = clientId,
                 onValueChange = { v -> clientId = v.filter(Char::isDigit).take(12) },
@@ -304,6 +310,16 @@ fun StravaPanel() {
             )
             if (!st.linked) {
                 Text("Laissez cochée « Importer vos activités » sur la page Strava, puis revenez dans l'appli.", style = PxText.BodyS, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    "Strava affiche « redirect_uri invalid » ? Sur strava.com/settings/api → Modifier, « Domaine du rappel pour " +
+                        "l'autorisation » doit contenir exactement ${st.callbackDomain} : sans https://, sans www., sans / à la fin. " +
+                        "Le Client ID de cette page doit aussi être le n° ${st.clientId ?: "?"}. Enregistrez, puis RELIER de nouveau.",
+                    style = PxText.BodyS.copy(color = Px.Orange),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                PixelLink("COPIER « ${st.callbackDomain} »", { copied = copyText(context, st.callbackDomain) }, color = Px.Orange)
+                PixelLink("OUVRIR STRAVA.COM/SETTINGS/API", { openUrl(context, "https://www.strava.com/settings/api") }, color = Px.Orange)
+                copied?.let { Text(it, style = PxText.BodyS.copy(color = Px.Green)) }
             }
             YesNoRow("Envoyer mes vraies sorties", st.prefs.rides, enabled = !ui.busy) { vm.setRides(it) }
             YesNoRow("Envoyer les simulations arrivées au bout", st.prefs.sims, enabled = !ui.busy) { vm.setSims(it) }
@@ -336,6 +352,12 @@ fun StravaPanel() {
 }
 
 /** Ligne « libellé … OUI / NON ». */
+/** Copie dans le presse-papiers ; renvoie le message de confirmation. */
+private fun copyText(context: Context, text: String): String {
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Que des watts", text))
+    return "Copié : $text"
+}
+
 @Composable
 internal fun YesNoRow(label: String, value: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
