@@ -81,7 +81,7 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
             fois) :
             <ol class="steps">
               {isIosInApp() && <li>ouvrez d'abord cette page dans Safari (menu ⋯ ou boussole → Ouvrir dans Safari) ;</li>}
-              <li>touchez Partager (le carré avec une flèche vers le haut) ;</li>
+              <li>touchez Partager (le carré avec une flèche vers le haut) ; sur iOS 26, touchez d'abord ⋯ à droite de l'adresse ;</li>
               <li>choisissez « Sur l'écran d'accueil », laissez « Ouvrir en tant qu'app web » activé s'il est proposé, puis Ajouter ;</li>
               <li>ouvrez Que des watts depuis la nouvelle icône, puis 🔔 ALERTES → ACTIVER LES ALERTES. DÉSACTIVER s'y trouve aussi.</li>
             </ol>
