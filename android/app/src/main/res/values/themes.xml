@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème de fenêtre minimal : tout l'affichage est fait en Compose. -->
+    <style name="Theme.PixelRide" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night0</item>
+        <item name="android:colorBackground">@color/night0</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

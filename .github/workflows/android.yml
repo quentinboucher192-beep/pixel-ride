@@ -1,0 +1,80 @@
+# Application Android PIXEL RIDE : tests de la logique (:core), APK de debug, et APK de release
+# signée quand les secrets de signature sont configurés (Settings → Secrets and variables → Actions) :
+#   ANDROID_KEYSTORE_BASE64   keystore encodé en base64 (base64 -w0 release.jks)
+#   ANDROID_KEYSTORE_PASSWORD mot de passe du keystore
+#   ANDROID_KEY_ALIAS         alias de la clé
+#   ANDROID_KEY_PASSWORD      mot de passe de la clé
+name: Android
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    env:
+      PIXELRIDE_VERSION_CODE: ${{ github.run_number }}
+      PIXELRIDE_VERSION_NAME: 1.0.${{ github.run_number }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: SDK Android
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests (:core) et APK de debug
+        run: ./gradlew --no-daemon :core:test :app:assembleDebug
+
+      - name: APK de release signée
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Rapports de tests
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests-core
+          path: android/core/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: APK de debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-ride-debug-${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: APK de release
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-ride-release-${{ github.run_number }}
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

@@ -1,0 +1,319 @@
+package fr.pixelride.core.model
+
+import fr.pixelride.core.json.LenientLongSerializer
+import kotlinx.serialization.Serializable
+
+// Modèles de l'API PIXEL RIDE (voir docs/API.md et shared/src/types.ts).
+// Les heures sont en millisecondes depuis l'époque Unix, les distances en mètres,
+// les vitesses des statistiques en km/h (m/s dans les points GPS bruts).
+// Tous les champs non essentiels ont une valeur par défaut pour tolérer les évolutions du serveur.
+
+/** Limites imposées par le serveur. */
+object ApiLimits {
+    /** Nombre maximal de points par lot. */
+    const val MAX_POINTS_PER_BATCH = 1000
+
+    /** Longueur maximale d'un message. */
+    const val MAX_MESSAGE_LENGTH = 140
+}
+
+@Serializable
+data class RouteSummary(
+    val id: String,
+    val slug: String = "",
+    val name: String,
+    val description: String = "",
+    val color: String = "#ffcc00",
+    val distanceM: Double = 0.0,
+    val gainM: Double = 0.0,
+    val lossM: Double = 0.0,
+    val stars: Int = 1,
+    /** [minLat, minLon, maxLat, maxLon] */
+    val bbox: List<Double> = emptyList(),
+    @Serializable(with = LenientLongSerializer::class)
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class RoutesResponse(val routes: List<RouteSummary> = emptyList())
+
+/** Profil compact : colonnes de deltas entiers (voir [fr.pixelride.core.profile.RouteProfile.decode]). */
+@Serializable
+data class CompactProfile(
+    val v: Int = 1,
+    val step: Double = 10.0,
+    /** Distance cumulée, deltas en décimètres. */
+    val d: List<Long> = emptyList(),
+    /** Latitude, deltas en 1e-5 degré. */
+    val la: List<Long> = emptyList(),
+    /** Longitude, deltas en 1e-5 degré. */
+    val lo: List<Long> = emptyList(),
+    /** Altitude lissée, deltas en décimètres. */
+    val e: List<Long> = emptyList(),
+    /** Indices du tracé simplifié (valeurs absolues). */
+    val s: List<Int> = emptyList(),
+)
+
+@Serializable
+data class Checkpoint(
+    val id: String,
+    val name: String,
+    /** ravito, sommet, ville, point_de_vue, danger, autre */
+    val kind: String = "autre",
+    val lat: Double,
+    val lon: Double,
+    val distM: Double,
+    val note: String = "",
+)
+
+@Serializable
+data class Segment(
+    val id: String,
+    val name: String,
+    /** montee, descente, plat, boss */
+    val kind: String = "montee",
+    val color: String = "",
+    val startM: Double,
+    val endM: Double,
+    val gainM: Double = 0.0,
+    val avgGrade: Double = 0.0,
+    val maxGrade: Double = 0.0,
+)
+
+@Serializable
+data class RouteDetail(
+    val route: RouteSummary,
+    val profile: CompactProfile,
+    val checkpoints: List<Checkpoint> = emptyList(),
+    val segments: List<Segment> = emptyList(),
+)
+
+@Serializable
+data class SessionInfo(
+    val id: String,
+    val routeId: String,
+    val routeSlug: String = "",
+    val routeName: String = "",
+    /** live, paused, finished, aborted */
+    val status: String = "live",
+    @Serializable(with = LenientLongSerializer::class)
+    val startedAt: Long = 0,
+    @Serializable(with = LenientLongSerializer::class)
+    val endedAt: Long? = null,
+) {
+    val isOpen: Boolean get() = status == "live" || status == "paused"
+}
+
+@Serializable
+data class CurrentSessionResponse(
+    val session: SessionInfo? = null,
+    val shareUrl: String? = null,
+)
+
+@Serializable
+data class CreateSessionRequest(val routeId: String)
+
+@Serializable
+data class CreateSessionResponse(
+    val session: SessionInfo,
+    val shareUrl: String = "",
+    val shareToken: String = "",
+)
+
+/** Corps d'erreur commun ; `session` est présent dans le 409 de création de session. */
+@Serializable
+data class ErrorResponse(
+    val error: String? = null,
+    val session: SessionInfo? = null,
+)
+
+@Serializable
+data class PingResponse(
+    val ok: Boolean = false,
+    val name: String = "",
+    @Serializable(with = LenientLongSerializer::class)
+    val time: Long = 0,
+)
+
+/** Point envoyé par l'appareil. */
+@Serializable
+data class TrackPoint(
+    @Serializable(with = LenientLongSerializer::class)
+    val t: Long,
+    val lat: Double,
+    val lon: Double,
+    /** Altitude (m). */
+    val ele: Double? = null,
+    /** Vitesse GPS (m/s). */
+    val spd: Double? = null,
+    /** Précision horizontale (m). */
+    val acc: Double? = null,
+    /** Cap (degrés). */
+    val brg: Double? = null,
+    /** Batterie (%). */
+    val bat: Int? = null,
+)
+
+@Serializable
+data class PointsRequest(val points: List<TrackPoint>)
+
+@Serializable
+data class PointsResponse(
+    /** Heure du dernier point accepté par le serveur (ms). */
+    @Serializable(with = LenientLongSerializer::class)
+    val ack: Long? = null,
+    val accepted: Int = 0,
+    val rejected: Int = 0,
+    val stats: LiveStats? = null,
+    /** Messages non encore acquittés (secours du WebSocket). */
+    val messages: List<ChatMessage> = emptyList(),
+)
+
+@Serializable
+data class NextCheckpointInfo(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "autre",
+    /** Distance restante jusqu'au checkpoint (m). */
+    val distM: Double = 0.0,
+    /** D+ jusqu'au checkpoint (m). */
+    val gainM: Double = 0.0,
+    @Serializable(with = LenientLongSerializer::class)
+    val eta: Long? = null,
+)
+
+@Serializable
+data class CurrentSegmentInfo(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "montee",
+    val progress: Double = 0.0,
+    val remainingM: Double = 0.0,
+    val avgGrade: Double = 0.0,
+    val maxGrade: Double = 0.0,
+    val elapsedS: Double = 0.0,
+)
+
+/** Statistiques calculées par le serveur (il fait foi). */
+@Serializable
+data class LiveStats(
+    @Serializable(with = LenientLongSerializer::class)
+    val t: Long = 0,
+    @Serializable(with = LenientLongSerializer::class)
+    val startedAt: Long = 0,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val hidden: Boolean = false,
+    val speedKmh: Double = 0.0,
+    val maxSpeedKmh: Double = 0.0,
+    val avgMovingKmh: Double = 0.0,
+    val avgTotalKmh: Double = 0.0,
+    val elapsedS: Double = 0.0,
+    val movingS: Double = 0.0,
+    val pauseS: Double = 0.0,
+    val pauseCount: Int = 0,
+    val paused: Boolean = false,
+    val manualPause: Boolean = false,
+    val pauseCurrentS: Double = 0.0,
+    val distDoneM: Double = 0.0,
+    val distOnRouteM: Double = 0.0,
+    val distRemainingM: Double = 0.0,
+    val progress: Double = 0.0,
+    val gainDoneM: Double = 0.0,
+    val gainRemainingM: Double = 0.0,
+    val lossRemainingM: Double = 0.0,
+    val gradePct: Double = 0.0,
+    val eleM: Double? = null,
+    val headingDeg: Double? = null,
+    val offRoute: Boolean = false,
+    val offRouteM: Double = 0.0,
+    val nextCheckpoint: NextCheckpointInfo? = null,
+    val segment: CurrentSegmentInfo? = null,
+    @Serializable(with = LenientLongSerializer::class)
+    val eta: Long? = null,
+    val battery: Double? = null,
+    val arrived: Boolean = false,
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val author: String = "",
+    val text: String = "",
+    val fromRider: Boolean = false,
+    @Serializable(with = LenientLongSerializer::class)
+    val createdAt: Long = 0,
+    @Serializable(with = LenientLongSerializer::class)
+    val deliveredAt: Long? = null,
+)
+
+@Serializable
+data class ControlRequest(
+    @Serializable(with = LenientLongSerializer::class)
+    val t: Long? = null,
+)
+
+@Serializable
+data class ControlResponse(
+    val ok: Boolean = true,
+    val status: String? = null,
+)
+
+@Serializable
+data class CheckpointPass(
+    val checkpointId: String = "",
+    val name: String = "",
+    @Serializable(with = LenientLongSerializer::class)
+    val t: Long = 0,
+    val elapsedS: Double = 0.0,
+)
+
+@Serializable
+data class SegmentResult(
+    val segmentId: String = "",
+    val name: String = "",
+    val kind: String = "montee",
+    @Serializable(with = LenientLongSerializer::class)
+    val startedAt: Long = 0,
+    @Serializable(with = LenientLongSerializer::class)
+    val endedAt: Long = 0,
+    val durationS: Double = 0.0,
+    val avgSpeedKmh: Double = 0.0,
+)
+
+@Serializable
+data class SessionSummary(
+    val distM: Double = 0.0,
+    val elapsedS: Double = 0.0,
+    val movingS: Double = 0.0,
+    val pauseS: Double = 0.0,
+    val pauseCount: Int = 0,
+    val avgMovingKmh: Double = 0.0,
+    val avgTotalKmh: Double = 0.0,
+    val maxSpeedKmh: Double = 0.0,
+    val gainDoneM: Double = 0.0,
+    val arrived: Boolean = false,
+    val passes: List<CheckpointPass> = emptyList(),
+    val segments: List<SegmentResult> = emptyList(),
+    val messagesCount: Int = 0,
+)
+
+@Serializable
+data class StopResponse(
+    val ok: Boolean = true,
+    val status: String = "finished",
+    val summary: SessionSummary? = null,
+)
+
+@Serializable
+data class SendMessageRequest(val text: String)
+
+@Serializable
+data class SendMessageResponse(val message: ChatMessage)
+
+@Serializable
+data class AckResponse(
+    val ok: Boolean = true,
+    @Serializable(with = LenientLongSerializer::class)
+    val deliveredAt: Long? = null,
+)

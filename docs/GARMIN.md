@@ -71,8 +71,9 @@ appareil et envoyez un message ; il doit passer à « ✓ reçu ».
 
 ## Répondre depuis la montre ou le téléphone
 
-La notification porte des **réponses rapides** (« 👍 », « Merci ! », « À fond ! ») et une réponse libre.
-La réponse s'affiche sur le site comme venant du cycliste (★).
+La notification porte deux boutons de réponse rapide, « 👍 » et « Merci ! », et un bouton
+**Répondre** qui propose aussi « À fond ! » et la saisie libre (Android n'affiche que trois actions
+par notification). La réponse s'affiche sur le site comme venant du cycliste (★).
 
 Depuis la montre, cela ne marche que si le modèle de montre **et** Android gèrent les actions de
 réponse aux notifications : à tester sur votre modèle, ce n'est pas garanti. Les réponses depuis le
@@ -80,7 +81,7 @@ téléphone (volet des notifications) fonctionnent toujours.
 
 ## Option : lecture vocale
 
-Désactivée par défaut. Dans les réglages de l'application, **Lire les messages à voix haute**
+Désactivée par défaut. Dans les réglages de l'application, **Lecture vocale des messages**
 utilise la synthèse vocale d'Android (dans les écouteurs s'ils sont branchés).
 
 ## Pistes écartées

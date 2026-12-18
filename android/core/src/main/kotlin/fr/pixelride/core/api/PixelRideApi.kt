@@ -1,0 +1,231 @@
+package fr.pixelride.core.api
+
+import fr.pixelride.core.json.PixelJson
+import fr.pixelride.core.model.AckResponse
+import fr.pixelride.core.model.ChatMessage
+import fr.pixelride.core.model.ControlRequest
+import fr.pixelride.core.model.ControlResponse
+import fr.pixelride.core.model.CreateSessionRequest
+import fr.pixelride.core.model.CreateSessionResponse
+import fr.pixelride.core.model.CurrentSessionResponse
+import fr.pixelride.core.model.ErrorResponse
+import fr.pixelride.core.model.PingResponse
+import fr.pixelride.core.model.PointsRequest
+import fr.pixelride.core.model.PointsResponse
+import fr.pixelride.core.model.RouteDetail
+import fr.pixelride.core.model.RouteSummary
+import fr.pixelride.core.model.RoutesResponse
+import fr.pixelride.core.model.SendMessageRequest
+import fr.pixelride.core.model.SendMessageResponse
+import fr.pixelride.core.model.SessionInfo
+import fr.pixelride.core.model.StopResponse
+import fr.pixelride.core.model.TrackPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Opérations de la session en cours, utilisées par la file d'envoi (remplaçables en test). */
+interface RideApi {
+    suspend fun sendPoints(sessionId: String, points: List<TrackPoint>): PointsResponse
+    suspend fun pause(sessionId: String, t: Long?): ControlResponse
+    suspend fun resume(sessionId: String, t: Long?): ControlResponse
+    suspend fun stop(sessionId: String): StopResponse
+}
+
+/** Résultat de la création d'une session. */
+sealed interface CreateSessionResult {
+    /** Session créée (201) ou session déjà en cours sur ce parcours renvoyée (200). */
+    data class Started(val response: CreateSessionResponse, val alreadyRunning: Boolean) : CreateSessionResult
+
+    /** 409 : une session est déjà en cours sur un autre parcours. */
+    data class Conflict(val message: String, val session: SessionInfo?) : CreateSessionResult
+}
+
+/**
+ * Client de l'API « Appareil » de PIXEL RIDE (en-tête `Authorization: Bearer <jeton>`).
+ * Toutes les fonctions lèvent [ApiException] en cas d'échec.
+ */
+class PixelRideApi(
+    baseUrl: String,
+    private val token: String,
+    private val client: OkHttpClient = defaultClient(),
+    private val json: Json = PixelJson,
+    private val userAgent: String = "PixelRide-Android",
+) : RideApi {
+
+    val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
+
+    suspend fun ping(): PingResponse = get(url("api", "device", "ping"), PingResponse.serializer())
+
+    suspend fun routes(): List<RouteSummary> =
+        get(url("api", "device", "routes"), RoutesResponse.serializer()).routes
+
+    suspend fun route(id: String): RouteDetail = get(url("api", "device", "routes", id), RouteDetail.serializer())
+
+    suspend fun currentSession(): CurrentSessionResponse =
+        get(url("api", "device", "session"), CurrentSessionResponse.serializer())
+
+    suspend fun createSession(routeId: String): CreateSessionResult {
+        val request = newRequest(url("api", "device", "sessions"))
+            .post(jsonBody(CreateSessionRequest.serializer(), CreateSessionRequest(routeId)))
+            .build()
+        val (code, body) = execute(request)
+        return when {
+            code == 200 || code == 201 ->
+                CreateSessionResult.Started(decode(CreateSessionResponse.serializer(), body), alreadyRunning = code == 200)
+            code == 409 -> {
+                val err = runCatching { json.decodeFromString(ErrorResponse.serializer(), body) }.getOrNull()
+                CreateSessionResult.Conflict(err?.error ?: "Une session est déjà en cours", err?.session)
+            }
+            else -> throw httpError(code, body, null)
+        }
+    }
+
+    override suspend fun sendPoints(sessionId: String, points: List<TrackPoint>): PointsResponse =
+        post(url("api", "device", "sessions", sessionId, "points"), PointsRequest.serializer(), PointsRequest(points), PointsResponse.serializer())
+
+    override suspend fun pause(sessionId: String, t: Long?): ControlResponse =
+        post(url("api", "device", "sessions", sessionId, "pause"), ControlRequest.serializer(), ControlRequest(t), ControlResponse.serializer())
+
+    override suspend fun resume(sessionId: String, t: Long?): ControlResponse =
+        post(url("api", "device", "sessions", sessionId, "resume"), ControlRequest.serializer(), ControlRequest(t), ControlResponse.serializer())
+
+    override suspend fun stop(sessionId: String): StopResponse {
+        val request = newRequest(url("api", "device", "sessions", sessionId, "stop"))
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return call(request, StopResponse.serializer())
+    }
+
+    suspend fun sendMessage(sessionId: String, text: String): ChatMessage =
+        post(
+            url("api", "device", "sessions", sessionId, "messages"),
+            SendMessageRequest.serializer(),
+            SendMessageRequest(text),
+            SendMessageResponse.serializer(),
+        ).message
+
+    suspend fun ackMessage(messageId: String): AckResponse {
+        val request = newRequest(url("api", "device", "messages", messageId, "ack"))
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return call(request, AckResponse.serializer())
+    }
+
+    /** Requête d'ouverture du WebSocket de l'appareil (OkHttp accepte les URL https pour un WebSocket). */
+    fun webSocketRequest(sessionId: String): Request =
+        newRequest(url("api", "device", "sessions", sessionId, "ws")).build()
+
+    /** Client HTTP brut (partagé avec le WebSocket). */
+    val httpClient: OkHttpClient get() = client
+
+    // ---------------------------------------------------------------------------------------------
+
+    private fun url(vararg segments: String): HttpUrl {
+        val builder = base.newBuilder()
+        segments.forEach { builder.addPathSegment(it) }
+        return builder.build()
+    }
+
+    private fun newRequest(url: HttpUrl): Request.Builder = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $token")
+        .header("Accept", "application/json")
+        .header("User-Agent", userAgent)
+
+    private suspend fun <T> get(url: HttpUrl, serializer: KSerializer<T>): T =
+        call(newRequest(url).get().build(), serializer)
+
+    private suspend fun <B, T> post(url: HttpUrl, bodySerializer: KSerializer<B>, body: B, serializer: KSerializer<T>): T =
+        call(newRequest(url).post(jsonBody(bodySerializer, body)).build(), serializer)
+
+    private fun <B> jsonBody(serializer: KSerializer<B>, body: B): RequestBody =
+        json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE)
+
+    private suspend fun <T> call(request: Request, serializer: KSerializer<T>): T {
+        val (code, body, retryAfter) = executeFull(request)
+        if (code !in 200..299) throw httpError(code, body, retryAfter)
+        return decode(serializer, body)
+    }
+
+    private suspend fun <T> decode(serializer: KSerializer<T>, body: String): T = withContext(Dispatchers.Default) { decodeNow(serializer, body) }
+
+    private fun <T> decodeNow(serializer: KSerializer<T>, body: String): T = try {
+        json.decodeFromString(serializer, body)
+    } catch (e: SerializationException) {
+        throw ApiException.BadResponse("JSON invalide : ${e.message}", e)
+    } catch (e: IllegalArgumentException) {
+        throw ApiException.BadResponse("JSON invalide : ${e.message}", e)
+    }
+
+    private fun httpError(code: Int, body: String, retryAfterS: Long?): ApiException.Http {
+        val message = runCatching { json.decodeFromString(ErrorResponse.serializer(), body).error }.getOrNull()
+        return ApiException.Http(code, message, body.take(2000), retryAfterS)
+    }
+
+    private suspend fun execute(request: Request): Pair<Int, String> {
+        val (code, body) = executeFull(request)
+        return code to body
+    }
+
+    private data class RawResponse(val code: Int, val body: String, val retryAfterS: Long?)
+
+    /** Sûre depuis n'importe quel thread (y compris le thread principal d'Android) : tout se fait sur IO. */
+    private suspend fun executeFull(request: Request): RawResponse = withContext(Dispatchers.IO) {
+        val response = try {
+            client.newCall(request).await()
+        } catch (e: IOException) {
+            throw ApiException.Network(e)
+        }
+        response.use {
+            val body = try {
+                it.body?.string().orEmpty()
+            } catch (e: IOException) {
+                throw ApiException.Network(e)
+            }
+            RawResponse(it.code, body, it.header("Retry-After")?.trim()?.toLongOrNull())
+        }
+    }
+
+    companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+}
+
+/** Exécute un appel OkHttp de façon suspendue (annulé si la coroutine l'est). */
+suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (!cont.isCancelled) cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            cont.resume(response) { _, _, _ -> response.close() }
+        }
+    })
+    cont.invokeOnCancellation { runCatching { cancel() } }
+}

@@ -1,0 +1,11 @@
+# Fichiers locaux de Gradle / Kotlin / Android Studio (complète le .gitignore racine)
+.kotlin/
+.gradle/
+build/
+*/build/
+local.properties
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/

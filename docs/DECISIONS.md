@@ -58,6 +58,7 @@ Les numéros de section renvoient au prompt d'origine.
   boutons utilisent donc **Silkscreen** (pixel, accents corrects) ; Press Start 2P reste pour le logo,
   PRESS START et STAGE CLEAR, textes sans accents. VT323 sert au texte courant. Les trois polices
   (licence OFL) sont servies par le site lui-même : pas de Google Fonts, `font-src 'self'`.
+  L'application Android suit la même règle.
 - **Graphismes** : sprites et décors dessinés par le code (pixel art procédural), aucun élément repris
   d'un jeu existant.
 - **Fond de carte** : CyclOSM par défaut, OpenStreetMap et OpenTopoMap au choix. Le site envoie
@@ -108,6 +109,27 @@ Les numéros de section renvoient au prompt d'origine.
 - **Points GPS** : au plus 60 s dans le futur et 7 jours dans le passé, heures strictement croissantes
   (renvoi idempotent), vitesse > 120 km/h et précision > 100 m rejetées, lots de 1 000 points maximum,
   GPX de 15 Mo maximum.
+
+## Application Android
+
+- **Versions** : AGP 8.13 et Gradle 8.14 (compileSdk et targetSdk 36, minSdk 26) ; viser l'API 37
+  demanderait AGP 9 et Gradle 9.
+- **Logique dans un module Kotlin pur** (`:core` : client HTTP, tampon d'envoi, WebSocket, messages,
+  formats français, profil) testable sans téléphone ; `:app` (Compose) ne contient que l'Android.
+- **Effacement du tampon** jusqu'au plus grand de `ack` et de l'heure du dernier point du lot accepté :
+  un point refusé en fin de lot n'est pas renvoyé indéfiniment. Un lot refusé (400) est coupé en deux
+  jusqu'à isoler le point fautif ; un 413 divise la taille des lots.
+- **Pause, reprise et arrêt** passent par la même file que les points, dans l'ordre chronologique :
+  hors réseau, rien ne se perd ni ne se croise.
+- **Trois actions par notification** (limite d'Android) : « 👍 », « Merci ! » et « Répondre », qui
+  propose aussi « À fond ! » et la saisie libre.
+- **Troisième canal « Alertes »** (réglages manquants, envoi refusé, réponse non envoyée, fin de
+  sortie) en plus des canaux « Enregistrement » et
+  « Messages des amis » : les messages restent seuls sur leur canal.
+- **Localisation en arrière-plan** déclarée (facultative) pour que l'enregistrement reprenne si Android
+  a tué l'appli.
+- **Pas de minification** de la release (APK personnelle : robustesse de la sérialisation et de Room
+  avant la taille).
 
 ## Tests
 

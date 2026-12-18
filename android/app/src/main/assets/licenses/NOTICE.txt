@@ -1,0 +1,25 @@
+PIXEL RIDE — licences des composants tiers
+==========================================
+
+Polices
+-------
+• Press Start 2P — Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net),
+  nom de police réservé « Press Start 2P ». Licence SIL Open Font License 1.1 (OFL-PressStart2P.txt).
+• VT323 — Copyright 2011 The VT323 Project Authors (peter.hull@oikoi.com).
+  Licence SIL Open Font License 1.1 (OFL-VT323.txt).
+• Silkscreen — Copyright 2001 The Silkscreen Project Authors.
+  Licence SIL Open Font License 1.1 (OFL-Silkscreen.txt).
+Les fichiers proviennent des paquets @fontsource (sous-ensemble latin, version 5.3.1) et ont seulement
+été convertis du format WOFF2 au format TrueType, sans modification des glyphes.
+
+Cartographie
+------------
+• osmdroid — Apache License 2.0.
+• Fonds de carte © les contributeurs d'OpenStreetMap (ODbL), tuiles du serveur OpenStreetMap.
+
+Bibliothèques
+-------------
+• AndroidX, Jetpack Compose, Room, WorkManager, DataStore — Apache License 2.0.
+• Google Play services (localisation) — conditions de Google.
+• OkHttp, Okio — Apache License 2.0.
+• Kotlin, kotlinx.coroutines, kotlinx.serialization — Apache License 2.0.
