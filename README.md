@@ -28,11 +28,13 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   sens, annuler / rétablir (Ctrl+Z / Ctrl+Y). À l'enregistrement, l'altitude des portions modifiées
   est complétée et checkpoints et segments sont recalés.
 - **Exporter en GPX** : trace et checkpoints (bouton dans l'éditeur et la liste des parcours).
-- **Mode simulation** : `/simulation/<slug>` (bouton « SIMULER UN DIRECT » sur la page d'un parcours) :
-  un cycliste virtuel roule le parcours en temps accéléré (×1 à ×300) dans le vrai lecteur du direct
-  (HUD, checkpoints, segments, pauses, rembobinage). Tout se passe dans le navigateur, rien n'est
-  envoyé ni diffusé (« APERÇU SUR CE PC » dans l'éditeur).
-- **Simulation diffusée** (admin, panneau « SIMULER EN DIRECT » d'un parcours) : le serveur fait
+- **Aperçu local** : `/simulation/<slug>` (bouton « ▶ APERÇU LOCAL » sur la page d'un parcours) :
+  un cycliste virtuel roule le parcours en temps accéléré dans le vrai lecteur du direct (HUD,
+  checkpoints, segments, pauses, rembobinage). Il tourne seulement dans ce navigateur : un autre
+  onglet ou un autre appareil ne le voit pas. Connecté en admin, « DIFFUSER À TOUS » le lance en
+  vrai direct.
+- **Simulation diffusée** (admin : panneau « SIMULER EN DIRECT » de l'éditeur, ou bouton
+  « ▶ SIMULER EN DIRECT POUR TOUS » de la page du parcours quand on est connecté) : le serveur fait
   rouler un cycliste virtuel (×1 à ×300) ; tout le site, sur n'importe quel PC ou téléphone, affiche
   ce direct (mention SIMULATION ×N), exactement comme vos amis verront le vrai. Une vraie sortie
   lancée depuis l'application l'arrête aussitôt. Terminée, elle rejoint les replays du parcours.

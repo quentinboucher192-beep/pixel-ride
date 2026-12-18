@@ -107,11 +107,14 @@ test.describe.serial('éditeur de parcours et simulation', () => {
 
   test('mode simulation : direct simulé en temps accéléré jusqu’à l’arrivée', async ({ page }) => {
     await page.goto('/routes/editeur-e2e');
-    await page.getByRole('link', { name: '▶ SIMULER UN DIRECT' }).click();
+    // Visiteur sans compte : seulement l'aperçu local, sans bouton de diffusion.
+    await expect(page.getByRole('button', { name: '▶ SIMULER EN DIRECT POUR TOUS' })).toHaveCount(0);
+    await page.getByRole('link', { name: '▶ APERÇU LOCAL' }).click();
     await expect(page).toHaveURL(/\/simulation\/editeur-e2e$/);
-    await expect(page.locator('.chip', { hasText: 'SIMULATION' })).toBeVisible();
+    await expect(page.locator('.chip', { hasText: 'APERÇU LOCAL' })).toBeVisible();
     await expect(page.locator('[data-hud=speed]')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'SIMULATION' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'APERÇU LOCAL' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /DIFFUSER À TOUS/ })).toHaveCount(0);
     await page.getByLabel('Vitesse de lecture').selectOption('300');
     await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'REJOUER UNE SIMULATION' })).toBeVisible();
@@ -146,6 +149,30 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     for (const s of sessions.filter((x) => x.simFactor != null)) {
       expect((await request.delete(`/api/admin/sessions/${s.id}`, { headers: { Origin: baseURL!, Cookie: cookie } })).status()).toBe(200);
     }
+    expect((await (await request.get('/api/state')).json()).mode).toBe('idle');
+  });
+
+  test('admin : diffuser depuis l’aperçu local ou la page du parcours', async ({ page, request, baseURL }) => {
+    const cleanup = async () => {
+      const live = (await (await request.get('/api/admin/live', { headers: { Cookie: cookie } })).json()).session;
+      if (live) await request.post(`/api/admin/sessions/${live.id}/stop`, { headers: { Origin: baseURL!, Cookie: cookie } });
+      const sessions = (await (await request.get('/api/admin/sessions', { headers: { Cookie: cookie } })).json()).sessions as { id: string; simFactor: number | null }[];
+      for (const s of sessions.filter((x) => x.simFactor != null)) await request.delete(`/api/admin/sessions/${s.id}`, { headers: { Origin: baseURL!, Cookie: cookie } });
+    };
+    await openEditor(page); // connecte l'admin dans ce navigateur
+    page.on('dialog', (d) => void d.accept());
+
+    await page.goto('/simulation/editeur-e2e');
+    await page.getByRole('button', { name: 'DIFFUSER À TOUS (×60)' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('.live-head .chip', { hasText: 'SIMULATION ×60' })).toBeVisible();
+    await cleanup();
+
+    await page.goto('/routes/editeur-e2e');
+    await page.getByRole('button', { name: '▶ SIMULER EN DIRECT POUR TOUS' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('.live-head .chip', { hasText: 'SIMULATION ×60' })).toBeVisible();
+    await cleanup();
     expect((await (await request.get('/api/state')).json()).mode).toBe('idle');
   });
 });

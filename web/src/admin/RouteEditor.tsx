@@ -186,7 +186,7 @@ export function RouteEditor({ id }: { id: string }) {
         </a>
         <h1 style={{ flex: '1 1 200px' }}>{route.name}</h1>
         <a class="btn small secondary" href={`/simulation/${route.slug}`} target="_blank" rel="noopener" title="Simulation visible seulement sur ce PC, rien n'est diffusé">
-          APERÇU SUR CE PC
+          APERÇU LOCAL
         </a>
       </div>
       <p class="muted">

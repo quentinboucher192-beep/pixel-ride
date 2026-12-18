@@ -133,6 +133,8 @@ export class Player {
   readonly isSim: boolean;
   /** Vitesse du cycliste virtuel sur le plat (km/h). */
   simFlatKmh = 25;
+  /** Aperçu ouvert par l'admin : il peut diffuser la simulation à tous. */
+  canBroadcast = false;
   /** Horloge de la simulation en pause (le temps simulé ne s'écoule plus). */
   simHeld = false;
   private simAll: TrackPoint[] = [];
@@ -163,7 +165,7 @@ export class Player {
 
   /** Direct simulé sur un parcours : cycliste virtuel, temps accéléré, rien n'est envoyé. */
   static async simulate(slug: string): Promise<Player> {
-    const d = await api<{ route: RouteInfo; profile: CompactProfile; checkpoints: Checkpoint[]; segments: Segment[] }>(
+    const d = await api<{ route: RouteInfo; profile: CompactProfile; checkpoints: Checkpoint[]; segments: Segment[]; isAdmin?: boolean }>(
       `/api/routes/${encodeURIComponent(slug)}`,
     );
     const now = Date.now();
@@ -181,6 +183,7 @@ export class Player {
       null,
     );
     p.speed = 60;
+    p.canBroadcast = !!d.isAdmin;
     p.startSim();
     return p;
   }

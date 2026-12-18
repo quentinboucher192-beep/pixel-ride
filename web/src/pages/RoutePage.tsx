@@ -23,6 +23,7 @@ import type { RouteMapProps } from '../live/RouteMap';
 import { api, errorText } from '../lib/api';
 import { CHECKPOINT_COLORS, CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import { linkProps } from '../lib/router';
+import { broadcastSimulation } from '../lib/simlive';
 import { Footer, TopBar } from './Layout';
 import { Stars, type RouteCard } from './Levels';
 
@@ -42,6 +43,18 @@ export function RoutePage({ slug }: { slug: string }) {
   const controls = useRef<ZoomControls | null>(null);
 
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+
+  const launchSim = async (detail: RouteDetail) => {
+    setLaunching(true);
+    try {
+      await broadcastSimulation(detail.route.id, detail.route.name, 60, 25);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLaunching(false);
+    }
+  };
 
   const removeReplay = async (s: SessionInfo) => {
     const what = s.simFactor ? 'cette simulation' : 'cette sortie';
@@ -90,10 +103,18 @@ export function RoutePage({ slug }: { slug: string }) {
               </div>
               {d.route.description && <p>{d.route.description}</p>}
               <div class="row">
-                <a class="btn go" {...linkProps(`/simulation/${d.route.slug}`)} style={{ textDecoration: 'none' }}>
-                  ▶ SIMULER UN DIRECT
+                {d.isAdmin && (
+                  <button class="btn go" disabled={launching} onClick={() => void launchSim(d)}>
+                    ▶ SIMULER EN DIRECT POUR TOUS
+                  </button>
+                )}
+                <a class={`btn ${d.isAdmin ? 'secondary' : 'go'}`} {...linkProps(`/simulation/${d.route.slug}`)} style={{ textDecoration: 'none' }}>
+                  ▶ APERÇU LOCAL
                 </a>
-                <span class="muted">Un cycliste virtuel roule le parcours en temps accéléré.</span>
+                <span class="muted">
+                  Un cycliste virtuel roule le parcours en temps accéléré.{' '}
+                  {d.isAdmin ? 'En direct : visible par tous (×60, 25 km/h). Aperçu : sur ce navigateur seulement.' : 'Aperçu sur ce navigateur seulement.'}
+                </span>
               </div>
             </div>
             <div class="viewport">

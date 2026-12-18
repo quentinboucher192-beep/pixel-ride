@@ -7,6 +7,7 @@ import { useNow, usePrefs, useSubscribe } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { sfx } from '../lib/sound';
 import { MusicButton } from '../pages/Layout';
+import { broadcastSimulation, nearestSimFactor } from '../lib/simlive';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
 import { Hud } from './Hud';
@@ -205,7 +206,9 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           )}
           <div class="route-name">
             {player.isSim ? (
-              <span class="chip sun">SIMULATION</span>
+              <span class="chip sun" title="Simulation calculée dans ce navigateur seulement">
+                APERÇU LOCAL
+              </span>
             ) : liveRun ? (
               <span class="nowrap">
                 <span class={`live-dot${live ? ' blink' : ''}`} aria-hidden="true" />
@@ -385,17 +388,43 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
 
 const SIM_SPEEDS = [15, 20, 25, 30, 35, 40];
 
-/** Réglages du mode simulation : suspendre le temps, vitesse du cycliste virtuel, recommencer. */
+/** Réglages de l'aperçu local : suspendre le temps, vitesse du cycliste virtuel, recommencer, diffuser (admin). */
 function SimPanel({ player }: { player: Player }) {
   const [kmh, setKmh] = useState(player.simFlatKmh);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const running = player.stillLive;
+  const factor = nearestSimFactor(player.speed);
   return (
-    <section class="panel stack" aria-label="Simulation">
-      <h3>SIMULATION</h3>
+    <section class="panel stack" aria-label="Aperçu local">
+      <h3>APERÇU LOCAL</h3>
       <p class="muted">
-        Un cycliste virtuel roule ce parcours en temps accéléré : ralenti en montée, arrêts aux ravitos et aux sommets. Rien n'est envoyé ni diffusé, c'est un aperçu de ce que
-        verront les spectateurs.
+        Un cycliste virtuel roule ce parcours en temps accéléré : ralenti en montée, arrêts aux ravitos et aux sommets. Cet aperçu tourne seulement dans ce navigateur : un autre
+        onglet ou un autre appareil ne le voit pas.
       </p>
+      {player.canBroadcast && (
+        <div class="stack">
+          <button
+            class="btn go"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await broadcastSimulation(player.route.id, player.route.name, factor, kmh);
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            DIFFUSER À TOUS (×{factor})
+          </button>
+          <p class="muted">Lance la même simulation en vrai direct : tout le monde la voit sur la page d'accueil.</p>
+          {error && <div class="error-box">{error}</div>}
+        </div>
+      )}
       <p class="muted">Accélération du temps : liste VITESSE sous l'écran (×1 à ×1200).</p>
       <div class="row">
         <button class={`btn small ${player.simHeld ? 'on' : 'secondary'}`} disabled={!running} onClick={() => player.toggleSimHold()} aria-pressed={player.simHeld}>

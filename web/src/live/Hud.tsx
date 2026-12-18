@@ -150,7 +150,7 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
         <Tile
           id="age"
           label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
-          sub={sim ? 'aperçu sur ce PC, rien n’est diffusé' : live ? `${spectators(viewers)}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
+          sub={sim ? 'aperçu local' : live ? `${spectators(viewers)}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
         >
           {live && ageS != null ? (ageS < 5 ? 'à l’instant' : fmtDuration(ageS)) : fmtClock(stats.t)}
         </Tile>
