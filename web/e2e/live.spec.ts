@@ -307,6 +307,71 @@ test.describe.serial('direct', () => {
     await ctx.close();
   });
 
+  test('téléphone : un doigt fait défiler la page, deux doigts déplacent et zooment la carte', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, locale: 'fr-FR' });
+    const page = await ctx.newPage();
+    await openLive(page);
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches)).toBe(true);
+    const cdp = await ctx.newCDPSession(page);
+    const center = async (sel: string) => {
+      const b = (await page.locator(sel).first().boundingBox())!;
+      return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+    };
+    // Ce qui décide sur un vrai téléphone : le touch-action de l'élément touché et de tous ses parents.
+    // Un glissé vertical d'un doigt fait défiler la page si aucun ne l'interdit.
+    const scrollsPage = async (sel: string) => {
+      const c = await center(sel);
+      return page.evaluate(({ x, y }) => {
+        const blocking: string[] = [];
+        for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) {
+          const t = getComputedStyle(e).touchAction;
+          if (!(t === 'auto' || t === 'manipulation' || t.split(' ').includes('pan-y'))) blocking.push(`${e.tagName}.${e.className}: ${t}`);
+        }
+        return blocking;
+      }, c);
+    };
+    const swipe = async (sel: string, dx: number, dy: number) => {
+      const c = await center(sel);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y }] });
+      for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x + (dx * k) / 10, y: c.y + (dy * k) / 10 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    // Vue rétro et profil : un doigt fait défiler la page.
+    await expect(page.locator('.stage canvas[role=img]')).toBeVisible();
+    expect(await scrollsPage('.viewport .stage')).toEqual([]);
+    expect(await scrollsPage('.viewport .profile')).toEqual([]);
+    // Sur téléphone, la vue laisse voir le début du HUD sans défiler.
+    await page.evaluate(() => scrollTo(0, 0));
+    expect((await page.locator('.viewport .stage').boundingBox())!.height).toBeLessThanOrEqual(664 * 0.47);
+
+    // Vraie carte : un doigt fait défiler la page (avec le rappel « deux doigts »)…
+    await page.getByRole('button', { name: 'CARTE', exact: true }).tap();
+    const map = page.locator('.map[data-zoom]');
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(500);
+    const zoom0 = Number(await map.getAttribute('data-zoom'));
+    expect(await scrollsPage('.viewport .stage')).toEqual([]);
+    await page.evaluate(() => scrollTo(0, 0));
+    await swipe('.viewport .stage', 0, -150);
+    await expect(page.locator('.stage .two-finger-hint')).toHaveClass(/show/);
+    expect(Number(await map.getAttribute('data-zoom'))).toBe(zoom0);
+    // … et deux doigts qui s'écartent zooment la carte.
+    await page.evaluate(() => scrollTo(0, 0));
+    const c = await center('.viewport .stage');
+    const pts = (d: number) => [
+      { x: c.x - d, y: c.y, id: 1 },
+      { x: c.x + d, y: c.y, id: 2 },
+    ];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(20) });
+    for (let d = 30; d <= 140; d += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(async () => Number(await map.getAttribute('data-zoom'))).toBeGreaterThan(zoom0);
+    // La liste des messages ne retient plus le doigt quand elle arrive au bout.
+    expect(await page.locator('.msg-list').evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('auto');
+    await page.getByRole('button', { name: 'VUE RÉTRO' }).tap();
+    await ctx.close();
+  });
+
   test('fin du direct : STAGE CLEAR puis retour à l’écran titre', async ({ page, request }) => {
     await openLive(page);
     const detail = await (await request.get(`/api/device/routes/${routeId}`, { headers: DEVICE })).json();

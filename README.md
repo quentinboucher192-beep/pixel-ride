@@ -20,6 +20,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
+  rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
+  s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone
+  (le HUD apparaît sans défiler), et la liste des messages ne retient plus le doigt quand elle arrive au
+  bout. Même règle pour les cartes et le profil de l'éditeur (les repères se glissent toujours d'un doigt).
 - **Direct plus lisible avec un parcours découpé** : seules les montées sont annoncées. Un **raidard** ou une
   **grosse montée** a son annonce et son son à part, les plats et les descentes passent sans bruit, et la fin
   d'une montée donne son temps. Nouvelle tuile **PROCHAINE MONTÉE** dans le HUD (direct, replays,

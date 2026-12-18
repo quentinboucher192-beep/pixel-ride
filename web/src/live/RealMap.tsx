@@ -8,6 +8,7 @@ import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS, WIND_TRACE_COLORS } from '../l
 import { drawFlag, drawRiderTop } from '../lib/pixels';
 import type { ZoomControls } from './canvas';
 import type { WindViewSource } from './WindFlow';
+import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
 
 export type LayerId = 'osm' | 'cyclosm' | 'topo';
 
@@ -135,7 +136,10 @@ export default function RealMap(props: RealMapProps) {
 
   useEffect(() => {
     const p = propsRef.current;
-    const map = L.map(el.current!, { zoomControl: false, attributionControl: true, preferCanvas: true, zoomSnap: 0.5 });
+    // Téléphone, tablette : un doigt fait défiler la page, deux doigts déplacent et zooment la carte.
+    const touchOnly = isTouchOnly();
+    const map = L.map(el.current!, { zoomControl: false, attributionControl: true, preferCanvas: true, zoomSnap: 0.5, dragging: !touchOnly });
+    const detachHint = touchOnly ? attachTwoFingerHint(el.current!, 'Deux doigts pour déplacer la carte') : () => {};
     map.attributionControl.setPrefix(false);
     const base = tileLayer(p.layer).addTo(map);
     L.polyline(routeLatLngs(p.profile), { color: C.night, weight: 8, opacity: 0.9, interactive: false }).addTo(map);
@@ -175,6 +179,12 @@ export default function RealMap(props: RealMapProps) {
       }
     };
     map.on('dragstart', stopFollow);
+    // Deux doigts posés sur la carte : on la déplace soi-même, elle ne suit plus le cycliste.
+    const twoFingers = (e: TouchEvent) => {
+      if (e.touches.length >= 2) stopFollow();
+    };
+    el.current!.addEventListener('touchstart', twoFingers, { passive: true });
+    const mapEl = el.current!;
     p.controls.current = {
       zoomIn: () => map.zoomIn(1),
       zoomOut: () => map.zoomOut(1),
@@ -195,6 +205,8 @@ export default function RealMap(props: RealMapProps) {
     ro.observe(el.current!);
     return () => {
       ro.disconnect();
+      mapEl.removeEventListener('touchstart', twoFingers);
+      detachHint();
       p.controls.current = null;
       if (p.windView?.current === windGetter) p.windView.current = null;
       map.remove();

@@ -353,6 +353,11 @@ export function ProfileSelect(props: ProfileSelectProps) {
       }
       const g = drag.current;
       drag.current = null;
+      // Geste repris par le navigateur (défilement de la page au doigt) : pas de sélection.
+      if (e.type === 'pointercancel') {
+        draw();
+        return;
+      }
       if (g && Math.abs(g.b - g.a) >= 50) propsRef.current.onSelect(Math.min(g.a, g.b), Math.max(g.a, g.b));
       draw();
     };

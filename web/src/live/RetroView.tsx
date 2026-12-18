@@ -3,6 +3,7 @@ import { mercator, type Checkpoint, type RouteProfile, type Segment, type TrackP
 import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS, WIND_TRACE_COLORS } from '../lib/palette';
 import { drawFlag, drawRiderTop, line, pixelText, pixelTextWidth } from '../lib/pixels';
+import { attachTwoFingerHint } from '../lib/touch';
 import { PIX, PixelSurface, attachGestures, hash2, type ZoomControls } from './canvas';
 import type { WindViewSource } from './WindFlow';
 
@@ -95,7 +96,9 @@ export function RetroView(props: RetroViewProps) {
         draw();
       },
       onZoom: zoomAt,
+      touch: 'two',
     });
+    const detachHint = canvas.parentElement ? attachTwoFingerHint(canvas.parentElement, 'Deux doigts pour déplacer la vue') : () => {};
     props.controls.current = {
       zoomIn: () => zoomAt(2, surface.width / 2, surface.height / 2),
       zoomOut: () => zoomAt(0.5, surface.width / 2, surface.height / 2),
@@ -115,6 +118,7 @@ export function RetroView(props: RetroViewProps) {
     return () => {
       ro.disconnect();
       detach();
+      detachHint();
       props.controls.current = null;
       if (props.windView?.current === windGetter) props.windView.current = null;
     };
@@ -127,7 +131,7 @@ export function RetroView(props: RetroViewProps) {
       ref={canvasRef}
       data-wind-trace={windTraceSummary(props.windClasses)}
       role="img"
-      aria-label="Vue rétro du parcours, vue de dessus. Glisser pour déplacer, molette ou pincement pour zoomer."
+      aria-label="Vue rétro du parcours, vue de dessus. Glisser (deux doigts sur écran tactile) pour déplacer, molette ou pincement pour zoomer."
     />
   );
 }

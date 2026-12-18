@@ -618,6 +618,8 @@ label > span.lbl {
   .live-screen .side-rest > .dialog .msg-list {
     max-height: none;
     flex: 1 1 0;
+    /* Ici la page ne défile pas : la liste garde ses défilements pour elle. */
+    overscroll-behavior: contain;
   }
 }
 .live-head {
@@ -656,7 +658,8 @@ label > span.lbl {
   width: 100%;
   height: min(58vh, 520px);
   min-height: 240px;
-  touch-action: none;
+  /* Au doigt : un doigt fait défiler la page, deux doigts déplacent et zooment la vue (géré en JS). */
+  touch-action: pan-x pan-y;
 }
 .viewport .stage > canvas,
 .viewport .stage > .map {
@@ -669,6 +672,46 @@ label > span.lbl {
   position: relative;
   height: 150px;
   border-top: var(--px) solid var(--snow);
+  /* Au doigt : glisser à l'horizontale parcourt le profil, à la verticale fait défiler la page. */
+  touch-action: pan-y;
+}
+/* Téléphone : vue et profil moins hauts, pour voir le HUD sans avoir à faire défiler. */
+@media (max-width: 640px) {
+  .live-screen .viewport .stage {
+    height: min(46vh, 420px);
+    min-height: 220px;
+  }
+  .viewport .profile {
+    height: 112px;
+  }
+}
+/* Rappel « deux doigts » quand un seul doigt glisse sur une carte ou une vue (la page défile). */
+.two-finger-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 700;
+  box-sizing: border-box;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  background: rgba(20, 20, 43, 0.9);
+  color: var(--snow);
+  border: 3px solid var(--sun);
+  font-family: var(--font-title);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.two-finger-hint.show {
+  opacity: 1;
+}
+/* Un repère déplaçable (éditeur) se glisse d'un doigt, même si la carte demande deux doigts. */
+.leaflet-marker-draggable {
   touch-action: none;
 }
 .viewport .profile > canvas {
@@ -969,7 +1012,8 @@ label > span.lbl {
   max-height: 300px;
   min-height: 90px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Arrivé en haut ou en bas de la liste, le doigt continue de faire défiler la page. */
+  overscroll-behavior: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1251,7 +1295,8 @@ table.scores th button.th-sort:focus-visible {
   height: 170px;
   border: var(--px) solid var(--snow);
   border-top: none;
-  touch-action: none;
+  /* Au doigt : glisser à l'horizontale sélectionne, à la verticale fait défiler la page. */
+  touch-action: pan-y;
   cursor: crosshair;
 }
 .admin-profile canvas {

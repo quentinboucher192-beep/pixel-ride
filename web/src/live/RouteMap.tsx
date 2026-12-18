@@ -5,6 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS } from '../lib/palette';
 import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from './RealMap';
+import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
 
 export interface RouteMapProps {
   profile: RouteProfile;
@@ -16,7 +17,10 @@ export interface RouteMapProps {
 export default function RouteMap({ profile, checkpoints, segments, color }: RouteMapProps) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const map = L.map(el.current!, { zoomSnap: 0.5, scrollWheelZoom: false });
+    // Téléphone, tablette : un doigt fait défiler la page, deux doigts déplacent et zooment la carte.
+    const touchOnly = isTouchOnly();
+    const map = L.map(el.current!, { zoomSnap: 0.5, scrollWheelZoom: false, dragging: !touchOnly });
+    const detachHint = touchOnly ? attachTwoFingerHint(el.current!, 'Deux doigts pour déplacer la carte') : () => {};
     map.attributionControl.setPrefix(false);
     tileLayer('cyclosm').addTo(map);
     L.polyline(routeLatLngs(profile), { color: C.night, weight: 7, interactive: false }).addTo(map);
@@ -38,6 +42,7 @@ export default function RouteMap({ profile, checkpoints, segments, color }: Rout
     ro.observe(el.current!);
     return () => {
       ro.disconnect();
+      detachHint();
       map.remove();
     };
   }, [profile]);

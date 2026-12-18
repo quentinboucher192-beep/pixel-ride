@@ -64,6 +64,8 @@ export function ProfileView(props: ProfileViewProps) {
         view.current.span = clampSpan(view.current.span / f);
         draw();
       },
+      // Au doigt : glisser à l'horizontale parcourt le profil, à la verticale fait défiler la page.
+      touch: 'x',
     });
     props.controls.current = {
       zoomIn: () => {

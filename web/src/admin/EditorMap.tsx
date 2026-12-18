@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from '../live/RealMap';
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { kmLabel, type ProfileHighlight } from './ProfileSelect';
+import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
 
 /** Commandes directes (sans nouveau rendu) : curseur du profil, zoom sur une portion. */
 export interface EditorMapApi {
@@ -42,7 +43,11 @@ export function EditorMap(props: EditorMapProps) {
   const fitted = useRef(false);
 
   useEffect(() => {
-    const m = L.map(el.current!, { zoomSnap: 0.5 });
+    // Téléphone, tablette : un doigt fait défiler la page, deux doigts déplacent et zooment la carte
+    // (les repères se glissent toujours d'un doigt).
+    const touchOnly = isTouchOnly();
+    const m = L.map(el.current!, { zoomSnap: 0.5, dragging: !touchOnly });
+    const detachHint = touchOnly ? attachTwoFingerHint(el.current!, 'Deux doigts pour déplacer la carte') : () => {};
     m.attributionControl.setPrefix(false);
     tileLayer('cyclosm').addTo(m);
     m.setView([46.6, 2.4], 6);
@@ -84,6 +89,7 @@ export function EditorMap(props: EditorMapProps) {
     return () => {
       ro.disconnect();
       if (props.apiRef) props.apiRef.current = null;
+      detachHint();
       m.remove();
       map.current = null;
       hoverMarker.current = null;

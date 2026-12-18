@@ -64,41 +64,57 @@ export interface GestureHandlers {
   /** Facteur de zoom (> 1 : rapprocher) autour d'un point tampon. */
   onZoom(factor: number, x: number, y: number): void;
   onStart?(): void;
+  /**
+   * Au doigt (la souris et le stylet glissent toujours) :
+   * - 'two' (défaut) : un doigt laisse défiler la page, deux doigts déplacent et zooment ;
+   * - 'x' : un doigt déplace seulement à l'horizontale (la page défile à la verticale), deux doigts zooment.
+   * À accorder avec le touch-action CSS de l'élément (pan-x pan-y, ou pan-y).
+   */
+  touch?: 'two' | 'x';
 }
 
 /** Glisser, molette et pincement sur un élément. Renvoie la fonction de nettoyage. */
 export function attachGestures(el: HTMLElement, surface: PixelSurface, h: GestureHandlers): () => void {
-  const pointers = new Map<number, { x: number; y: number }>();
+  const pointers = new Map<number, { x: number; y: number; touch: boolean }>();
+  const touchMode = h.touch ?? 'two';
   let pinchDist = 0;
 
+  const pair = () => {
+    const [a, b] = [...pointers.values()];
+    return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
   const down = (e: PointerEvent) => {
     el.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' });
+    if (pointers.size === 2) pinchDist = pair().dist;
     h.onStart?.();
   };
   const move = (e: PointerEvent) => {
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
-    const cur = { x: e.clientX, y: e.clientY };
+    const cur = { x: e.clientX, y: e.clientY, touch: prev.touch };
     if (pointers.size === 1) {
+      pointers.set(e.pointerId, cur);
+      // Un seul doigt : la page défile (mode 'two'), ou seul le déplacement horizontal compte ('x').
+      if (prev.touch && touchMode === 'two') return;
       const a = surface.toBuffer(prev.x, prev.y);
       const b = surface.toBuffer(cur.x, cur.y);
-      h.onPan(b.x - a.x, b.y - a.y);
+      h.onPan(b.x - a.x, prev.touch ? 0 : b.y - a.y);
+      return;
     }
+    if (pointers.size !== 2) {
+      pointers.set(e.pointerId, cur);
+      return;
+    }
+    // Deux doigts : déplacement du milieu, et zoom selon l'écart.
+    const before = pair();
     pointers.set(e.pointerId, cur);
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchDist > 0 && d > 0) {
-        const mid = surface.toBuffer((a.x + b.x) / 2, (a.y + b.y) / 2);
-        h.onZoom(d / pinchDist, mid.x, mid.y);
-      }
-      pinchDist = d;
-    }
+    const after = pair();
+    const a = surface.toBuffer(before.mid.x, before.mid.y);
+    const b = surface.toBuffer(after.mid.x, after.mid.y);
+    if (b.x !== a.x || b.y !== a.y) h.onPan(b.x - a.x, touchMode === 'x' ? 0 : b.y - a.y);
+    if (pinchDist > 0 && after.dist > 0) h.onZoom(after.dist / pinchDist, b.x, b.y);
+    pinchDist = after.dist;
   };
   const up = (e: PointerEvent) => {
     pointers.delete(e.pointerId);

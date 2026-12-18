@@ -28,6 +28,7 @@ import type { MutableRef } from 'preact/hooks';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from '../live/RealMap';
+import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
 import type { RouteCard } from '../pages/Levels';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { kmLabel, ProfileSelect } from './ProfileSelect';
@@ -397,7 +398,11 @@ function TrackMap(props: TrackMapProps) {
   const coords = useMemo(() => ({ lat: props.points.map((p) => p.lat), lon: props.points.map((p) => p.lon) }), [props.points]);
 
   useEffect(() => {
-    const m = L.map(el.current!, { zoomSnap: 0.5 });
+    // Téléphone, tablette : un doigt fait défiler la page, deux doigts déplacent et zooment la carte
+    // (les repères se glissent toujours d'un doigt).
+    const touchOnly = isTouchOnly();
+    const m = L.map(el.current!, { zoomSnap: 0.5, dragging: !touchOnly });
+    const detachHint = touchOnly ? attachTwoFingerHint(el.current!, 'Deux doigts pour déplacer la carte') : () => {};
     m.attributionControl.setPrefix(false);
     tileLayer('cyclosm').addTo(m);
     const [a, b, c, d] = props.original.bbox;
@@ -429,6 +434,7 @@ function TrackMap(props: TrackMapProps) {
     return () => {
       ro.disconnect();
       props.apiRef.current = null;
+      detachHint();
       m.remove();
       map.current = null;
       hover.current = null;
