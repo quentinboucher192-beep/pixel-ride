@@ -65,6 +65,8 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[] }` |
 | GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS } }` |
 | GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
+| GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
+| GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
 | POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
 
@@ -217,3 +219,13 @@ puis interpolées ; si le service ne répond pas, elles sont interpolées entre 
 `warning` le dit. Chaque checkpoint et chaque bout de segment reprend sa position géographique
 s'il en reste à moins de 300 m (sens inversé compris), sinon sa distance au départ (bornée) ;
 `unmatched` liste les noms de ceux qui ont été gardés ainsi.
+
+### Champ de vent
+
+`WindGrid` : `{ lat0, lon0, lat1, lon1, nx, ny, u: number[], v: number[] }`. `u` est la composante
+vers l'est et `v` vers le nord, en km/h. Les points sont rangés ligne par ligne, du sud au nord et
+d'ouest en est. La première grille est la fine (parcours avec marge, 7 × 7 points), la seconde la
+large (cinq fois plus grande, 5 × 5). Les valeurs viennent d'Open-Meteo (vent horaire à 10 m) en
+une seule requête pour tous les points. Le Worker les met en cache : 30 minutes pour l'heure en
+cours ou à venir, une semaine pour une heure passée.
+

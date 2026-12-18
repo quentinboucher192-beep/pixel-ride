@@ -108,40 +108,49 @@ test.describe.serial('direct', () => {
     await page.keyboard.press('-');
   });
 
-  test('flèches de vent : affichées, densité adaptée au zoom, masquables (choix retenu)', async ({ page }) => {
+  test('flux de vent réels : animés, suivent le zoom, masquables (choix retenu)', async ({ page }) => {
     await openLive(page);
     // Météo de test : vent d'ouest à 22 km/h.
     await expect(page.locator('[data-hud=wind] .val')).toContainText('22');
     const layer = page.locator('.wind-layer');
-    const arrows = async () => Number(await layer.getAttribute('data-arrows'));
+    const particles = async () => Number(await layer.getAttribute('data-particles'));
     const zoom = async () => Number(await layer.getAttribute('data-zoom'));
-    await expect.poll(arrows).toBeGreaterThan(2);
-    const n0 = await arrows();
+    await expect.poll(particles).toBeGreaterThan(100);
+    await expect(layer).toHaveAttribute('data-center', /^\d+$/);
+    // Le champ vient de la grille de prévisions (vent d'ouest qui forcit vers le nord).
+    const btn = page.getByRole('button', { name: 'Flux de vent' });
+    await expect(btn).toHaveAttribute('title', /prévisions Open-Meteo/);
+    await expect(page.locator('.wind-credit')).toHaveAttribute('href', 'https://open-meteo.com/');
+    // Les traînées sont bien dessinées (pixels non transparents).
+    await expect
+      .poll(() =>
+        layer.evaluate((c: HTMLCanvasElement) => {
+          const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++;
+          return n;
+        }),
+      )
+      .toBeGreaterThan(200);
     const z0 = await zoom();
-    // Deux crans de zoom : les flèches restent à peu près aussi nombreuses à l'écran.
     await page.keyboard.press('+');
     await page.keyboard.press('+');
     await expect.poll(zoom).toBeGreaterThan(z0 + 1.5);
-    await page.waitForTimeout(300);
-    const n1 = await arrows();
-    expect(n1).toBeGreaterThan(n0 * 0.5);
-    expect(n1).toBeLessThan(n0 * 2);
-    // Bouton : masque les flèches, choix retenu après rechargement, touche V pour les remettre.
-    const btn = page.getByRole('button', { name: 'Flèches de vent' });
+    expect(await particles()).toBeGreaterThan(100);
+    // Bouton : masque les flux, choix retenu après rechargement, touche V pour les remettre.
     await expect(btn).toHaveAttribute('aria-pressed', 'true');
-    await expect(btn).toHaveAttribute('title', /secteur O, 22 km\/h/);
     await btn.click();
     await expect(layer).toHaveCount(0);
     await page.reload();
     await expect(page.locator('[data-hud=speed]')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Flèches de vent' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: 'Flux de vent' })).toHaveAttribute('aria-pressed', 'false');
     await expect(layer).toHaveCount(0);
     await page.keyboard.press('v');
     await expect(layer).toHaveCount(1);
     // Sur la vraie carte aussi.
     await page.keyboard.press('m');
     await expect(page.locator('.leaflet-container')).toBeVisible();
-    await expect.poll(arrows).toBeGreaterThan(2);
+    await expect.poll(particles).toBeGreaterThan(100);
   });
 
   test('rembobinage puis retour au direct', async ({ page }) => {

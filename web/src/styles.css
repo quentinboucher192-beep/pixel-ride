@@ -675,6 +675,29 @@ label > span.lbl {
   /* Au-dessus des tuiles et du tracé, sous les marqueurs (600) et les outils (500). */
   z-index: 450;
 }
+.wind-credit {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  z-index: 500;
+  font-size: 14px;
+  line-height: 1;
+  padding: 1px 4px;
+  color: var(--snow);
+  background: rgba(20, 20, 43, 0.7);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wind-credit:hover,
+.wind-credit:focus-visible {
+  text-decoration: underline;
+}
+/* Sur la vraie carte, le coin bas gauche porte le choix du fond : le crédit passe au-dessus de l'attribution. */
+.stage[data-view='map'] .wind-credit {
+  left: auto;
+  right: 6px;
+  bottom: 22px;
+}
 .overlay-tools .wind-btn svg {
   display: block;
   margin: auto;

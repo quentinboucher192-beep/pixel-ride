@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS } from '../lib/palette';
 import { drawFlag, drawRiderTop } from '../lib/pixels';
 import type { ZoomControls } from './canvas';
-import type { WindViewSource } from './WindLayer';
+import type { WindViewSource } from './WindFlow';
 
 export type LayerId = 'osm' | 'cyclosm' | 'topo';
 

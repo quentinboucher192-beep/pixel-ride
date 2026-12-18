@@ -1,4 +1,14 @@
-import { decodeTrack, encodeTrack, type CompactTrack, type ControlEvent, type Settings, type Weather } from '@pixel-ride/shared';
+import {
+  decodeTrack,
+  encodeTrack,
+  HOUR_MS,
+  nearestHour,
+  windGridSpecs,
+  type CompactTrack,
+  type ControlEvent,
+  type Settings,
+  type Weather,
+} from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { adminMode, identifyAdmin } from '../lib/auth';
@@ -17,8 +27,10 @@ import {
   routeSummary,
   sessionInfo,
   sessionSummary,
+  type RouteRow,
   type SessionRow,
 } from '../lib/db';
+import { fetchWindField } from '../lib/openmeteo';
 import { messageSchema, readJson } from '../lib/schemas';
 import { verifyTurnstile } from '../lib/turnstile';
 import { cleanText, clientIp, fail, safeEqual, sha256Hex, signToken, verifyToken } from '../lib/util';
@@ -106,6 +118,55 @@ publicRoutes.get('/routes/:slug', async (c) => {
     .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
     .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
   return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, isAdmin: !!admin });
+});
+
+/** Prévisions disponibles : 90 jours en arrière, 15 jours en avant. */
+const WIND_PAST_MS = 90 * 86_400_000;
+const WIND_FUTURE_MS = 15 * 86_400_000;
+
+/** Champ de vent réel autour d'un parcours, à l'heure ronde la plus proche de t (bornée). */
+async function windResponse(c: Context<AppEnv>, bbox: [number, number, number, number], t: number, min: number, max: number) {
+  const now = Date.now();
+  const hour = nearestHour(Math.min(max, Math.max(min, t)));
+  if (hour < now - WIND_PAST_MS || hour > now + WIND_FUTURE_MS) return c.json({ t: hour, grids: [] });
+  const field = await fetchWindField(c.env, windGridSpecs(bbox), hour, now);
+  if (!field) {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ t: hour, grids: [] });
+  }
+  c.header('Cache-Control', 'public, max-age=600');
+  return c.json(field);
+}
+
+const routeBbox = (r: RouteRow) => routeSummary(r).bbox;
+
+const queryTime = (c: Context<AppEnv>) => {
+  const t = Number(c.req.query('t'));
+  return Number.isFinite(t) && t > 0 ? t : Date.now();
+};
+
+/** Vent autour d'un parcours (aperçu local) : de l'heure passée aux trois prochains jours. */
+publicRoutes.get('/routes/:slug/wind', async (c) => {
+  const route = await getRoute(c.env, c.req.param('slug'));
+  if (!route) fail(404, 'Parcours introuvable.');
+  const now = Date.now();
+  return windResponse(c, routeBbox(route), queryTime(c), now - 3 * HOUR_MS, now + 3 * 24 * HOUR_MS);
+});
+
+/** Vent d'une sortie (direct, simulation ou replay) : t borné à la durée de la sortie (temps simulé compris). */
+publicRoutes.get('/sessions/:id/wind', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  const settings = await getSettings(c.env);
+  if (!(await canSee(c, s, settings)).ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const route = (await getRoute(c.env, s.route_id))!;
+  // Fin de la sortie : durée du bilan si elle est terminée, sinon horloge (accélérée pour une simulation).
+  const summary = sessionSummary(s);
+  const now = Date.now();
+  const end = summary
+    ? s.started_at + summary.elapsedS * 1000
+    : s.started_at + (Math.max(now, s.started_at) - s.started_at) * (s.sim_factor ?? 1);
+  return windResponse(c, routeBbox(route), queryTime(c), s.started_at - HOUR_MS, Math.max(end, s.ended_at ?? 0) + HOUR_MS);
 });
 
 publicRoutes.get('/sessions/:id', async (c) => {

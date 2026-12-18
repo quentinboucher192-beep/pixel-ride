@@ -13,10 +13,18 @@ const worker = resolve(web, '../worker');
 const persist = resolve(worker, '.wrangler/e2e');
 const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' };
 
-// Fausse API Open-Meteo : météo fixe (vent d'ouest à 22 km/h) ; l'altitude reste indisponible.
+// Fausse API Open-Meteo : météo fixe (vent d'ouest à 22 km/h) et grilles de vent ; l'altitude reste indisponible.
 const meteoPort = Number(port) + 1;
 const meteo = createServer((req, res) => {
-  if (req.url?.startsWith('/v1/forecast')) {
+  if (req.url?.startsWith('/v1/forecast') && req.url.includes('hourly=')) {
+    // Grilles de vent : vent d'ouest qui forcit vers le nord (de 22 km/h au parcours).
+    const q = new URL(req.url, 'http://x').searchParams;
+    const lats = (q.get('latitude') ?? '').split(',').map(Number);
+    const hour = Date.parse(`${q.get('start_hour')}:00Z`) / 1000;
+    const one = (lat) => ({ hourly: { time: [hour], wind_speed_10m: [Math.max(2, 22 + (lat - 45) * 40)], wind_direction_10m: [270] } });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(lats.length === 1 ? one(lats[0]) : lats.map(one)));
+  } else if (req.url?.startsWith('/v1/forecast')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({

@@ -633,6 +633,30 @@ describe('simulation diffusée', () => {
     expect(replay.length).toBeGreaterThan(100);
     expect((await json(`/api/routes/${route.slug}`, { headers: adminHeaders(cookie) })).body.isAdmin).toBe(true);
 
+    // Vent réel autour du parcours, à l'heure du replay (temps simulé compris), même sans jeton.
+    const lastT = replay[replay.length - 1].t;
+    const calls0 = (globalThis as any).__windCalls ?? 0;
+    const wind = await json(`/api/sessions/${sessionId}/wind?t=${lastT}`);
+    expect(wind.status).toBe(200);
+    expect(wind.body.t % 3_600_000).toBe(0);
+    expect(Math.abs(wind.body.t - lastT)).toBeLessThanOrEqual(1_800_000);
+    expect(wind.body.grids).toHaveLength(2);
+    const [fine, wide] = wind.body.grids;
+    expect(fine.u).toHaveLength(49);
+    expect(wide.v).toHaveLength(25);
+    expect(fine.lat0).toBeLessThan(45);
+    expect(fine.u[0]).toBeGreaterThan(0); // vent d'ouest : souffle vers l'est
+    expect(fine.u[48]).toBeGreaterThan(fine.u[0]); // plus fort au nord
+    // Même heure : servi par le cache, sans nouvel appel à Open-Meteo ; heure hors de la sortie : bornée.
+    await json(`/api/sessions/${sessionId}/wind?t=${lastT + 60_000}`);
+    expect((globalThis as any).__windCalls).toBe(calls0 + 1);
+    const late = await json(`/api/sessions/${sessionId}/wind?t=${Date.now() + 10 * 86_400_000}`);
+    expect(late.body.t).toBeLessThanOrEqual(lastT + 2 * 3_600_000);
+    // Aperçu local : vent du parcours à l'heure actuelle.
+    const rw = await json(`/api/routes/${route.slug}/wind`);
+    expect(rw.body.grids).toHaveLength(2);
+    expect((await json('/api/routes/inconnu/wind')).status).toBe(404);
+
     // Une nouvelle simulation s'arrête dès que l'application lance une vraie sortie.
     const sim2 = (await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 60, flatKmh: 30 } })).body.session.id;
     const real = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });

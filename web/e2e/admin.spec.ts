@@ -121,6 +121,8 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(page.locator('[data-hud=speed]')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'APERÇU LOCAL' })).toBeVisible();
     await expect(page.getByRole('button', { name: /DIFFUSER À TOUS/ })).toHaveCount(0);
+    // Aperçu local : flux de vent réels autour du parcours.
+    await expect.poll(async () => Number(await page.locator('.wind-layer').getAttribute('data-particles'))).toBeGreaterThan(100);
     await page.getByLabel('Vitesse de lecture').selectOption('300');
     await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'REJOUER UNE SIMULATION' })).toBeVisible();
@@ -145,6 +147,9 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(dist).not.toHaveText(/—/);
     const first = await dist.textContent();
     await expect(dist).not.toHaveText(first!, { timeout: 15_000 });
+    // Les flux de vent réels tournent aussi pendant une simulation.
+    await expect.poll(async () => Number(await viewer.locator('.wind-layer').getAttribute('data-particles'))).toBeGreaterThan(100);
+    await expect(viewer.getByRole('button', { name: 'Flux de vent' })).toHaveAttribute('title', /prévisions Open-Meteo/);
     await other.close();
 
     // Arrêt depuis l'admin, puis suppression du replay pour laisser le site au repos.

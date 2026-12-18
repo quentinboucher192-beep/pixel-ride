@@ -25,10 +25,16 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   bornes « sommet à N km » et un panneau COL avec l'altitude jalonnent la route, inclinés comme
   elle. Le décor passe de l'herbe aux rochers puis à la neige ; D+ grimpe, D- reste à 0. Le
   mouvement est figé si le système demande moins d'animations.
-- **Flèches de vent** sur la vue rétro et la vraie carte : légères, dans le sens où souffle le vent,
-  plus longues quand il forcit et animées d'une lente dérive. Elles suivent la carte, et leur
-  densité s'adapte au zoom : de nouvelles flèches apparaissent en fondu quand on zoome. Le bouton
-  flèche sous ⌖ (ou la touche V) les affiche ou les masque, et ce choix est retenu.
+- **Flux de vent réels** sur la vue rétro et la vraie carte. Des particules animées suivent le
+  vent et laissent une traînée colorée selon sa force, du blanc (calme) au rouge (plus de 55 km/h).
+  Le champ vient de vraies prévisions Open-Meteo : une grille de 7 × 7 points autour du parcours et
+  une de 5 × 5 cinq fois plus large pour les vues dézoomées, interpolées entre les points. Il est
+  donné à l'heure affichée : en direct, en simulation diffusée, en aperçu local et en replay, dans
+  les 90 derniers jours. Le serveur garde les grilles en cache : 30 minutes pour l'heure en cours,
+  une semaine pour une heure passée. Les flux suivent la carte, et leur nombre suit la taille de la
+  vue. Si la grille manque, c'est le vent mesuré au cycliste qui est utilisé. Le bouton sous ⌖ (ou
+  la touche V) les affiche ou les masque, et ce choix est retenu. Si le système demande moins
+  d'animations, des lignes de courant fixes remplacent les particules.
 - **Profil de l'éditeur** : au survol (ou flèches du clavier), km, altitude et pente sous le curseur,
   avec le point correspondant sur la carte. « VOIR » sur une montée proposée ou un segment la repère
   sur le profil et la carte (début et fin) et zoome dessus.

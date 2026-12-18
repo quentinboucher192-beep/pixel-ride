@@ -8,6 +8,17 @@ await applyD1Migrations(e.DB, e.TEST_MIGRATIONS);
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.startsWith('http://meteo.test/v1/forecast') && url.includes('hourly=')) {
+    // Grille de vent : vent d'ouest qui forcit vers le nord ; une réponse par point.
+    const g = globalThis as unknown as { __windCalls?: number };
+    g.__windCalls = (g.__windCalls ?? 0) + 1;
+    const q = new URL(url).searchParams;
+    const lats = q.get('latitude')!.split(',').map(Number);
+    const hour = Date.parse(`${q.get('start_hour')}:00Z`) / 1000;
+    return Response.json(
+      lats.map((lat) => ({ hourly: { time: [hour], wind_speed_10m: [Math.max(0, 10 + (lat - 45) * 50)], wind_direction_10m: [270] } })),
+    );
+  }
   if (url.startsWith('http://meteo.test/v1/forecast')) {
     return Response.json({
       current: {

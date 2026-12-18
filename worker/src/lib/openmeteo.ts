@@ -1,11 +1,18 @@
 import {
   applySampledElevations,
+  buildWindField,
   cumulativeDistances,
+  gridPoints,
   openMeteoUrl,
+  openMeteoWindUrl,
   parseOpenMeteo,
+  parseOpenMeteoWind,
   sampleForElevation,
+  HOUR_MS,
   type GpxPoint,
   type Weather,
+  type WindField,
+  type WindGridSpec,
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
 
@@ -100,4 +107,47 @@ export async function fillMissingElevations(env: Env, points: GpxPoint[]): Promi
     out[i] = { ...points[i], ele: Math.round(values[k] * 10) / 10 };
   });
   return { points: out, queried: chosen.length };
+}
+
+/** Requêtes en cours ou récentes dans cette instance (plusieurs spectateurs → une seule demande). */
+const windInFlight = new Map<string, { at: number; p: Promise<WindField | null> }>();
+
+/**
+ * Champ de vent réel (grilles de prévisions) à une heure ronde, mis en cache :
+ * 30 min pour l'heure actuelle et à venir, une semaine pour les heures passées.
+ */
+export async function fetchWindField(env: Env, specs: WindGridSpec[], hourT: number, now = Date.now()): Promise<WindField | null> {
+  const sig = specs.map((g) => `${g.lat0},${g.lon0},${g.lat1},${g.lon1},${g.nx}x${g.ny}`).join(';');
+  const key = `https://cache.pixel-ride.invalid/wind/v1/${hourT}/${encodeURIComponent(sig)}`;
+  const memo = windInFlight.get(key);
+  if (memo && now - memo.at < 10 * 60_000) return memo.p;
+  const p = (async (): Promise<WindField | null> => {
+    const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+    const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
+    if (hit) return hit.json<WindField>();
+    const points = specs.flatMap(gridPoints);
+    try {
+      const res = await fetch(openMeteoWindUrl(base(env), points, hourT), { headers: { 'User-Agent': 'pixel-ride/1.0' } });
+      if (!res.ok) return null;
+      const values = parseOpenMeteoWind(await res.json(), points.length, hourT);
+      if (!values) return null;
+      const field = buildWindField(hourT, specs, values);
+      const ttl = hourT < now - 3 * HOUR_MS ? 7 * 86_400 : 1800;
+      if (cache) {
+        await cache
+          .put(key, new Response(JSON.stringify(field), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` } }))
+          .catch(() => undefined);
+      }
+      return field;
+    } catch {
+      return null;
+    }
+  })();
+  windInFlight.set(key, { at: now, p });
+  // Un échec n'est pas gardé longtemps : nouvel essai possible deux minutes plus tard.
+  p.then((f) => {
+    if (!f) windInFlight.set(key, { at: now - 8 * 60_000, p });
+  });
+  if (windInFlight.size > 200) windInFlight.delete(windInFlight.keys().next().value!);
+  return p;
 }

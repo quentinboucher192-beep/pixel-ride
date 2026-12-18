@@ -1,5 +1,5 @@
 // Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
-import { fmtAgo, fmtDate, fmtDuration } from '@pixel-ride/shared';
+import { fmtAgo, fmtDate, fmtDuration, nearestHour, uniformField, type WindField } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
@@ -18,8 +18,8 @@ import { RetroView } from './RetroView';
 import { ShareModal } from './Share';
 import { PassesTable, SegmentsTable, SummaryTable } from './StageClear';
 import { Timeline } from './Timeline';
-import { WindLayer, type WindViewSource } from './WindLayer';
-import { compassLabel } from '@pixel-ride/shared';
+import { WindFlow, type WindViewSource } from './WindFlow';
+import { loadWindField } from '../lib/windfield';
 
 export interface PlayerScreenProps {
   sessionId: string;
@@ -202,11 +202,32 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
     onFollowChange: setFollow,
     windView,
   };
+  // Vent réel autour du parcours à l'heure affichée (direct, simulation, aperçu ou replay) ;
+  // à défaut, la mesure faite à la position du cycliste, appliquée partout.
   const weather = view.weather;
-  const windOn = prefs.wind && !!weather;
-  const windTitle = weather
-    ? `Flèches de vent — secteur ${compassLabel(weather.windDirDeg)}, ${Math.round(weather.windKmh)} km/h (V)`
-    : '';
+  const windHour = nearestHour(view.t || Date.now());
+  const windPath = player.isSim
+    ? `/api/routes/${encodeURIComponent(player.route.slug)}/wind?t=${windHour}`
+    : `/api/sessions/${encodeURIComponent(player.session.id)}/wind?t=${windHour}`;
+  const [gridField, setGridField] = useState<WindField | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadWindField(windPath).then((f) => {
+      if (alive && f) setGridField(f);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [windPath]);
+  const pointField = useMemo(
+    () => (weather ? uniformField(weather.t, weather.windKmh, weather.windDirDeg) : null),
+    [weather?.t, weather?.windKmh, weather?.windDirDeg],
+  );
+  const windField = gridField ?? pointField;
+  const windOn = prefs.wind && !!windField;
+  const windTitle = gridField
+    ? 'Flux de vent réels (prévisions Open-Meteo) : couleur selon la force, du blanc au rouge (V)'
+    : 'Flux de vent mesuré au cycliste (Open-Meteo) : couleur selon la force (V)';
 
   return (
     <div class="live-screen">
@@ -278,7 +299,14 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             ) : (
               <RetroView {...commonViewProps} />
             )}
-            {windOn && (prefs.view !== 'map' || RealMap) && <WindLayer weather={weather!} source={windView} />}
+            {windOn && (prefs.view !== 'map' || RealMap) && (
+              <>
+                <WindFlow field={windField!} source={windView} halo={prefs.view === 'map'} />
+                <a class="wind-credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+                  Vent : Open-Meteo
+                </a>
+              </>
+            )}
             <div class="overlay-tools">
               <button class="btn icon small" onClick={() => stageControls.current?.zoomIn()} aria-label="Zoomer" title="Zoomer (+)">
                 +
@@ -295,11 +323,11 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               >
                 ⌖
               </button>
-              {weather && (
+              {windField && (
                 <button
                   class={`btn icon small wind-btn ${prefs.wind ? 'on' : 'secondary'}`}
                   onClick={() => setPrefs({ wind: !prefs.wind })}
-                  aria-label="Flèches de vent"
+                  aria-label="Flux de vent"
                   title={windTitle}
                   aria-pressed={prefs.wind}
                 >

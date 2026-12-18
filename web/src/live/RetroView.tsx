@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { drawFlag, drawRiderTop, line, pixelText, pixelTextWidth } from '../lib/pixels';
 import { PIX, PixelSurface, attachGestures, hash2, type ZoomControls } from './canvas';
-import type { WindViewSource } from './WindLayer';
+import type { WindViewSource } from './WindFlow';
 
 export interface RetroViewProps {
   profile: RouteProfile;
