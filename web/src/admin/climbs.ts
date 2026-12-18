@@ -117,7 +117,7 @@ export async function searchClimbs(
   if (hit) return hit;
   const lines = routeQueryLines(profile);
   const data = emptyOsmData();
-  // Trois morceaux à la fois : chaque réponse peut prendre une minute quand les serveurs sont chargés.
+  // Deux morceaux à la fois : chaque réponse peut prendre une minute, et un serveur refuse vite trop de requêtes.
   let nextLine = 0;
   let received = 0;
   const progress = (wait?: number, attempt?: number) => onProgress({ step: 'routes', done: received, total: lines.length, wait, attempt });
@@ -131,7 +131,7 @@ export async function searchClimbs(
       progress();
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, lines.length) }, fetcher));
+  await Promise.all(Array.from({ length: Math.min(2, lines.length) }, fetcher));
   aborted(signal);
   const chains = chainRoads(data.roads);
   const dem = new TerrariumDem();
