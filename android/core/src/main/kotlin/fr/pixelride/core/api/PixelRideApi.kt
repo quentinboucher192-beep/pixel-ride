@@ -9,6 +9,16 @@ import fr.pixelride.core.model.CreateSessionRequest
 import fr.pixelride.core.model.CreateSessionResponse
 import fr.pixelride.core.model.CurrentSessionResponse
 import fr.pixelride.core.model.ErrorResponse
+import fr.pixelride.core.model.LinkResponse
+import fr.pixelride.core.model.QueueStravaResponse
+import fr.pixelride.core.model.ServerSession
+import fr.pixelride.core.model.ServerSessionsResponse
+import fr.pixelride.core.model.SessionStrava
+import fr.pixelride.core.model.SimulateRequest
+import fr.pixelride.core.model.SimulationResponse
+import fr.pixelride.core.model.StravaAppRequest
+import fr.pixelride.core.model.StravaPrefsRequest
+import fr.pixelride.core.model.StravaStatus
 import fr.pixelride.core.model.PingResponse
 import fr.pixelride.core.model.PointsRequest
 import fr.pixelride.core.model.PointsResponse
@@ -129,6 +139,69 @@ class PixelRideApi(
         return call(request, AckResponse.serializer())
     }
 
+    // --- Strava ---
+
+    suspend fun stravaStatus(): StravaStatus = get(url("api", "device", "strava"), StravaStatus.serializer())
+
+    /** Clés de l'application Strava ; un secret vide garde celui déjà enregistré sur le serveur. */
+    suspend fun saveStravaApp(clientId: String, clientSecret: String): StravaStatus = send(
+        "PUT",
+        url("api", "device", "strava", "app"),
+        StravaAppRequest.serializer(),
+        StravaAppRequest(clientId, clientSecret),
+        StravaStatus.serializer(),
+    )
+
+    suspend fun setStravaPrefs(rides: Boolean? = null, sims: Boolean? = null): StravaStatus = send(
+        "PUT",
+        url("api", "device", "strava", "prefs"),
+        StravaPrefsRequest.serializer(),
+        StravaPrefsRequest(rides, sims),
+        StravaStatus.serializer(),
+    )
+
+    /** Adresse de la page d'autorisation Strava (à ouvrir dans le navigateur ; retour vers l'appli). */
+    suspend fun stravaLinkUrl(): String = call(emptyPost(url("api", "device", "strava", "link")), LinkResponse.serializer()).url
+
+    suspend fun unlinkStrava(): StravaStatus = call(newRequest(url("api", "device", "strava")).delete().build(), StravaStatus.serializer())
+
+    // --- Sorties du serveur ---
+
+    /** Dernières sorties terminées ou interrompues (vraies et simulées) avec leur état Strava. */
+    suspend fun serverSessions(): List<ServerSession> =
+        get(url("api", "device", "sessions"), ServerSessionsResponse.serializer()).sessions
+
+    /** (Re)envoie une sortie terminée sur Strava. */
+    suspend fun sendToStrava(sessionId: String): SessionStrava =
+        call(emptyPost(url("api", "device", "sessions", sessionId, "strava")), QueueStravaResponse.serializer()).strava
+
+    /** Trace GPX d'une sortie terminée (à importer dans Garmin Connect). */
+    suspend fun sessionGpx(sessionId: String): String {
+        val request = newRequest(url("api", "device", "sessions", sessionId, "export.gpx"))
+            .header("Accept", "application/gpx+xml")
+            .get()
+            .build()
+        val (code, body, retryAfter) = executeFull(request)
+        if (code !in 200..299) throw httpError(code, body, retryAfter)
+        return body
+    }
+
+    // --- Simulation ---
+
+    suspend fun simulate(routeId: String, factor: Int, flatKmh: Int, strava: Boolean?): SimulationResponse = post(
+        url("api", "device", "routes", routeId, "simulate"),
+        SimulateRequest.serializer(),
+        SimulateRequest(factor, flatKmh, strava),
+        SimulationResponse.serializer(),
+    )
+
+    suspend fun simulation(): SimulationResponse = get(url("api", "device", "simulation"), SimulationResponse.serializer())
+
+    suspend fun stopSimulation() {
+        val (code, body, retryAfter) = executeFull(emptyPost(url("api", "device", "simulation", "stop")))
+        if (code !in 200..299) throw httpError(code, body, retryAfter)
+    }
+
     /** Requête d'ouverture du WebSocket de l'appareil (OkHttp accepte les URL https pour un WebSocket). */
     fun webSocketRequest(sessionId: String): Request =
         newRequest(url("api", "device", "sessions", sessionId, "ws")).build()
@@ -155,6 +228,11 @@ class PixelRideApi(
 
     private suspend fun <B, T> post(url: HttpUrl, bodySerializer: KSerializer<B>, body: B, serializer: KSerializer<T>): T =
         call(newRequest(url).post(jsonBody(bodySerializer, body)).build(), serializer)
+
+    private suspend fun <B, T> send(method: String, url: HttpUrl, bodySerializer: KSerializer<B>, body: B, serializer: KSerializer<T>): T =
+        call(newRequest(url).method(method, jsonBody(bodySerializer, body)).build(), serializer)
+
+    private fun emptyPost(url: HttpUrl): Request = newRequest(url).post("{}".toRequestBody(JSON_MEDIA_TYPE)).build()
 
     private fun <B> jsonBody(serializer: KSerializer<B>, body: B): RequestBody =
         json.encodeToString(serializer, body).toRequestBody(JSON_MEDIA_TYPE)

@@ -100,6 +100,8 @@ data class SessionInfo(
     val startedAt: Long = 0,
     @Serializable(with = LenientLongSerializer::class)
     val endedAt: Long? = null,
+    /** Accélération d'une simulation (null pour une vraie sortie). */
+    val simFactor: Double? = null,
 ) {
     val isOpen: Boolean get() = status == "live" || status == "paused"
 }
@@ -316,4 +318,90 @@ data class AckResponse(
     val ok: Boolean = true,
     @Serializable(with = LenientLongSerializer::class)
     val deliveredAt: Long? = null,
+)
+
+// ---------------------------------------------------------------------------------------------
+// Strava, sorties du serveur et simulation
+
+@Serializable
+data class StravaPrefs(val rides: Boolean = true, val sims: Boolean = true)
+
+/** État de la liaison Strava (le serveur ne renvoie jamais le secret ni les jetons). */
+@Serializable
+data class StravaStatus(
+    val configured: Boolean = false,
+    val clientId: String? = null,
+    val linked: Boolean = false,
+    val athleteName: String? = null,
+    @Serializable(with = LenientLongSerializer::class)
+    val linkedAt: Long? = null,
+    val canUpload: Boolean = false,
+    val prefs: StravaPrefs = StravaPrefs(),
+    /** Domaine à déclarer dans l'application Strava (« Authorization Callback Domain »). */
+    val callbackDomain: String = "",
+)
+
+@Serializable
+data class StravaAppRequest(val clientId: String, val clientSecret: String)
+
+@Serializable
+data class StravaPrefsRequest(val rides: Boolean? = null, val sims: Boolean? = null)
+
+@Serializable
+data class LinkResponse(val url: String)
+
+/** Envoi d'une sortie sur Strava. */
+@Serializable
+data class SessionStrava(
+    /** null (rien demandé), queued, uploading, done, duplicate, error */
+    val status: String? = null,
+    val activityId: String? = null,
+    val error: String? = null,
+    val url: String? = null,
+) {
+    val inProgress: Boolean get() = status == "queued" || status == "uploading"
+    val sent: Boolean get() = status == "done" || status == "duplicate"
+}
+
+@Serializable
+data class QueueStravaResponse(val strava: SessionStrava = SessionStrava())
+
+/** Sortie terminée (ou interrompue) connue du serveur : vraie sortie ou simulation. */
+@Serializable
+data class ServerSession(
+    val id: String,
+    val routeId: String = "",
+    val routeName: String = "",
+    val status: String = "finished",
+    @Serializable(with = LenientLongSerializer::class)
+    val startedAt: Long = 0,
+    @Serializable(with = LenientLongSerializer::class)
+    val endedAt: Long? = null,
+    val simFactor: Double? = null,
+    val distM: Double = 0.0,
+    val movingS: Double = 0.0,
+    val gainM: Double = 0.0,
+    val arrived: Boolean = false,
+    val strava: SessionStrava = SessionStrava(),
+) {
+    val isSimulation: Boolean get() = simFactor != null
+}
+
+@Serializable
+data class ServerSessionsResponse(val sessions: List<ServerSession> = emptyList())
+
+@Serializable
+data class SimulateRequest(
+    val factor: Int,
+    val flatKmh: Int,
+    /** Envoyer l'activité sur Strava à l'arrivée (absent : préférences Strava). */
+    val strava: Boolean? = null,
+)
+
+/** Simulation en cours (session null s'il n'y en a pas). */
+@Serializable
+data class SimulationResponse(
+    val session: SessionInfo? = null,
+    val shareUrl: String? = null,
+    val stats: LiveStats? = null,
 )

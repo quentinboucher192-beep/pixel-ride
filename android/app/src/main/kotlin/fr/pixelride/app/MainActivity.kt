@@ -59,6 +59,12 @@ class MainActivity : ComponentActivity() {
             nav.openRecording()
             intent.removeExtra(EXTRA_OPEN)
         }
+        // quedeswatts://strava : retour de la liaison Strava → réglages (relus au retour).
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "quedeswatts" && data.host == "strava") {
+            nav.openSettings()
+            intent.data = null
+        }
     }
 
     companion object {

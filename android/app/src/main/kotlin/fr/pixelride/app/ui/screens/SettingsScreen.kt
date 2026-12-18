@@ -231,6 +231,12 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
                 }
             }
 
+            // --- Montre Garmin : détection ---
+            WatchPanel()
+
+            // --- Strava (et Garmin Connect) ---
+            StravaPanel()
+
             // --- Envoi des positions ---
             PixelPanel(Modifier.fillMaxWidth(), border = Px.Cyan) {
                 Text("ENVOI DES POSITIONS", style = PxText.TitleS.copy(color = Px.Cyan))
@@ -337,7 +343,7 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
 }
 
 @Composable
-private fun PermissionRow(
+internal fun PermissionRow(
     title: String,
     hint: String,
     ok: Boolean,

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,6 +43,7 @@ import fr.pixelride.app.ui.components.StatTile
 import fr.pixelride.app.ui.theme.Px
 import fr.pixelride.app.ui.theme.PxText
 import fr.pixelride.app.util.Perms
+import fr.pixelride.app.util.openUrl
 import fr.pixelride.app.util.shareLiveLink
 import fr.pixelride.core.api.ApiException
 import fr.pixelride.core.api.CreateSessionResult
@@ -49,8 +51,11 @@ import fr.pixelride.core.format.Fmt
 import fr.pixelride.core.format.Labels
 import fr.pixelride.core.model.RouteDetail
 import fr.pixelride.core.model.SessionInfo
+import fr.pixelride.core.model.SimulationResponse
+import fr.pixelride.core.model.StravaStatus
 import fr.pixelride.core.profile.RouteProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -195,6 +200,77 @@ class RouteDetailViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissConflict() = mutable.update { it.copy(conflict = null) }
 
+    // --- Simulation lancée depuis le téléphone ---
+
+    data class SimUi(
+        /** Simulation en cours (sur ce parcours ou un autre), null sinon. */
+        val current: SimulationResponse? = null,
+        val strava: StravaStatus? = null,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val info: String? = null,
+    )
+
+    private val simMutable = MutableStateFlow(SimUi())
+    val sim: StateFlow<SimUi> = simMutable.asStateFlow()
+
+    /** Relit la simulation en cours (et l'état Strava) ; signale la fin d'une simulation suivie. */
+    fun refreshSim(withStrava: Boolean = false) {
+        viewModelScope.launch {
+            val api = container.api() ?: return@launch
+            try {
+                val r = api.simulation()
+                val was = simMutable.value.current?.session
+                val now = r.takeIf { it.session != null }
+                val ended = was != null && (now == null || now.session?.id != was.id)
+                simMutable.update {
+                    it.copy(
+                        current = now,
+                        info = if (ended) "Simulation terminée : elle est dans les replays. État Strava et GPX : HISTORIQUE." else it.info,
+                    )
+                }
+            } catch (e: ApiException) {
+                // Silencieux : on réessaiera au prochain passage.
+            }
+            if (withStrava) {
+                runCatching { api.stravaStatus() }.getOrNull()?.let { st -> simMutable.update { it.copy(strava = st) } }
+            }
+        }
+    }
+
+    fun startSim(factor: Int, kmh: Int, strava: Boolean?) {
+        val id = routeId ?: return
+        if (simMutable.value.busy) return
+        simMutable.update { it.copy(busy = true, error = null, info = null) }
+        viewModelScope.launch {
+            val api = container.api()
+            if (api == null) {
+                simMutable.update { it.copy(busy = false, error = "Serveur non configuré.") }
+                return@launch
+            }
+            try {
+                val r = api.simulate(id, factor, kmh, strava)
+                simMutable.update { it.copy(busy = false, current = r, info = "Simulation lancée : ouvrez le site pour la voir.") }
+                refreshSim()
+            } catch (e: ApiException) {
+                simMutable.update { it.copy(busy = false, error = "Lancement impossible : ${e.userMessage}") }
+            }
+        }
+    }
+
+    fun stopSim() {
+        if (simMutable.value.busy) return
+        simMutable.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                container.api()?.stopSimulation()
+                simMutable.update { it.copy(busy = false, current = null, info = "Simulation arrêtée : elle est dans les replays.") }
+            } catch (e: ApiException) {
+                simMutable.update { it.copy(busy = false, error = "Arrêt impossible : ${e.userMessage}") }
+            }
+        }
+    }
+
     fun consumeStarted() = mutable.update { it.copy(started = null) }
 }
 
@@ -203,8 +279,22 @@ fun RouteDetailScreen(routeId: String, onBack: () -> Unit, onRecordingStarted: (
     val vm: RouteDetailViewModel = viewModel(key = "route-$routeId")
     LaunchedEffect(routeId) { vm.load(routeId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val sim by vm.sim.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // Simulation : état relu à l'affichage, puis toutes les 4 s tant qu'elle tourne.
+    LifecycleResumeEffect(routeId) {
+        vm.refreshSim(withStrava = true)
+        onPauseOrDispose { }
+    }
+    val simRunning = sim.current?.session != null
+    LaunchedEffect(simRunning) {
+        while (simRunning) {
+            delay(4_000)
+            vm.refreshSim()
+        }
+    }
 
     // Enchaînement : permissions → exemption batterie (une fois) → création de la session.
     val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.start() }
@@ -274,6 +364,18 @@ fun RouteDetailScreen(routeId: String, onBack: () -> Unit, onRecordingStarted: (
                 Text(if (ui.loading) "CHARGEMENT…" else "Parcours indisponible hors ligne.", style = PxText.Body)
             } else {
                 RouteContent(route)
+                SimulationPanel(
+                    routeId = routeId,
+                    routeDistM = route.profile.totalDist,
+                    current = sim.current,
+                    strava = sim.strava,
+                    busy = sim.busy,
+                    error = sim.error,
+                    info = sim.info,
+                    onStart = vm::startSim,
+                    onStop = vm::stopSim,
+                    onOpenLive = { url -> openUrl(context, url) },
+                )
             }
         }
         Box(

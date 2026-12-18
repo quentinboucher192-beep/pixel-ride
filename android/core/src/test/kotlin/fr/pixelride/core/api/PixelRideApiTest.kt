@@ -164,4 +164,79 @@ class PixelRideApiTest {
         assertTrue("$net", net is ApiException.Network)
         assertTrue((net as ApiException).retryable)
     }
+
+    @Test
+    fun `strava, sorties du serveur, GPX et simulation`() = runBlocking {
+        server.enqueue(json(200, """{"configured":true,"clientId":"123","linked":true,"athleteName":"Cycliste","linkedAt":1781000000000,"canUpload":true,"prefs":{"rides":true,"sims":false},"callbackDomain":"quedeswatts.com"}"""))
+        val st = api.stravaStatus()
+        assertTrue(st.linked && st.canUpload)
+        assertFalse(st.prefs.sims)
+        assertEquals("/api/device/strava", server.takeRequest().path)
+
+        server.enqueue(json(200, """{"configured":true,"linked":false,"prefs":{}}"""))
+        api.saveStravaApp("123", "abc")
+        server.takeRequest().let {
+            assertEquals("PUT", it.method)
+            assertEquals("/api/device/strava/app", it.path)
+            assertEquals("""{"clientId":"123","clientSecret":"abc"}""", it.body.readUtf8())
+        }
+
+        server.enqueue(json(200, """{"configured":true,"prefs":{"rides":false,"sims":true}}"""))
+        assertFalse(api.setStravaPrefs(rides = false).prefs.rides)
+        server.takeRequest().let {
+            assertEquals("/api/device/strava/prefs", it.path)
+            assertEquals("""{"rides":false}""", it.body.readUtf8())
+        }
+
+        server.enqueue(json(200, """{"url":"https://www.strava.com/oauth/authorize?client_id=123"}"""))
+        assertTrue(api.stravaLinkUrl().startsWith("https://www.strava.com/oauth/authorize"))
+        assertEquals("POST", server.takeRequest().method)
+
+        server.enqueue(json(200, """{"configured":true,"linked":false}"""))
+        assertFalse(api.unlinkStrava().linked)
+        assertEquals("DELETE", server.takeRequest().method)
+
+        server.enqueue(json(200, """{"sessions":[{"id":"s_1","routeId":"r","routeName":"Col","status":"finished","startedAt":1,"endedAt":2,"simFactor":60,"distM":10100.5,"movingS":1700,"gainM":180,"arrived":true,
+            "strava":{"status":"done","activityId":"5555","error":null,"url":"https://www.strava.com/activities/5555"}},
+            {"id":"s_2","routeId":"r","routeName":"Col","status":"finished","startedAt":1,"simFactor":null,"strava":{"status":null}}]}"""))
+        val list = api.serverSessions()
+        assertTrue(list[0].isSimulation && list[0].strava.sent)
+        assertFalse(list[1].isSimulation)
+        assertNull(list[1].strava.status)
+
+        server.takeRequest()
+        server.enqueue(json(202, """{"strava":{"status":"queued"}}"""))
+        assertTrue(api.sendToStrava("s_2").inProgress)
+        assertEquals("/api/device/sessions/s_2/strava", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "application/gpx+xml").setBody("<gpx><trk><type>cycling</type></trk></gpx>"))
+        assertTrue(api.sessionGpx("s_1").contains("<type>cycling</type>"))
+        assertEquals("/api/device/sessions/s_1/export.gpx", server.takeRequest().path)
+
+        server.enqueue(json(201, """{"session":{"id":"s_3","routeId":"r","routeName":"Col","status":"live","startedAt":5,"simFactor":60},"shareUrl":"https://x/"}"""))
+        val sim = api.simulate("r", 60, 25, strava = true)
+        assertEquals(60.0, sim.session!!.simFactor!!, 0.0)
+        server.takeRequest().let {
+            assertEquals("/api/device/routes/r/simulate", it.path)
+            assertEquals("""{"factor":60,"flatKmh":25,"strava":true}""", it.body.readUtf8())
+        }
+
+        server.enqueue(json(200, """{"session":null}"""))
+        assertNull(api.simulation().session)
+        server.takeRequest()
+
+        server.enqueue(json(409, """{"error":"Un vrai direct est en cours sur « Col » : impossible de lancer une simulation."}"""))
+        try {
+            api.simulate("r", 60, 25, strava = null)
+            fail("409 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(409, e.code)
+            assertTrue(e.userMessage.contains("vrai direct"))
+        }
+        assertEquals("""{"factor":60,"flatKmh":25}""", server.takeRequest().body.readUtf8())
+
+        server.enqueue(json(200, """{"ok":true,"session":null}"""))
+        api.stopSimulation()
+        assertEquals("/api/device/simulation/stop", server.takeRequest().path)
+    }
 }

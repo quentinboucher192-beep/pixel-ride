@@ -46,7 +46,24 @@ l'équivalent le plus proche.
 - **Ne pas déranger** et le **mode sommeil** désactivés pendant la sortie.
 - Montre connectée en Bluetooth au téléphone (icône téléphone sur la montre).
 
-### 4. Tester toute la chaîne
+### 4. Détecter la montre
+
+Dans l'application : **RÉGLAGES → MONTRE GARMIN**. Elle vérifie, avec un bouton **RÉGLER** pour
+chaque point manquant :
+
+- Garmin Connect installé ;
+- Garmin Connect a l'**accès aux notifications** ;
+- Garmin Connect n'est pas freiné par l'optimisation de la batterie ;
+- Bluetooth activé (et, sur Android 12 et plus, l'autorisation « Appareils à proximité » donnée à
+  Que des watts, seulement pour lire la liste des appareils appairés) ;
+- une montre ou un compteur Garmin **appairé** (reconnu à son nom : Forerunner, fēnix, Edge, Venu,
+  Instinct…) et **connecté** en ce moment.
+
+**DÉTECTER LA MONTRE** relance la vérification. Les réglages internes de Garmin Connect (étape 2) et
+de la montre (étape 3) ne sont pas lisibles depuis une autre application : le message test ci-dessous
+les vérifie.
+
+### 5. Tester toute la chaîne
 
 Dans l'application : **RÉGLAGES → ENVOYER UN MESSAGE TEST**. Une notification « Message test »
 arrive sur le téléphone ; la montre doit vibrer et l'afficher. Si le téléphone la reçoit mais pas la
@@ -89,3 +106,8 @@ utilise la synthèse vocale d'Android (dans les écouteurs s'ils sont branchés)
 - **Appli Connect IQ** (Monkey C) : ses tâches de fond sont trop espacées (environ toutes les
   5 minutes au mieux) pour du temps réel.
 - **Garmin LiveTrack** : service fermé, sans moyen d'y injecter des messages.
+
+## Activités sur Garmin Connect et Strava
+
+Les sorties (et les simulations) peuvent devenir des activités Strava automatiquement, et s'importer
+dans Garmin Connect en GPX : voir [STRAVA.md](STRAVA.md).

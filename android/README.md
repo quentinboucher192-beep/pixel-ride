@@ -9,6 +9,14 @@ Application personnelle (APK installée hors Play Store) qui :
 - reçoit les messages des amis (WebSocket + secours dans chaque réponse d'envoi) et publie **une
   notification par message** sur le canal « Messages des amis », relayée sur la montre par Garmin Connect ;
 - permet de répondre (👍, « Merci ! », « À fond ! » ou réponse libre) depuis l'appli ou la notification.
+- **simule** une sortie depuis la page d'un parcours (SIMULATION : accélération ×10 à ×300, vitesse
+  sur le plat, envoi Strava à l'arrivée), suit sa progression et l'arrête ;
+- relie le compte **Strava** (*Réglages* → STRAVA) : le serveur crée l'activité à la fin de chaque
+  sortie et de chaque simulation arrivée, avec une description ; l'*Historique* montre l'état de
+  l'envoi (renvoi possible) et télécharge le **GPX** de chaque sortie, à importer dans Garmin Connect
+  (voir [`docs/STRAVA.md`](../docs/STRAVA.md)) ;
+- **détecte la montre Garmin** (*Réglages* → MONTRE GARMIN) : Garmin Connect installé, accès aux
+  notifications, batterie, Bluetooth, montre appairée et connectée.
 
 Le serveur fait foi pour toutes les statistiques (vitesse moyenne, D+ restant, pente, pauses, arrivée
 estimée…) : l'appli affiche celles renvoyées à chaque lot. Contrat d'API : `docs/API.md` (section appareil).
@@ -110,6 +118,7 @@ La version debug s'installe à côté de la release (identifiant `fr.pixelride.a
 | Notifications (Android 13+) | messages des amis, notification d'enregistrement | au premier ● ENREGISTRER |
 | Sans optimisation de batterie | éviter qu'Android coupe l'envoi écran éteint | proposé une fois au premier enregistrement, puis dans *Réglages* |
 | Position « toujours » (facultatif) | relancer l'enregistrement si Android a tué l'appli | *Réglages* → *Autorisations* |
+| Appareils à proximité (Android 12+, facultatif) | détecter la montre Garmin appairée | *Réglages* → MONTRE GARMIN → Bluetooth → RÉGLER |
 
 L'écran *Réglages* montre l'état de chaque autorisation avec un bouton **RÉGLER**.
 
@@ -125,6 +134,12 @@ Les messages des amis sont des notifications Android ordinaires du canal **« Me
    sont masquées pendant que la montre enregistre la sortie.
 4. *Réglages* de Que des watts → **ENVOYER UN MESSAGE TEST** : vérifie la connexion au serveur puis
    publie une notification de test sur le canal des messages ; elle doit apparaître sur la montre.
+
+*Réglages* → **MONTRE GARMIN** vérifie ce que le téléphone peut lire : Garmin Connect installé, son
+accès aux notifications, son optimisation de batterie, le Bluetooth, et la montre Garmin appairée
+(reconnue à son nom : Forerunner, fēnix, Edge, Venu…) et connectée en ce moment. Chaque point manquant
+a un bouton **RÉGLER**. Les réglages internes de Garmin Connect et de la montre (étapes 2 et 3) ne
+sont pas lisibles par une autre appli : le message test les vérifie.
 
 Le canal « Enregistrement » (notification permanente du service) est silencieux et séparé ; aucun
 message n'y est jamais publié. Chaque message porte trois actions (Android n'en affiche pas plus) :

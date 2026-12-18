@@ -25,6 +25,8 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
     private val container = (app as PixelRideApp).container
     val stack = mutableStateListOf<Screen>()
     val ready = mutableStateOf(false)
+    /** Retour de Strava reçu avant la fin du démarrage : ouvrir les réglages ensuite. */
+    private var pendingSettings = false
 
     init {
         viewModelScope.launch {
@@ -40,6 +42,10 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             ready.value = true
+            if (pendingSettings) {
+                pendingSettings = false
+                openSettings()
+            }
         }
     }
 
@@ -59,6 +65,17 @@ class NavViewModel(app: Application) : AndroidViewModel(app) {
         if (stack.size <= 1) return false
         stack.removeAt(stack.size - 1)
         return true
+    }
+
+    /** Ouvre les réglages (lien de retour de Strava), sans les empiler deux fois. */
+    fun openSettings() {
+        if (!ready.value) {
+            pendingSettings = true
+            return
+        }
+        if (current == Screen.Settings || current == Screen.Setup) return
+        stack.removeAll { it == Screen.Settings }
+        stack.add(Screen.Settings)
     }
 
     fun openRecording() {
