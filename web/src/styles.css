@@ -1563,3 +1563,8 @@ table.admin th {
 .climbs-panel .form-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
+.climb-errors {
+  margin: 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}

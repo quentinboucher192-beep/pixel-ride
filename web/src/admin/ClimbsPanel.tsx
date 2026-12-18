@@ -13,7 +13,7 @@ import {
   type SegmentKind,
 } from '@pixel-ride/shared';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { errorText } from '../lib/api';
+import { ApiError, errorText } from '../lib/api';
 import { gradeColor } from '../lib/palette';
 import { cachedClimbs, climbsKey, progressText, searchClimbs, type ClimbProgress } from './climbs';
 import { Field } from './ui';
@@ -129,10 +129,13 @@ export function ClimbsPanel(props: {
   onShown: (climbs: FoundClimb[] | null) => void;
   onClose: () => void;
 }) {
-  const key = climbsKey(props.routeId, props.profile);
+  const [streets, setStreets] = useState(false);
+  const key = climbsKey(props.routeId, props.profile, streets);
   const [all, setAll] = useState<FoundClimb[] | null>(() => cachedClimbs(key));
   const [progress, setProgress] = useState<ClimbProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Réponse de chaque serveur OpenStreetMap quand aucun n'a répondu. */
+  const [details, setDetails] = useState<string[]>([]);
   const [run, setRun] = useState(0);
   const [off, setOff] = useState<SegmentKind[]>([]);
   const [minGain, setMinGain] = useState(40);
@@ -155,10 +158,13 @@ export function ClimbsPanel(props: {
     setAll(null);
     setError(null);
     setProgress({ step: 'routes', done: 0, total: 1 });
-    searchClimbs(key, props.profile, setProgress, ctl.signal)
+    searchClimbs(key, props.profile, streets, setProgress, ctl.signal)
       .then((r) => !ctl.signal.aborted && setAll(r))
       .catch((e) => {
-        if (!ctl.signal.aborted && (e as Error).name !== 'AbortError') setError(errorText(e));
+        if (ctl.signal.aborted || (e as Error).name === 'AbortError') return;
+        setError(errorText(e));
+        const d = e instanceof ApiError ? e.data.details : null;
+        setDetails(Array.isArray(d) ? d.filter((x): x is string => typeof x === 'string') : []);
       })
       .finally(() => {
         if (!ctl.signal.aborted) setProgress(null);
@@ -188,6 +194,10 @@ export function ClimbsPanel(props: {
         Montées des routes revêtues ouvertes aux vélos, à moins de {CLIMB_SEARCH_RADIUS_M / 1000} km du tracé. Cliquez une côte sur la carte ou dans la
         liste pour voir ses statistiques.
       </p>
+      <label class="check">
+        <input type="checkbox" checked={streets} onChange={(e) => setStreets((e.target as HTMLInputElement).checked)} />
+        <span>Aussi les rues des villes et villages (recherche bien plus longue près des villes)</span>
+      </label>
       {loading && (
         <div class="row">
           <span class="blink grow" role="status">
@@ -204,6 +214,13 @@ export function ClimbsPanel(props: {
       {error && (
         <div class="stack">
           <div class="error-box">{error}</div>
+          {details.length > 0 && (
+            <ul class="muted small-print climb-errors">
+              {details.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          )}
           <div class="row">
             <button type="button" class="btn small" onClick={() => setRun((n) => n + 1)}>
               RÉESSAYER

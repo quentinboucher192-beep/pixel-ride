@@ -10,6 +10,8 @@ export const CLIMB_SEARCH_RADIUS_M = 10_000;
 /** Longueur et nombre de points maximaux d'un morceau de parcours envoyé à une requête. */
 export const CLIMB_QUERY_CHUNK_M = 30_000;
 export const CLIMB_QUERY_MAX_POINTS = 150;
+/** Points gardés par morceau : le tracé simplifié à ~150 m près suffit pour un rayon de 10 km (requête plus légère). */
+const QUERY_LINE_POINTS = 80;
 /** Zoom des tuiles d'altitude (~25 m par pixel en France, la résolution des données). */
 export const DEM_ZOOM = 12;
 
@@ -22,10 +24,10 @@ const ROAD_HIGHWAYS = [
   'tertiary',
   'tertiary_link',
   'unclassified',
-  'residential',
-  'living_street',
   'cycleway',
 ];
+/** Rues des villes et villages : très nombreuses en ville, seulement sur demande (recherche bien plus longue). */
+const STREET_HIGHWAYS = ['residential', 'living_street'];
 const PAVED = ['asphalt', 'paved', 'concrete', 'concrete:plates', 'concrete:lanes', 'chipseal', 'paving_stones', 'sett'];
 const UNPAVED = new Set([
   'unpaved',
@@ -52,14 +54,15 @@ const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
  * Requête Overpass (écrite côté serveur à partir d'une ligne validée) : routes à moins de radiusM de la ligne,
  * puis cols et lieux habités nommés un peu au-delà (pour nommer les côtes).
  */
-export function overpassRoadsQuery(line: [number, number][], radiusM = CLIMB_SEARCH_RADIUS_M): string {
+export function overpassRoadsQuery(line: [number, number][], radiusM = CLIMB_SEARCH_RADIUS_M, opts: { streets?: boolean } = {}): string {
+  const highways = opts.streets ? [...ROAD_HIGHWAYS, ...STREET_HIGHWAYS] : ROAD_HIGHWAYS;
   const coords = line.map(([la, lo]) => `${round5(la)},${round5(lo)}`).join(',');
   const around = `(around:${Math.round(radiusM)},${coords})`;
   const wide = `(around:${Math.round(radiusM + 3000)},${coords})`;
   return [
-    '[out:json][timeout:120];',
+    '[out:json][timeout:90];',
     '(',
-    `way[highway~"^(${ROAD_HIGHWAYS.join('|')})$"]${around};`,
+    `way[highway~"^(${highways.join('|')})$"]${around};`,
     `way[highway=track][surface~"^(${PAVED.join('|')})$"]${around};`,
     `way[highway=track][tracktype=grade1]${around};`,
     ');',
@@ -74,8 +77,8 @@ export function overpassRoadsQuery(line: [number, number][], radiusM = CLIMB_SEA
 }
 
 /** Découpe le parcours en lignes simplifiées pour les requêtes (morceaux de ≤ maxLen m et ≤ maxPoints points). */
-export function routeQueryLines(profile: RouteProfile, maxLen = CLIMB_QUERY_CHUNK_M, maxPoints = CLIMB_QUERY_MAX_POINTS): [number, number][][] {
-  const kept = simplifyIndices(profile.lat, profile.lon, 60);
+export function routeQueryLines(profile: RouteProfile, maxLen = CLIMB_QUERY_CHUNK_M, maxPoints = QUERY_LINE_POINTS): [number, number][][] {
+  const kept = simplifyIndices(profile.lat, profile.lon, 150);
   // Un long tronçon droit garde des points intermédiaires, pour que chaque morceau reste court.
   const idx: number[] = [kept[0]];
   const gap = maxLen / 4;
@@ -146,7 +149,7 @@ type Tags = Record<string, string>;
 function bikeRoad(t: Tags): boolean {
   const hw = t.highway;
   const paved = t.surface ? PAVED.includes(t.surface) : false;
-  if (!ROAD_HIGHWAYS.includes(hw) && !(hw === 'track' && (paved || t.tracktype === 'grade1'))) return false;
+  if (!ROAD_HIGHWAYS.includes(hw) && !STREET_HIGHWAYS.includes(hw) && !(hw === 'track' && (paved || t.tracktype === 'grade1'))) return false;
   if (t.surface && UNPAVED.has(t.surface)) return false;
   if (t.area === 'yes' || t.motorroad === 'yes') return false;
   if (['no', 'use_sidepath', 'dismount'].includes(t.bicycle)) return false;

@@ -833,6 +833,8 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
     const q = queries()[before];
     expect(q).toContain('(around:10000,45.1,5.1,45.2,5.15)');
     expect(q).toContain('way[highway~');
+    expect(q).not.toContain('residential');
+    expect(r.body.elements[0].id).toBe(1);
     // Même morceau : servi par le cache, sans nouvelle requête.
     const again = await api('/api/admin/terrain/roads', { method: 'POST', json: { line }, headers: h });
     expect(again.status).toBe(200);
@@ -842,6 +844,15 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
     const bad = await post({ line: [[0, 0], [0, 0.1]] });
     expect(bad.status).toBe(502);
     expect(bad.body.error).toMatch(/Overpass/);
+    expect(bad.body.details).toEqual([
+      'overpass1.test : HTTP 504 en 0 s (surcharge)',
+      expect.stringMatching(/^overpass2\.test : réponse incomplète \(\d+ octets\) \(runtime error: Query timed out\)$/),
+    ]);
+    // Rues des villes et villages sur demande : autre requête, autre cache.
+    const withStreets = await api('/api/admin/terrain/roads', { method: 'POST', json: { line, streets: true }, headers: h });
+    expect(withStreets.headers.get('X-Cache')).toBe('MISS');
+    expect(withStreets.headers.get('X-Overpass-Server')).toBe('overpass2.test');
+    expect(queries()[queries().length - 1]).toContain('|residential|living_street)$');
   });
 
   it('tuiles d’altitude : bornes vérifiées, tuile absente, PNG relayé', async () => {

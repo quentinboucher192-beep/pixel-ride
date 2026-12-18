@@ -29,7 +29,9 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   pente. Filtres (types, D+ minimum) et tri. Les routes viennent d'OpenStreetMap (Overpass), le relief des
   tuiles d'altitude Terrarium ; les côtes sont nommées d'après le col ou le lieu habité au sommet
   (« Côte de … », versant précisé si deux côtes ont le même nom). Les ponts et tunnels ne créent pas de
-  fausse côte.
+  fausse côte. Les rues des villes et villages sont en option (très nombreuses près des villes : recherche
+  bien plus longue). Routes gardées 30 jours (R2) ; si les serveurs OpenStreetMap sont occupés, la page
+  réessaie d'elle-même (compte à rebours affiché).
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
   rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
   s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone

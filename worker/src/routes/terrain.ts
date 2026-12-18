@@ -12,11 +12,17 @@ import { fail } from '../lib/util';
 export const terrainRoutes = new Hono<AppEnv>();
 
 const UA = 'QueDesWatts/1.0 (+https://quedeswatts.com; recherche de cotes)';
+// overpass-api.de en dernier : depuis Cloudflare, la connexion échoue souvent (522 au bout de 40 s).
 const OVERPASS_SERVERS = [
-  'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
 ];
+/** Au-delà, on n'essaie plus d'autre serveur (le navigateur réessaie un peu plus tard). */
+const OVERPASS_BUDGET_MS = 75_000;
+/** Durée de conservation des routes d'un morceau de parcours (R2). */
+const ROADS_TTL_MS = 30 * 86_400_000;
 const DEM_SERVER = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 /** Morceau de parcours le plus long accepté par requête (m). */
 const MAX_LINE_M = 60_000;
@@ -34,6 +40,8 @@ const lineSchema = z.object({
     .array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]))
     .min(2)
     .max(CLIMB_QUERY_MAX_POINTS),
+  /** Rues des villes et villages en plus des routes (bien plus de données). */
+  streets: z.boolean().optional(),
 });
 
 async function sha256Hex(text: string): Promise<string> {
@@ -56,35 +64,41 @@ function completeOverpass(buf: ArrayBuffer): boolean {
   return head.trimStart().startsWith('{') && head.includes('"elements"') && tail.endsWith('}') && !tail.includes('"remark"');
 }
 
-/** Message d'erreur d'Overpass (page HTML ou « remark »), en bref. */
+/** Message d'erreur d'Overpass (« remark » ou page HTML « Error: … »), en bref. */
 function overpassError(text: string): string {
   const remark = /"remark"\s*:\s*"([^"]{0,200})/.exec(text)?.[1];
   if (remark) return `(${remark})`;
-  const strong = /<strong[^>]*>([\s\S]{0,300}?)<\/strong>/i.exec(text)?.[1] ?? text.replace(/<[^>]+>/g, ' ');
-  const msg = strong.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const at = plain.search(/error/i);
+  const msg = (at >= 0 ? plain.slice(at) : plain).slice(0, 200);
   return msg ? `(${msg})` : '';
 }
 
 terrainRoutes.post('/roads', async (c) => {
-  const { line } = await readJson(c, lineSchema);
+  const { line, streets } = await readJson(c, lineSchema);
   if (lineLength(line) > MAX_LINE_M) fail(400, 'Morceau de parcours trop long.');
-  const query = overpassRoadsQuery(line);
-  const key = cacheKey(c, `roads/${await sha256Hex(query)}`);
-  const cache = caches.default;
+  const query = overpassRoadsQuery(line, undefined, { streets });
+  // Gardé dans R2 (une réponse peut peser plusieurs dizaines de Mo, trop pour le cache de Cloudflare).
+  const key = `terrain/roads/${await sha256Hex(query)}.json`;
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
-  const hit = await cache.match(key);
-  if (hit) return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  const hit = await c.env.BUCKET.get(key);
+  if (hit && Date.now() - hit.uploaded.getTime() < ROADS_TTL_MS) return new Response(hit.body, { headers: { ...headers, 'X-Cache': 'HIT' } });
+  const started = Date.now();
   // Ce que chaque serveur a répondu, renvoyé avec l'erreur (page réservée à l'admin) pour savoir quoi corriger.
   const details: string[] = [];
   for (const server of overpassServers(c.env)) {
     const host = new URL(server).host;
     const t0 = Date.now();
+    if (t0 - started > OVERPASS_BUDGET_MS) {
+      details.push(`${host} : pas essayé (trop long)`);
+      continue;
+    }
     try {
       const res = await fetch(server, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA, Accept: 'application/json' },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(150_000),
+        signal: AbortSignal.timeout(Math.max(10_000, OVERPASS_BUDGET_MS + 20_000 - (t0 - started))),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => '');
@@ -96,8 +110,8 @@ terrainRoutes.post('/roads', async (c) => {
         details.push(`${host} : réponse incomplète (${buf.byteLength} octets) ${overpassError(new TextDecoder().decode(new Uint8Array(buf).subarray(Math.max(0, buf.byteLength - 600))))}`.trim());
         continue;
       }
-      await cache.put(key, new Response(buf, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=604800' } }));
-      return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS' } });
+      await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: 'application/json' } });
+      return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS', 'X-Overpass-Server': host } });
     } catch (e) {
       details.push(`${host} : ${e instanceof Error ? e.name : 'erreur'} après ${Math.round((Date.now() - t0) / 1000)} s`);
     }

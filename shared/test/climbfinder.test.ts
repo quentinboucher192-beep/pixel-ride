@@ -57,6 +57,9 @@ describe('côtes autour du parcours', () => {
     expect(q).toContain('(around:10000,45.12346,5.98765,45.2,6)');
     expect(q).toContain('out tags geom qt;');
     expect(q).toMatch(/node\[place~"\^\(city\|town\|village\|hamlet\)\$"\]\[name\]\(around:13000,/);
+    // Rues des villes et villages : seulement sur demande.
+    expect(q).not.toContain('residential');
+    expect(overpassRoadsQuery([[45, 5], [45.1, 5]], 10000, { streets: true })).toMatch(/highway~"\^\([a-z_|]*\|residential\|living_street\)\$"/);
     const p = buildProfile(Array.from({ length: 2001 }, (_, i) => ({ lat: 45 + i * 0.0005 + 0.002 * Math.sin(i / 5), lon: 5 + 0.002 * Math.cos(i / 7), ele: 100 })));
     const lines = routeQueryLines(p, 40_000, 150);
     expect(lines.length).toBeGreaterThan(2);

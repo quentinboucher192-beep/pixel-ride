@@ -19,10 +19,21 @@ export interface ClimbProgress {
   step: 'routes' | 'relief' | 'calcul';
   done: number;
   total: number;
+  /** Serveurs OpenStreetMap occupés : secondes avant le prochain essai, et numéro de cet essai. */
+  wait?: number;
+  attempt?: number;
 }
 
+/** Essais par morceau de parcours quand les serveurs OpenStreetMap sont occupés, et attente avant chacun (s). */
+const ROAD_ATTEMPTS = 5;
+const ROAD_WAITS = [15, 30, 45, 60];
+
 export function progressText(p: ClimbProgress): string {
-  if (p.step === 'routes') return `Routes OpenStreetMap : morceau ${Math.min(p.done + 1, p.total)} sur ${p.total}…`;
+  if (p.step === 'routes') {
+    const head = `Routes OpenStreetMap : morceau ${Math.min(p.done + 1, p.total)} sur ${p.total}`;
+    if (p.wait != null) return `${head}. Serveurs occupés : nouvel essai dans ${p.wait} s (essai ${p.attempt} sur ${ROAD_ATTEMPTS})…`;
+    return `${head}…`;
+  }
   if (p.step === 'relief') return `Relief : ${p.done} tuiles sur ${p.total}…`;
   return `Calcul des côtes : ${p.total ? Math.round((p.done / p.total) * 100) : 0} %…`;
 }
@@ -31,9 +42,41 @@ export function progressText(p: ClimbProgress): string {
 const MAX_TILES = 900;
 const memo = new Map<string, FoundClimb[]>();
 
-export function climbsKey(routeId: string, p: RouteProfile): string {
+export function climbsKey(routeId: string, p: RouteProfile, streets: boolean): string {
   const mid = p.lat.length >> 1;
-  return `${routeId}:${Math.round(p.totalDist)}:${p.lat.length}:${p.lat[mid].toFixed(5)},${p.lon[mid].toFixed(5)}`;
+  return `${routeId}:${Math.round(p.totalDist)}:${p.lat.length}:${p.lat[mid].toFixed(5)},${p.lon[mid].toFixed(5)}:${streets ? 'rues' : 'routes'}`;
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('Recherche annulée.', 'AbortError'));
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        reject(new DOMException('Recherche annulée.', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
+}
+
+/** Routes d'un morceau de parcours ; serveurs occupés (502, 503, 504, 429, réseau) : nouvel essai un peu plus tard. */
+async function loadRoads(line: [number, number][], streets: boolean, progress: (wait?: number, attempt?: number) => void, signal: AbortSignal) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await adminApi<unknown>('/terrain/roads', { body: { line, streets }, signal });
+    } catch (e) {
+      const busy = e instanceof ApiError && [0, 429, 502, 503, 504].includes(e.status);
+      if (!busy || attempt >= ROAD_ATTEMPTS) throw e;
+      for (let s = ROAD_WAITS[attempt - 1]; s > 0; s--) {
+        progress(s, attempt + 1);
+        await sleep(1000, signal);
+      }
+      progress();
+    }
+  }
 }
 
 export function cachedClimbs(key: string): FoundClimb[] | null {
@@ -63,14 +106,21 @@ async function loadTile(z: number, x: number, y: number, signal: AbortSignal): P
   }
 }
 
-export async function searchClimbs(key: string, profile: RouteProfile, onProgress: (p: ClimbProgress) => void, signal: AbortSignal): Promise<FoundClimb[]> {
+export async function searchClimbs(
+  key: string,
+  profile: RouteProfile,
+  streets: boolean,
+  onProgress: (p: ClimbProgress) => void,
+  signal: AbortSignal,
+): Promise<FoundClimb[]> {
   const hit = memo.get(key);
   if (hit) return hit;
   const lines = routeQueryLines(profile);
   const data = emptyOsmData();
   for (let i = 0; i < lines.length; i++) {
-    onProgress({ step: 'routes', done: i, total: lines.length });
-    mergeOverpass(data, await adminApi<unknown>('/terrain/roads', { body: { line: lines[i] }, signal }));
+    const progress = (wait?: number, attempt?: number) => onProgress({ step: 'routes', done: i, total: lines.length, wait, attempt });
+    progress();
+    mergeOverpass(data, await loadRoads(lines[i], streets, progress, signal));
   }
   aborted(signal);
   const chains = chainRoads(data.roads);
