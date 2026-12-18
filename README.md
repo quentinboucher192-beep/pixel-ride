@@ -40,6 +40,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   résultat pour ce parcours : il se rouvre aussitôt, sans nouvelle recherche, et n'est visible que dans
   l'éditeur (aucune page ni API publique ne le lit) ; signalé si le tracé a changé depuis, effacé avec le
   parcours.
+  Les montées du tracé lui-même (découpage automatique, altitudes du GPX) s'ajoutent à la liste, en
+  pointillés sur la carte (case à décocher) : chacune est rapprochée de la côte trouvée qu'elle emprunte et
+  sa fiche donne, sous chaque valeur, la même mesure selon le relief IGN. Au survol du petit profil d'une
+  côte (souris, doigt ou flèches du clavier) : pente exacte de la tranche pointée, distance depuis le pied
+  et altitude.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
   rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
   s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone

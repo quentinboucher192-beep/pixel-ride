@@ -549,6 +549,78 @@ export function routeClimbStats(route: RouteProfile, footM: number, topM: number
   };
 }
 
+/**
+ * Montées du parcours lui-même (découpage automatique du tracé), au même format que les côtes trouvées
+ * autour : statistiques selon les altitudes du tracé, pente max sur 100 m.
+ */
+export function routeClimbs(route: RouteProfile, opts: { minGain?: number; minGrade?: number } = {}): FoundClimb[] {
+  const minGain = opts.minGain ?? 20;
+  const minGrade = opts.minGrade ?? 2.5;
+  const out: FoundClimb[] = [];
+  for (const s of autoSegments(route)) {
+    if (s.kind !== 'montee' && s.kind !== 'grosse_montee' && s.kind !== 'raidard') continue;
+    if (s.gainM < minGain || s.avgGrade < minGrade) continue;
+    const st = routeClimbStats(route, s.startM, s.endM, 100);
+    const a = profileAt(route, s.startM);
+    const b = profileAt(route, s.endM);
+    const lat = [a.lat];
+    const lon = [a.lon];
+    for (let i = a.index + 1; i < route.dist.length && route.dist[i] < s.endM; i++) {
+      lat.push(route.lat[i]);
+      lon.push(route.lon[i]);
+    }
+    lat.push(b.lat);
+    lon.push(b.lon);
+    const n = Math.max(1, Math.min(150, Math.round(st.lengthM / STEP)));
+    const prof = { d: [] as number[], e: [] as number[] };
+    for (let k = 0; k <= n; k++) {
+      const d = (st.lengthM * k) / n;
+      prof.d.push(Math.round(d));
+      prof.e.push(Math.round(profileAt(route, s.startM + d).ele * 10) / 10);
+    }
+    const km = (m: number) => (m / 1000).toFixed(1).replace('.', ',');
+    out.push({
+      id: `route:${Math.round(s.startM)}-${Math.round(s.endM)}`,
+      name: `Montée du tracé (km ${km(s.startM)} → ${km(s.endM)})`,
+      kind: s.kind,
+      road: '',
+      ...st,
+      face: FACES[Math.round(normalizeDeg(bearing(a.lat, a.lon, b.lat, b.lon) + 180) / 45) % 8],
+      path: simplifyIndices(lat, lon, 4).map((k) => [round5(lat[k]), round5(lon[k])] as [number, number]),
+      profile: prof,
+      distM: 0,
+      routeAtM: s.startM,
+      onRoute: { footM: s.startM, topM: s.endM },
+      preciseRelief: false,
+      maxGradeWindowM: 100,
+      source: 'route',
+    });
+  }
+  return out;
+}
+
+/**
+ * Côte trouvée autour qui correspond à une montée du tracé : montée par le parcours dans le même sens,
+ * sur au moins la moitié de la plus longue des deux.
+ */
+export function matchingClimb(rc: FoundClimb, found: FoundClimb[]): FoundClimb | null {
+  if (!rc.onRoute) return null;
+  const a0 = Math.min(rc.onRoute.footM, rc.onRoute.topM);
+  const a1 = Math.max(rc.onRoute.footM, rc.onRoute.topM);
+  let best: FoundClimb | null = null;
+  let bestShare = 0.5;
+  for (const c of found) {
+    if (c.source === 'route' || !c.onRoute || c.onRoute.footM >= c.onRoute.topM) continue;
+    const inter = Math.min(a1, c.onRoute.topM) - Math.max(a0, c.onRoute.footM);
+    const share = inter / Math.max(a1 - a0, c.onRoute.topM - c.onRoute.footM, 1);
+    if (share >= bestShare) {
+      bestShare = share;
+      best = c;
+    }
+  }
+  return best;
+}
+
 /** « Côte de … » avec les élisions du français (du, des, de la, de l’, d’). */
 export function climbNameFrom(place: string): string {
   const p = place.trim();
@@ -593,6 +665,8 @@ export interface FoundClimb {
   /** Relief précis sur toute la côte (voir ClimbSearchOptions.preciseAt) et fenêtre de la pente max (m). */
   preciseRelief: boolean;
   maxGradeWindowM: number;
+  /** 'route' : montée du parcours lui-même, mesurée avec les altitudes du tracé (GPX). */
+  source?: 'route';
 }
 
 export interface ClimbSearchOptions {

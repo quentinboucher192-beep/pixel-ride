@@ -6,6 +6,8 @@ import {
   fmtDistance,
   fmtGrade,
   fmtMeters,
+  matchingClimb,
+  routeClimbs,
   routeClimbStats,
   SEGMENT_KIND_COLORS,
   SEGMENT_KIND_LABELS,
@@ -15,7 +17,7 @@ import {
 } from '@pixel-ride/shared';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
-import { gradeColor } from '../lib/palette';
+import { C, gradeColor } from '../lib/palette';
 import { cachedClimbs, climbsKey, progressText, searchClimbs, type ClimbProgress } from './climbs';
 import { adminApi, Field } from './ui';
 
@@ -59,7 +61,33 @@ export function climbSummary(c: FoundClimb): string {
   return `${fmtDistance(c.lengthM)} · D+ ${fmtMeters(c.gainM)} · moy. ${fmtGrade(c.avgGrade)}`;
 }
 
-/** Profil de la côte, coloré selon la pente (par tranches de ~100 m). */
+/** Tranches de ~100 m du profil d'une côte, avec leur pente. */
+function profileSlices(c: FoundClimb) {
+  const { d, e } = c.profile;
+  const out: { a: number; b: number; grade: number }[] = [];
+  let a = 0;
+  while (a < d.length - 1) {
+    let b = a + 1;
+    while (b < d.length - 1 && d[b] - d[a] < 100) b++;
+    out.push({ a, b, grade: ((e[b] - e[a]) / Math.max(1, d[b] - d[a])) * 100 });
+    a = b;
+  }
+  return out;
+}
+
+/** Altitude du profil à une distance du pied (interpolée). */
+function eleAt(c: FoundClimb, m: number): number {
+  const { d, e } = c.profile;
+  let i = 1;
+  while (i < d.length - 1 && d[i] < m) i++;
+  const f = d[i] > d[i - 1] ? Math.max(0, Math.min(1, (m - d[i - 1]) / (d[i] - d[i - 1]))) : 0;
+  return e[i - 1] + (e[i] - e[i - 1]) * f;
+}
+
+/**
+ * Profil de la côte, coloré selon la pente (par tranches de ~100 m). Au survol (souris, doigt ou
+ * flèches du clavier) : distance depuis le pied, altitude et pente exacte de la tranche pointée.
+ */
 function ClimbProfile({ c }: { c: FoundClimb }) {
   const { d, e } = c.profile;
   const W = 300;
@@ -70,36 +98,80 @@ function ClimbProfile({ c }: { c: FoundClimb }) {
   const span = Math.max(20, hi - lo);
   const x = (v: number) => (v / len) * W;
   const y = (v: number) => H - 4 - ((v - lo) / span) * (H - 8);
-  const parts: { pts: string; color: string }[] = [];
-  let a = 0;
-  while (a < d.length - 1) {
-    let b = a + 1;
-    while (b < d.length - 1 && d[b] - d[a] < 100) b++;
-    const grade = ((e[b] - e[a]) / Math.max(1, d[b] - d[a])) * 100;
-    const pts = [`${x(d[a])},${H}`];
-    for (let i = a; i <= b; i++) pts.push(`${x(d[i]).toFixed(1)},${y(e[i]).toFixed(1)}`);
-    pts.push(`${x(d[b])},${H}`);
-    parts.push({ pts: pts.join(' '), color: gradeColor(grade) });
-    a = b;
-  }
+  const slices = useMemo(() => profileSlices(c), [c]);
+  const [at, setAt] = useState<number | null>(null);
+  useEffect(() => setAt(null), [c.id]);
+  const box = useRef<HTMLDivElement>(null);
+  const fromPointer = (ev: PointerEvent) => {
+    const r = box.current?.getBoundingClientRect();
+    if (!r || r.width <= 0) return;
+    setAt(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * len);
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    const step = ev.shiftKey ? 250 : 50;
+    const cur = at ?? 0;
+    let next: number | null = cur;
+    if (ev.key === 'ArrowRight') next = Math.min(len, at == null ? 0 : cur + step);
+    else if (ev.key === 'ArrowLeft') next = Math.max(0, cur - step);
+    else if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = len;
+    else if (ev.key === 'Escape') next = null;
+    else return;
+    ev.preventDefault();
+    setAt(next);
+  };
+  const slice = at == null ? null : slices.find((p) => at <= d[p.b]) ?? slices[slices.length - 1];
+  const frac = at == null ? 0 : at / len;
   return (
-    <svg class="climb-profile" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Profil : de ${fmtMeters(c.footEle)} à ${fmtMeters(c.topEle)}`}>
-      {parts.map((p, i) => (
-        <polygon key={i} points={p.pts} fill={p.color} />
-      ))}
-    </svg>
+    <div
+      ref={box}
+      class="climb-profile-box"
+      tabIndex={0}
+      aria-label={`Profil : de ${fmtMeters(c.footEle)} à ${fmtMeters(c.topEle)}. Flèches gauche et droite : pente le long de la côte.`}
+      onPointerMove={fromPointer}
+      onPointerDown={fromPointer}
+      onPointerLeave={(ev) => ev.pointerType === 'mouse' && setAt(null)}
+      onKeyDown={onKey}
+      onBlur={() => setAt(null)}
+    >
+      <svg class="climb-profile" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        {slices.map((p, i) => {
+          const pts = [`${x(d[p.a])},${H}`];
+          for (let k = p.a; k <= p.b; k++) pts.push(`${x(d[k]).toFixed(1)},${y(e[k]).toFixed(1)}`);
+          pts.push(`${x(d[p.b])},${H}`);
+          return <polygon key={i} points={pts.join(' ')} fill={gradeColor(p.grade)} opacity={slice && slice !== p ? 0.55 : 1} />;
+        })}
+        {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={H} stroke={C.snow} stroke-width={2} vector-effect="non-scaling-stroke" />}
+      </svg>
+      {at == null && <div class="climb-profile-tip idle">Survolez le profil : pente exacte, distance et altitude</div>}
+      {at != null && slice && (
+        // Décalée selon la position : jamais hors du cadre, même au pied ou au sommet.
+        <div class="climb-profile-tip" role="status" style={{ left: `${frac * 100}%`, transform: `translateX(-${frac * 100}%)` }}>
+          <strong>{fmtGrade(slice.grade)}</strong> · {fmtDistance(at)} du pied · {fmtMeters(eleAt(c, at))}
+        </div>
+      )}
+    </div>
   );
 }
 
 const categoryText = (c: FoundClimb['category']) => (c ? CLIMB_CATEGORY_LABELS[c] : 'non classée');
 
+/** Côte de la liste : une montée du tracé porte la côte trouvée qu'elle emprunte (pour comparer). */
+export type ListedClimb = FoundClimb & { match?: FoundClimb };
+
+const reliefLabel = (c: FoundClimb) => (c.source === 'route' ? 'altitudes du tracé (GPX)' : c.preciseRelief ? 'IGN (terrain, précis)' : 'Terrarium (approché)');
+
 /**
  * Fiche de la côte choisie. Côte empruntée par le parcours : chaque statistique est aussi donnée selon
- * les altitudes du tracé (GPX), pour comparer.
+ * les altitudes du tracé (GPX) ; montée du tracé : selon le relief de la côte trouvée qu'elle emprunte.
  */
-export function ClimbCard({ c, profile, onZoom, onClose }: { c: FoundClimb; profile: RouteProfile; onZoom: () => void; onClose: () => void }) {
-  const r = useMemo(() => (c.onRoute ? routeClimbStats(profile, c.onRoute.footM, c.onRoute.topM, c.maxGradeWindowM) : null), [c, profile]);
-  // [libellé, valeur (relief), valeur selon le tracé]
+export function ClimbCard({ c, profile, onZoom, onClose }: { c: ListedClimb; profile: RouteProfile; onZoom: () => void; onClose: () => void }) {
+  const cmp = useMemo(() => {
+    if (c.source === 'route') return c.match ? { label: c.match.preciseRelief ? 'IGN' : 'Terrarium', stats: c.match } : null;
+    return c.onRoute ? { label: 'tracé', stats: routeClimbStats(profile, c.onRoute.footM, c.onRoute.topM, c.maxGradeWindowM) } : null;
+  }, [c, profile]);
+  const r = cmp?.stats;
+  // [libellé, valeur, même mesure de l'autre source]
   const rows: [string, string, string?][] = [
     ['Longueur', fmtDistance(c.lengthM), r ? fmtDistance(r.lengthM) : undefined],
     ['D+', fmtMeters(c.gainM), r ? fmtMeters(r.gainM) : undefined],
@@ -108,12 +180,13 @@ export function ClimbCard({ c, profile, onZoom, onClose }: { c: FoundClimb; prof
     ['Altitude', `${fmtMeters(c.footEle)} → ${fmtMeters(c.topEle)}`, r ? `${fmtMeters(r.footEle)} → ${fmtMeters(r.topEle)}` : undefined],
     ['Cotation', categoryText(c.category), r ? categoryText(r.category) : undefined],
     ['Versant', c.face],
-    ['Route', c.road || 'sans nom ni numéro'],
-    ['Parcours', routeRelation(c)],
   ];
+  const road = c.source === 'route' ? c.match?.road : c.road;
+  if (c.source !== 'route' || road) rows.push(['Route', road || 'sans nom ni numéro']);
+  rows.push(['Parcours', routeRelation(c)]);
   if (c.footPlace) rows.push(['Pied', `près de ${c.footPlace}`]);
   if (c.topPlace) rows.push(['Sommet', `près de ${c.topPlace}`]);
-  rows.push(['Relief', c.preciseRelief ? 'IGN (terrain, précis)' : 'Terrarium (approché)']);
+  rows.push(['Relief', reliefLabel(c)]);
   return (
     <div class="panel climb-card stack" data-climb={c.id} aria-live="polite">
       <div class="row">
@@ -127,13 +200,24 @@ export function ClimbCard({ c, profile, onZoom, onClose }: { c: FoundClimb; prof
         </button>
       </div>
       <p class="muted">{SEGMENT_KIND_LABELS[c.kind]}</p>
-      {r && <p class="muted">Sur le parcours : en petit sous chaque valeur, la même mesure selon les altitudes du tracé (GPX).</p>}
+      {c.source === 'route' && (
+        <p class="muted">
+          {c.match
+            ? `Montée du parcours, mesurée avec les altitudes du tracé (GPX). En petit sous chaque valeur : « ${c.match.name} » selon le relief ${cmp!.label}.`
+            : 'Montée du parcours, mesurée avec les altitudes du tracé (GPX). Aucune côte trouvée autour ne lui correspond (route absente d’OpenStreetMap ou portion trop courte).'}
+        </p>
+      )}
+      {c.source !== 'route' && cmp && <p class="muted">Sur le parcours : en petit sous chaque valeur, la même mesure selon les altitudes du tracé (GPX).</p>}
       <dl class="climb-stats">
-        {rows.map(([k, v, onTrack]) => (
+        {rows.map(([k, v, other]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
-            {onTrack != null && <dd class="climb-track">tracé : {onTrack}</dd>}
+            {other != null && cmp && (
+              <dd class="climb-track">
+                {cmp.label} : {other}
+              </dd>
+            )}
           </div>
         ))}
       </dl>
@@ -252,13 +336,26 @@ export function ClimbsPanel(props: {
     return () => ctl.abort();
   }, [key, run, mode]);
 
-  const kept = useMemo(() => (all ?? []).filter((c) => !off.includes(c.kind) && c.gainM >= minGain), [all, off, minGain]);
+  /** Montées du tracé lui-même, nommées d'après la côte trouvée qu'elles empruntent. */
+  const [withRoute, setWithRoute] = useState(true);
+  const routeList = useMemo<ListedClimb[]>(
+    () =>
+      all
+        ? routeClimbs(props.profile).map((rc) => {
+            const match = matchingClimb(rc, all) ?? undefined;
+            return match ? { ...rc, name: `Tracé · ${match.name}`, match } : rc;
+          })
+        : [],
+    [props.profile, all],
+  );
+  const pool = useMemo<ListedClimb[]>(() => (all ? [...all, ...(withRoute ? routeList : [])] : []), [all, routeList, withRoute]);
+  const kept = useMemo(() => pool.filter((c) => !off.includes(c.kind) && c.gainM >= minGain), [pool, off, minGain]);
   const shown = useMemo(() => [...kept].sort(SORTS.find((s) => s.key === sort)!.cmp), [kept, sort]);
   const counts = useMemo(() => {
     const n: Partial<Record<SegmentKind, number>> = {};
-    for (const c of all ?? []) if (c.gainM >= minGain) n[c.kind] = (n[c.kind] ?? 0) + 1;
+    for (const c of pool) if (c.gainM >= minGain) n[c.kind] = (n[c.kind] ?? 0) + 1;
     return n;
-  }, [all, minGain]);
+  }, [pool, minGain]);
 
   useEffect(() => {
     props.onShown(all ? kept : null);
@@ -365,6 +462,12 @@ export function ClimbsPanel(props: {
               );
             })}
           </div>
+          <label class="check">
+            <input type="checkbox" checked={withRoute} onChange={(e) => setWithRoute((e.target as HTMLInputElement).checked)} />
+            <span>
+              Montées du tracé lui-même (altitudes du GPX, en pointillés), pour comparer · {routeList.length}
+            </span>
+          </label>
           <div class="form-grid">
             <Field label="D+ minimum">
               <select value={minGain} onChange={(e) => setMinGain(Number((e.target as HTMLSelectElement).value))}>
@@ -395,7 +498,14 @@ export function ClimbsPanel(props: {
                     <strong>{c.name}</strong>
                     <br />
                     <span class="muted">
-                      {climbSummary(c)} · {c.onRoute ? 'sur le parcours' : c.distM < 50 ? 'croise le parcours' : `à ${fmtDistance(c.distM)}`}
+                      {climbSummary(c)} ·{' '}
+                      {c.source === 'route'
+                        ? `tracé (GPX), km ${kmPos(c.onRoute!.footM)} → ${kmPos(c.onRoute!.topM)}`
+                        : c.onRoute
+                          ? 'sur le parcours'
+                          : c.distM < 50
+                            ? 'croise le parcours'
+                            : `à ${fmtDistance(c.distM)}`}
                     </span>
                   </span>
                 </button>

@@ -224,7 +224,8 @@ export function EditorMap(props: EditorMapProps) {
     for (const c of climbs ?? []) {
       const fg = L.featureGroup([
         L.polyline(c.path, { renderer, color: C.night, weight: 8, opacity: 0.9, interactive }),
-        L.polyline(c.path, { renderer, color: SEGMENT_KIND_COLORS[c.kind], weight: 4, interactive }),
+        // Montées du tracé lui-même : en pointillés, par-dessus le parcours.
+        L.polyline(c.path, { renderer, color: SEGMENT_KIND_COLORS[c.kind], weight: 4, interactive, dashArray: c.source === 'route' ? '7 6' : undefined }),
       ]);
       if (interactive) {
         fg.bindTooltip(textEl(`${c.name} · ${fmtDistance(c.lengthM)} à ${fmtGrade(c.avgGrade)}`), { sticky: true });

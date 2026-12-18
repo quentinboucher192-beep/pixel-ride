@@ -1543,6 +1543,37 @@ table.admin th {
   background: var(--night);
   border: 2px solid var(--ink);
 }
+.climb-profile-box {
+  position: relative;
+  padding-top: 26px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.climb-profile-box:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 2px;
+}
+.climb-profile-tip {
+  position: absolute;
+  top: 0;
+  max-width: 100%;
+  padding: 2px 6px;
+  background: var(--snow);
+  color: var(--night);
+  border: 2px solid var(--night);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.climb-profile-tip.idle {
+  left: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--mist);
+  padding-left: 0;
+}
 .climbs-list .climb-item {
   width: 100%;
   text-align: left;

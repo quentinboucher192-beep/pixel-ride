@@ -8,6 +8,8 @@ import {
   lineLength,
   mergeOverpass,
   overpassRoadsQuery,
+  matchingClimb,
+  routeClimbs,
   routeClimbStats,
   routeQueryLines,
   TerrariumDem,
@@ -205,6 +207,27 @@ describe('côtes autour du parcours', () => {
     expect(down.topEle).toBeGreaterThan(down.footEle + 80);
     expect(down.avgGrade).toBeGreaterThan(3);
     expect(down.gainM).toBeGreaterThan(80);
+  });
+
+  it('montées du tracé lui-même, rapprochées de la côte trouvée qu’elles empruntent', async () => {
+    const r = route();
+    const rc = routeClimbs(r);
+    // Le parcours ne monte que le versant ouest de la colline.
+    expect(rc).toHaveLength(1);
+    const [m] = rc;
+    expect(m.source).toBe('route');
+    expect(m.face).toBe('ouest');
+    expect(m.onRoute!.footM).toBeLessThan(m.onRoute!.topM);
+    expect(m.name).toMatch(/^Montée du tracé \(km \d+,\d → \d+,\d\)$/);
+    expect(m.gainM).toBeGreaterThan(120);
+    expect(m.maxGradeWindowM).toBe(100);
+    expect(m.profile.d[0]).toBe(0);
+    expect(m.profile.d.at(-1)).toBeCloseTo(m.lengthM, -1);
+    expect(haversine(m.path.at(-1)![0], m.path.at(-1)![1], 45, 5)).toBeLessThan(150);
+    const found = await findClimbs(osm([way(1, { ref: 'D 1' }, [45, 4.95], [45, 5]), way(2, { ref: 'D 1' }, [45, 5], [45, 5.05])]), relief, r);
+    expect(matchingClimb(m, found)?.face).toBe('ouest');
+    // Le versant est est descendu par le parcours : jamais rapproché d'une montée du tracé.
+    expect(matchingClimb(m, found.filter((c) => c.face === 'est'))).toBeNull();
   });
 
   it('nomme une côte d’après le col à son sommet, sinon d’après la route', async () => {
