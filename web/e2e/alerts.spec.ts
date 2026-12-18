@@ -99,3 +99,37 @@ test('Barre du haut à 360 px : boutons sans débordement ni chevauchement', asy
       expect(overlap, `${a.text} / ${b.text}`).toBe(false);
     }
 });
+
+// iPhone dans un onglet Safari : Apple n'y donne pas les notifications (pas de PushManager).
+// ACTIVER reste proposé et guide vers l'icône de l'écran d'accueil, étapes alignées à gauche.
+test('Alertes sur iPhone (onglet Safari) : bouton ACTIVER et étapes lisibles', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    delete (window as { PushManager?: unknown }).PushManager;
+  });
+  await page.goto('/niveaux');
+  await page.getByRole('button', { name: '🔔 ALERTES' }).click();
+  const dialog = page.getByRole('dialog', { name: '🔔 ALERTES' });
+  await expect(dialog.getByText('Alertes désactivées sur cet iPhone.')).toBeVisible();
+  await expect(dialog.getByText('même quand l’appli web est fermée', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'ACTIVER LES ALERTES' }).click();
+  const steps = dialog.locator('ol.steps');
+  await expect(steps.locator('li')).toHaveCount(3);
+  await expect(steps).toContainText("Sur l'écran d'accueil");
+  await expect(dialog.getByRole('button', { name: 'ACTIVER LES ALERTES' })).toHaveCount(0);
+  expect(await steps.evaluate((el) => getComputedStyle(el).textAlign)).toBe('left');
+  // Rien ne déborde de la fenêtre.
+  const fits = await dialog.evaluate((d) => {
+    const box = d.getBoundingClientRect();
+    return [...d.querySelectorAll('li, p, button, .warn-box')].every((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && e.scrollWidth <= e.clientWidth + 1;
+    });
+  });
+  expect(fits).toBe(true);
+  await context.close();
+});

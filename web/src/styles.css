@@ -1115,6 +1115,13 @@ label > span.lbl {
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
 }
+/* Fenêtre des alertes : lisible même ouverte depuis l'écran titre (texte centré). */
+.alerts-modal {
+  text-align: left;
+}
+.alerts-modal h2 {
+  text-align: center;
+}
 .qr {
   width: min(240px, 70vw);
   height: auto;
@@ -1766,10 +1773,11 @@ table.admin th {
   text-align: center;
 }
 
-/* Étapes numérotées (réglages Strava). */
+/* Étapes numérotées (réglages Strava, alertes sur iPhone) : toujours alignées à gauche. */
 ol.steps {
   margin: 0;
   padding-left: 1.4em;
+  text-align: left;
   display: flex;
   flex-direction: column;
   gap: 4px;

@@ -7,6 +7,8 @@ export type AlertState = 'unsupported' | 'ios-install' | 'denied' | 'off' | 'on'
 const SYNC_KEY = 'qdw-alerts-sync';
 
 export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** Navigateur intégré d'une autre appli (Instagram, Facebook…) : pas de « Sur l'écran d'accueil ». */
+export const isIosInApp = () => isIos() && !/Safari\//.test(navigator.userAgent);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
