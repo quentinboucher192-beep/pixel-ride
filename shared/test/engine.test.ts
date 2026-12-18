@@ -146,6 +146,36 @@ describe('LiveEngine', () => {
     expect(e.results[2].avgSpeedKmh).toBeGreaterThan(15);
   });
 
+  it('annonce la prochaine montée (pas les plats ni les descentes)', () => {
+    const cut: Segment[] = [
+      { id: 'a', name: 'Plat 1', kind: 'plat', color: '#9be564', startM: 0, endM: 3000, gainM: 0, avgGrade: 0, maxGrade: 0 },
+      { id: 'b', name: 'Grosse montée 1', kind: 'grosse_montee', color: '#e5484d', startM: 3000, endM: 6000, gainM: 180, avgGrade: 6, maxGrade: 6.2 },
+      { id: 'c', name: 'Descente 1', kind: 'descente', color: '#2ec4b6', startM: 6000, endM: 7000, gainM: 0, avgGrade: -3, maxGrade: 0 },
+      { id: 'd', name: 'Raidard 1', kind: 'raidard', color: '#b15cff', startM: 7000, endM: 7800, gainM: 60, avgGrade: 7.5, maxGrade: 11 },
+      { id: 'e', name: 'Plat 2', kind: 'plat', color: '#9be564', startM: 7800, endM: Math.round(profile.totalDist), gainM: 0, avgGrade: 0, maxGrade: 0 },
+    ];
+    const e = new LiveEngine(profile, [], cut);
+    const pts = ride(routePts, 20 / 3.6, T0);
+    let i = 0;
+    const at = (d: number) => {
+      while (i < pts.length && (e.stats()?.distOnRouteM ?? 0) < d) e.push(pts[i++]);
+      return e.stats()!;
+    };
+    // Au départ : la grosse montée, à 3 km du pied, avec son heure estimée une fois le rythme connu.
+    let s = at(1500);
+    expect(s.nextClimb).toMatchObject({ id: 'b', kind: 'grosse_montee', lengthM: 3000, gainM: 180, avgGrade: 6 });
+    expect(s.nextClimb!.distM).toBeGreaterThan(1400);
+    expect(s.nextClimb!.distM).toBeLessThan(1600);
+    expect(s.nextClimb!.eta).toBeGreaterThan(s.t);
+    // Dans la grosse montée : la suivante est le raidard (la descente est sautée).
+    s = at(4000);
+    expect(s.segment?.id).toBe('b');
+    expect(s.nextClimb?.id).toBe('d');
+    // Après le raidard : plus aucune montée.
+    s = at(8500);
+    expect(s.nextClimb).toBeNull();
+  });
+
   it('masque la position sur demande', () => {
     const e = new LiveEngine(profile);
     feed(e, ride(routePts, 5, T0, 0, 100));

@@ -5,6 +5,7 @@ import {
   TimelineBuilder,
   decodeProfile,
   decodeTrack,
+  fmtChrono,
   planRide,
   type ChatMessage,
   type CheckpointPass,
@@ -16,6 +17,7 @@ import {
   type LiveStats,
   type RouteProfile,
   type Segment,
+  type SegmentKind,
   type SessionInfo,
   type SessionStatus,
   type SessionSummary,
@@ -66,7 +68,35 @@ export const SPEEDS: Speed[] = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200];
 export interface Toast {
   id: number;
   text: string;
-  kind: 'info' | 'cp' | 'warn' | 'msg';
+  kind: 'info' | 'cp' | 'warn' | 'msg' | 'raidard' | 'big';
+}
+
+/**
+ * Annonce du début d'un segment. Avec un parcours découpé bout à bout, seuls les montées et les
+ * boss sont annoncés : plats et descentes passent sans bruit (ils restent dans le récap).
+ */
+export function segmentStartAnnounce(kind: SegmentKind | undefined, name: string): { text: string; kind: Toast['kind']; sound?: () => void } | null {
+  switch (kind) {
+    case 'plat':
+    case 'descente':
+      return null;
+    case 'boss':
+      return { text: `BOSS : ${name} !`, kind: 'warn', sound: sfx.warn };
+    case 'raidard':
+      return { text: `RAIDARD ! ${name}`, kind: 'raidard', sound: sfx.raidard };
+    case 'grosse_montee':
+      return { text: `GROSSE MONTÉE : ${name}`, kind: 'big', sound: sfx.bigClimb };
+    case 'montee':
+      return { text: `MONTÉE : ${name}`, kind: 'info' };
+    default:
+      return { text: `SEGMENT : ${name}`, kind: 'info' };
+  }
+}
+
+/** Fin d'un segment : temps des montées et des boss, rien pour les plats et les descentes. */
+export function segmentEndAnnounce(kind: SegmentKind | undefined, name: string, durationS: number | null): string | null {
+  if (kind === 'plat' || kind === 'descente') return null;
+  return durationS != null ? `${name} bouclé en ${fmtChrono(durationS)}` : `${name} bouclé`;
 }
 
 export interface ViewState {
@@ -289,12 +319,13 @@ export class Player {
         sfx.checkpoint();
         break;
       case 'segment_start':
-        this.toast(ev.kind === 'boss' ? `BOSS : ${ev.name} !` : `SEGMENT : ${ev.name}`, ev.kind === 'boss' ? 'warn' : 'info');
-        if (ev.kind === 'boss') sfx.warn();
+        this.announceStart(ev.kind, ev.name);
         break;
-      case 'segment_end':
-        this.toast(`${ev.result.name} bouclé`, 'info');
+      case 'segment_end': {
+        const text = segmentEndAnnounce(ev.result.kind, ev.result.name, ev.result.durationS);
+        if (text) this.toast(text, 'info');
         break;
+      }
       case 'pause':
         sfx.pause();
         break;
@@ -528,15 +559,15 @@ export class Player {
         this.toast(`SAVE POINT : ${ev.pass.name}`, 'cp');
         sfx.checkpoint();
         break;
-      case 'segment':
-        if (ev.event === 'start') {
-          const seg = this.segments.find((s) => s.id === ev.segmentId);
-          this.toast(seg?.kind === 'boss' ? `BOSS : ${ev.name} !` : `SEGMENT : ${ev.name}`, seg?.kind === 'boss' ? 'warn' : 'info');
-          if (seg?.kind === 'boss') sfx.warn();
-        } else if (ev.result) {
-          this.toast(`${ev.name} bouclé`, 'info');
+      case 'segment': {
+        const seg = this.segments.find((s) => s.id === ev.segmentId);
+        if (ev.event === 'start') this.announceStart(seg?.kind, ev.name);
+        else if (ev.result) {
+          const text = segmentEndAnnounce(ev.result.kind ?? seg?.kind, ev.name, ev.result.durationS);
+          if (text) this.toast(text, 'info');
         }
         break;
+      }
       case 'pause':
         sfx.pause();
         break;
@@ -596,6 +627,13 @@ export class Player {
   addOwnMessage(m: ChatMessage) {
     this.messages = mergeMessages(this.messages, [m]);
     this.emit();
+  }
+
+  private announceStart(kind: SegmentKind | undefined, name: string) {
+    const a = segmentStartAnnounce(kind, name);
+    if (!a) return;
+    this.toast(a.text, a.kind);
+    a.sound?.();
   }
 
   toast(text: string, kind: Toast['kind']) {

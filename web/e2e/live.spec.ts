@@ -13,6 +13,14 @@ test.describe.serial('direct', () => {
     routeId = await createRoute(request, baseURL!, cookie);
   });
 
+  /** Balise d'aperçu (Open Graph ou Twitter) telle que la voit un robot de messagerie. */
+  const ogTag = (html: string, prop: string) => new RegExp(`<meta (?:property|name)="${prop}" content="([^"]*)"`).exec(html)?.[1] ?? null;
+  const preview = async (request: import('@playwright/test').APIRequestContext, path: string) => {
+    const r = await request.get(path, { headers: { 'User-Agent': 'WhatsApp/2.23 A' } });
+    expect(r.status()).toBe(200);
+    return r.text();
+  };
+
   const openLive = async (page: Page) => {
     const url = new URL(shareUrl);
     await page.goto(url.pathname + url.search);
@@ -33,6 +41,22 @@ test.describe.serial('direct', () => {
     await expect(page.locator('.card')).toContainText('Boucle e2e');
     // Visiteur sans compte : pas de mention (ADMIN).
     await expect(page.locator('.topbar .admin-tag')).toHaveCount(0);
+  });
+
+  test('aperçu des liens hors direct : balises du site et d’un parcours, image pixel-art', async ({ request }) => {
+    const home = await preview(request, '/');
+    expect(ogTag(home, 'og:title')).toBe('Que des watts');
+    // Adresse absolue (en local, wrangler présente la requête sous l'hôte du domaine).
+    expect(ogTag(home, 'og:image')).toMatch(/^https?:\/\/[^/]+\/og\/site\.png$/);
+    expect(ogTag(home, 'twitter:card')).toBe('summary_large_image');
+    const route = await preview(request, '/routes/boucle-e2e');
+    expect(route).toContain('<title>Boucle e2e — Que des watts</title>');
+    expect(ogTag(route, 'og:description')).toMatch(/^Parcours de \d+,\d\s?km · D\+ \d+\s?m\./);
+    const img = await request.get(new URL(ogTag(route, 'og:image')!).pathname + new URL(ogTag(route, 'og:image')!).search);
+    expect(img.status()).toBe(200);
+    expect(img.headers()['content-type']).toBe('image/png');
+    const robots = await (await request.get('/robots.txt')).text();
+    expect(robots).toContain('User-agent: WhatsApp');
   });
 
   test('musique : se met et se coupe en un clic, choix retenu', async ({ page }) => {
@@ -123,6 +147,17 @@ test.describe.serial('direct', () => {
     sessionId = body.session.id;
     shareUrl = body.shareUrl;
     await sendPoints(request, sessionId, await ridePoints(request, routeId, 0, 4000, Date.now() - 20 * 60_000));
+
+    // Aperçu des liens : « EN DIRECT » pour tous, mais le parcours seulement avec le lien d'invitation.
+    const anonHtml = await preview(request, '/');
+    expect(ogTag(anonHtml, 'og:title')).toBe('EN DIRECT — Que des watts');
+    expect(ogTag(anonHtml, 'og:image')).toMatch(/\/og\/site\.png\?b=live$/);
+    expect(anonHtml).not.toContain('Boucle e2e');
+    const share = new URL(shareUrl);
+    const invited = await preview(request, share.pathname + share.search);
+    expect(ogTag(invited, 'og:title')).toBe('EN DIRECT : Boucle e2e — Que des watts');
+    expect(ogTag(invited, 'og:description')).toMatch(/roule en ce moment : Boucle e2e/);
+    expect(ogTag(invited, 'og:image')).toMatch(/\/og\/route\/boucle-e2e\.png\?b=live&(amp;)?v=\d+$/);
 
     // Un visiteur sans invitation voit l'écran d'invitation (le direct est secret par défaut).
     const anon = await browser.newPage();

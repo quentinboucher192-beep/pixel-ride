@@ -1,2 +1,24 @@
+# Pas d'indexation par les moteurs de recherche ; les robots d'aperçu des messageries
+# (WhatsApp, Messenger, Telegram, Discord…) peuvent lire les pages et leurs images d'aperçu.
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: WhatsApp
+User-agent: Twitterbot
+User-agent: TelegramBot
+User-agent: Discordbot
+User-agent: Slackbot-LinkExpanding
+User-agent: LinkedInBot
+User-agent: SkypeUriPreview
+Allow: /$
+Allow: /live
+Allow: /niveaux
+Allow: /routes/
+Allow: /simulation/
+Allow: /replay/
+Allow: /og/
+Allow: /assets/
+Allow: /favicon.svg
+Disallow: /
+
 User-agent: *
 Disallow: /

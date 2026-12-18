@@ -1,5 +1,5 @@
 // Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
-import { fmtAgo, fmtDate, fmtDuration, nearestHour, routeWindClasses, uniformField, type WindField } from '@pixel-ride/shared';
+import { fmtAgo, fmtDate, fmtDuration, isClimbKind, nearestHour, routeWindClasses, uniformField, type WindField } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
@@ -440,6 +440,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           sim={player.isSim}
           simFactor={simFactor}
           massKg={player.massKg}
+          climbs={player.segments.some((s) => isClimbKind(s.kind))}
           extraS={extraS}
           ageS={ageS}
           viewers={player.viewers}

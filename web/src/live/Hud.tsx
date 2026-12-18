@@ -12,6 +12,7 @@ import {
   fmtSpeed,
   fmtTemp,
   relativeWind,
+  SEGMENT_KIND_COLORS,
   weatherLabel,
   type LiveStats,
   type Weather,
@@ -34,6 +35,8 @@ export interface HudProps {
   simFactor?: number | null;
   /** Poids cycliste + vélo de l'estimation des kcal. */
   massKg?: number;
+  /** Le parcours a-t-il des montées (segments) ? Sinon, pas de tuile « prochaine montée ». */
+  climbs?: boolean;
 }
 
 function Tile(props: { label: string; children: ComponentChildren; sub?: ComponentChildren; wide?: boolean; id?: string; color?: string }) {
@@ -75,7 +78,34 @@ function spectators(n: number | null): string {
   return `${v} spectateur${v > 1 ? 's' : ''}`;
 }
 
-export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor, massKg }: HudProps) {
+function NextClimbTile({ stats, climbs }: { stats: LiveStats; climbs: boolean }) {
+  const nc = stats.nextClimb;
+  // Statistiques d'avant la fonction (undefined) ou parcours sans montée : pas de tuile.
+  if (nc === undefined || (!nc && !climbs) || stats.hidden || stats.arrived) return null;
+  return (
+    <div class="hud-tile wide" data-hud="next-climb">
+      <div class="lbl">{nc?.kind === 'boss' ? 'PROCHAIN BOSS' : 'PROCHAINE MONTÉE'}</div>
+      {nc ? (
+        <>
+          <div class="val ellipsis" style={{ color: SEGMENT_KIND_COLORS[nc.kind] }}>
+            {nc.name}
+          </div>
+          <div class="sub">
+            {SEGMENT_LABELS[nc.kind] ?? ''} · {nc.distM < 50 ? 'au pied' : `dans ${fmtDistance(nc.distM)}`}
+            {nc.eta && nc.distM >= 50 ? ` · vers ${fmtClock(nc.eta)}` : ''}
+          </div>
+          <div class="sub">
+            {fmtDistance(nc.lengthM)} à {fmtGrade(nc.avgGrade)} · D+ {fmtMeters(nc.gainM)} · max {fmtGrade(nc.maxGrade)}
+          </div>
+        </>
+      ) : (
+        <div class="sub">Plus de montée avant l’arrivée</div>
+      )}
+    </div>
+  );
+}
+
+export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor, massKg, climbs }: HudProps) {
   if (!stats) {
     return (
       <div class="hud">
@@ -182,12 +212,13 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
           <div class="val ellipsis" style={{ color: seg.kind === 'boss' ? '#e5484d' : undefined }}>
             {seg.name}
           </div>
-          <Bar value={seg.progress} color={seg.kind === 'boss' ? '#e5484d' : '#ffd23f'} />
+          <Bar value={seg.progress} color={seg.kind === 'boss' ? '#e5484d' : SEGMENT_KIND_COLORS[seg.kind] ?? '#ffd23f'} />
           <div class="sub">
             reste {fmtDistance(seg.remainingM)} · moy. {fmtGrade(seg.avgGrade)} · max {fmtGrade(seg.maxGrade)} · {fmtChrono(seg.elapsedS)}
           </div>
         </div>
       )}
+      <NextClimbTile stats={stats} climbs={!!climbs} />
     </div>
   );
 }

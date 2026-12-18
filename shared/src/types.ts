@@ -64,6 +64,9 @@ export interface Checkpoint {
 
 export type SegmentKind = 'montee' | 'grosse_montee' | 'raidard' | 'descente' | 'plat' | 'boss';
 export const SEGMENT_KINDS: SegmentKind[] = ['montee', 'grosse_montee', 'raidard', 'descente', 'plat', 'boss'];
+/** Segments qui comptent comme des montées (annoncées dans le direct, « prochaine montée »). */
+export const CLIMB_KINDS: readonly SegmentKind[] = ['montee', 'grosse_montee', 'raidard', 'boss'];
+export const isClimbKind = (kind: SegmentKind | undefined): boolean => kind != null && CLIMB_KINDS.includes(kind);
 export const SEGMENT_KIND_LABELS: Record<SegmentKind, string> = {
   montee: 'Montée',
   grosse_montee: 'Grosse montée',
@@ -199,6 +202,21 @@ export interface NextCheckpointInfo {
   eta: number | null;
 }
 
+/** Prochaine montée pas encore commencée (segment de type montée, grosse montée, raidard ou boss). */
+export interface NextClimbInfo {
+  id: string;
+  name: string;
+  kind: SegmentKind;
+  /** Distance jusqu'au pied (m). */
+  distM: number;
+  lengthM: number;
+  gainM: number;
+  avgGrade: number;
+  maxGrade: number;
+  /** Heure estimée d'arrivée au pied, au rythme moyen. */
+  eta: number | null;
+}
+
 export interface CurrentSegmentInfo {
   id: string;
   name: string;
@@ -245,6 +263,8 @@ export interface LiveStats {
   offRouteM: number;
   nextCheckpoint: NextCheckpointInfo | null;
   segment: CurrentSegmentInfo | null;
+  /** Absent des statistiques enregistrées avant son ajout. */
+  nextClimb?: NextClimbInfo | null;
   eta: number | null;
   battery: number | null;
   arrived: boolean;

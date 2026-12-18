@@ -818,6 +818,14 @@ label > span.lbl {
 .toast.msg {
   border-color: var(--cyan);
 }
+.toast.raidard {
+  border-color: #b15cff;
+  color: #e3c6ff;
+}
+.toast.big {
+  border-color: var(--red);
+  color: #ffd0d1;
+}
 
 /* Leaflet : filtre rétro facultatif. */
 .map.retro .leaflet-tile-pane {

@@ -43,6 +43,10 @@ export const sfx = {
   pause: () => seq([[N(7), 0.1], [N(0), 0.14]]),
   resume: () => seq([[N(0), 0.08], [N(7), 0.12]]),
   warn: () => seq([[N(-2), 0.12], [0, 0.05], [N(-2), 0.12]], 'sawtooth', 0.04),
+  /** Raidard : alarme courte qui monte, en dents de scie. */
+  raidard: () => seq([[N(5), 0.06], [N(10), 0.06], [N(5), 0.06], [N(10), 0.06], [N(17), 0.16]], 'square', 0.05),
+  /** Grosse montée : fanfare grave qui s'élève lentement. */
+  bigClimb: () => seq([[N(-7), 0.14], [N(-2), 0.14], [N(2), 0.14], [N(5), 0.26]], 'square', 0.05),
   clear: () =>
     seq([
       [N(3), 0.1], [N(7), 0.1], [N(10), 0.1], [N(15), 0.2], [0, 0.06],

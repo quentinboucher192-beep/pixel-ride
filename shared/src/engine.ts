@@ -3,6 +3,7 @@ import { RouteMatcher } from './matcher';
 import { profileAt, routeHeadingAt } from './profile';
 import {
   DEFAULT_ENGINE_SETTINGS,
+  isClimbKind,
   type Checkpoint,
   type CheckpointPass,
   type ControlAction,
@@ -397,6 +398,24 @@ export class LiveEngine {
         elapsedS: Math.round((now - this.segStartT[k]) / 1000),
       };
     }
+    let nextClimb: LiveStats['nextClimb'] = null;
+    for (let j = 0; j < this.segs.length; j++) {
+      const s = this.segs[j];
+      if (this.segState[j] !== 'todo' || !isClimbKind(s.kind) || s.endM <= this.distOnRoute) continue;
+      const distM = Math.max(0, s.startM - this.distOnRoute);
+      nextClimb = {
+        id: s.id,
+        name: s.name,
+        kind: s.kind,
+        distM: Math.round(distM),
+        lengthM: Math.round(s.endM - s.startM),
+        gainM: Math.round(s.gainM),
+        avgGrade: s.avgGrade,
+        maxGrade: s.maxGrade,
+        eta: etaFor(distM),
+      };
+      break;
+    }
     const hidden = !!opts.hidden;
     const r1 = (v: number) => Math.round(v * 10) / 10;
     return {
@@ -432,6 +451,7 @@ export class LiveEngine {
       offRouteM: Math.round(this.offset),
       nextCheckpoint,
       segment,
+      nextClimb,
       eta: etaFor(distRemainingM),
       battery: this.battery,
       arrived: this.arrived,

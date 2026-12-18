@@ -285,6 +285,38 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments: [] }, headers: { Origin: baseURL!, Cookie: cookie } });
   });
 
+  test('simulation : seules les montées sont annoncées, tuile « prochaine montée »', async ({ page, request, baseURL }) => {
+    const total = (await (await request.get('/api/routes/editeur-e2e')).json()).route.distanceM as number;
+    const third = Math.floor(total / 3);
+    const segments = [
+      { name: 'Le plat du départ', kind: 'plat', startM: 0, endM: third },
+      { name: 'La grosse du milieu', kind: 'grosse_montee', startM: third, endM: 2 * third },
+      { name: 'La descente finale', kind: 'descente', startM: 2 * third, endM: total },
+    ];
+    const headers = { Origin: baseURL!, Cookie: cookie };
+    expect((await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments }, headers })).status()).toBe(200);
+    // Toutes les annonces affichées, même celles qui disparaissent vite.
+    await page.addInitScript(() => {
+      const seen: string[] = ((window as any).__toasts = []);
+      new MutationObserver((list) => {
+        for (const m of list) for (const n of m.addedNodes) if (n instanceof HTMLElement && n.classList.contains('toast')) seen.push(n.className + '|' + n.textContent);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/simulation/editeur-e2e');
+    const tile = page.locator('[data-hud="next-climb"]');
+    await expect(tile.locator('.lbl')).toHaveText('PROCHAINE MONTÉE');
+    await expect(tile.locator('.val')).toHaveText('La grosse du milieu');
+    await expect(tile.locator('.sub').first()).toContainText(/Grosse montée · (dans|au pied)/);
+    await page.getByLabel('Vitesse de lecture').selectOption('300');
+    await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
+    const toasts: string[] = await page.evaluate(() => (window as any).__toasts);
+    expect(toasts.some((t) => t.startsWith('toast big|') && t.includes('GROSSE MONTÉE : La grosse du milieu'))).toBe(true);
+    expect(toasts.some((t) => /La grosse du milieu bouclé en \d/.test(t))).toBe(true);
+    // Plats et descentes passent sans bruit.
+    expect(toasts.filter((t) => /Le plat du départ|La descente finale/.test(t))).toEqual([]);
+    expect((await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments: [] }, headers })).status()).toBe(200);
+  });
+
   test('simulation diffusée : lancée depuis l’admin, vue par un autre navigateur sans compte', async ({ page, browser, request, baseURL }) => {
     await openEditor(page);
     const panel = page.locator('section', { has: page.getByRole('heading', { name: 'SIMULER EN DIRECT' }) });

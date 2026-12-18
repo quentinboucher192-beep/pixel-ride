@@ -20,6 +20,13 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Direct plus lisible avec un parcours découpé** : seules les montées sont annoncées. Un **raidard** ou une
+  **grosse montée** a son annonce et son son à part, les plats et les descentes passent sans bruit, et la fin
+  d'une montée donne son temps. Nouvelle tuile **PROCHAINE MONTÉE** dans le HUD (direct, replays,
+  simulations) : nom, distance jusqu'au pied, heure estimée, longueur, pente moyenne et max, D+.
+- **Aperçu des liens partagés** (WhatsApp, Messenger, Telegram…) : titre, description et image pixel-art du
+  profil propres à chaque page, avec un badge **EN DIRECT** pendant une sortie (le parcours n'est nommé que
+  si le direct est public ou avec le lien d'invitation), **SIMULATION** ou **REPLAY**.
 - **Tri des segments** partout où ils sont listés (éditeur, aperçu du découpage, page d'un parcours) :
   ordre du parcours, type, longueur, D+, pente moyenne, pente max ou nom, sens inversable, choix retenu.
   Le tableau des segments du récap (fin de sortie, replays) se trie en cliquant sur ses colonnes

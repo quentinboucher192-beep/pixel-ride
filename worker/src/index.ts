@@ -3,6 +3,7 @@ import type { AppEnv, Env } from './env';
 import { errorResponse } from './lib/util';
 import { adminRoutes } from './routes/admin';
 import { deviceRoutes } from './routes/device';
+import { ogRoutes, servePage } from './routes/pages';
 import { publicRoutes } from './routes/public';
 
 export { LiveSession } from './live/LiveSession';
@@ -37,6 +38,12 @@ app.route('/api/admin', adminRoutes);
 app.route('/api', publicRoutes);
 
 app.all('/api/*', (c) => c.json({ error: 'Route inconnue.' }, 404));
+
+// Images d'aperçu des liens partagés.
+app.route('/og', ogRoutes);
+
+// Pages du site : fichiers statiques, avec les balises d'aperçu (Open Graph) propres à la page.
+app.get('*', servePage);
 
 // Tout le reste est servi par les fichiers statiques du site.
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));

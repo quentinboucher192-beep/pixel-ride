@@ -1,8 +1,11 @@
 import { decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
 import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { line, ride, toGpx } from '../../shared/test/helpers';
+import type { AppEnv } from '../src/env';
+import { pageMeta, rewritePage, type PageMeta } from '../src/routes/pages';
 
 const BASE = 'https://velo.test';
 const DEVICE = { Authorization: 'Bearer jeton-appareil-de-test' };
@@ -714,5 +717,73 @@ describe('simulation diffusée', () => {
     // L'admin peut supprimer un replay.
     expect((await json(`/api/admin/sessions/${sessionId}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);
     expect((await json(`/api/routes/${route.slug}`)).body.sessions.some((s: Json) => s.id === sessionId)).toBe(false);
+  });
+});
+
+describe('aperçu des liens partagés', () => {
+  // Les balises sont calculées comme pour une vraie page, sans les fichiers du site (non construits ici).
+  const metaApp = new Hono<AppEnv>();
+  metaApp.get('*', async (c) => c.json(await pageMeta(c, new URL(c.req.url).pathname)));
+  const meta = async (path: string) => (await metaApp.fetch(new Request(BASE + path), env as any)).json() as Promise<Json | null>;
+
+  const pngSize = async (r: Response) => {
+    const b = new Uint8Array(await r.arrayBuffer());
+    expect([...b.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const v = new DataView(b.buffer);
+    return [v.getUint32(16), v.getUint32(20)];
+  };
+
+  it('génère les images pixel-art (site et parcours) et refuse les noms inconnus', async () => {
+    const cookie = await editorAdminCookie();
+    const route = (await createRoute(cookie, 'Col de l’aperçu')).body.route;
+
+    const site = await api('/og/site.png?b=live');
+    expect(site.status).toBe(200);
+    expect(site.headers.get('Content-Type')).toBe('image/png');
+    expect(await pngSize(site)).toEqual([1200, 630]);
+
+    const img = await api(`/og/route/${route.slug}.png?b=replay&v=1`);
+    expect(img.status).toBe(200);
+    expect(img.headers.get('Cache-Control')).toContain('max-age');
+    expect(await pngSize(img)).toEqual([1200, 630]);
+
+    expect((await api('/og/route/nexiste-pas.png')).status).toBe(404);
+    expect((await api('/og/route/..%2Fsecret.png')).status).toBe(404);
+    expect((await api('/og/autre.png')).status).toBe(404);
+  });
+
+  it('balises propres à chaque page, réécrites dans le HTML', async () => {
+    const cookie = await editorAdminCookie();
+    const route = (await createRoute(cookie, 'Boucle des balises')).body.route;
+
+    const r = (await meta(`/routes/${route.slug}`))!;
+    expect(r.title).toBe('Boucle des balises — Que des watts');
+    expect(r.description).toMatch(/^Parcours de 10,0\u00a0km · D\+ 1\d\d\u00a0m\./);
+    expect(r.image).toMatch(new RegExp(`^/og/route/${route.slug}\\.png\\?v=\\d+$`));
+
+    const sim = (await meta(`/simulation/${route.slug}/`))!;
+    expect(sim.title).toBe('SIMULATION : Boucle des balises — Que des watts');
+    expect(sim.image).toContain('b=sim');
+
+    expect((await meta('/niveaux'))!.title).toBe('NIVEAUX — Que des watts');
+    // Replay inconnu, parcours inconnu : aperçu générique ; autre chemin : rien.
+    expect((await meta('/replay/s_inconnu'))!.title).toBe('Que des watts');
+    expect((await meta('/routes/nexiste-pas'))!.image).toBe('/og/site.png');
+    expect(await meta('/admin/')).toBeNull();
+    expect((await meta('/'))!.title).toContain('Que des watts');
+
+    const page = new Response(
+      '<!doctype html><html><head><title>Que des watts</title><meta name="description" content="x" />' +
+        '<meta property="og:title" content="x" /><meta property="og:image" content="x" /><meta property="og:url" content="x" />' +
+        '<meta name="twitter:image" content="x" /></head><body></body></html>',
+      { headers: { 'Content-Type': 'text/html', ETag: '"abc"' } },
+    );
+    const out = rewritePage(page, r as PageMeta, new URL(`${BASE}/routes/${route.slug}?utm=1`));
+    const html = await out.text();
+    expect(out.headers.get('ETag')).toBeNull();
+    expect(html).toContain('<title>Boucle des balises — Que des watts</title>');
+    expect(html).toContain(`<meta property="og:image" content="${BASE}/og/route/${route.slug}.png?v=`);
+    expect(html).toContain(`<meta name="twitter:image" content="${BASE}/og/route/${route.slug}.png?v=`);
+    expect(html).toContain(`<meta property="og:url" content="${BASE}/routes/${route.slug}?utm=1"`);
   });
 });

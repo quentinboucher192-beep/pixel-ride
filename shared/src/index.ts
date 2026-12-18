@@ -13,3 +13,4 @@ export * from './replay';
 export * from './trackedit';
 export * from './simride';
 export * from './windfield';
+export * from './pixels';

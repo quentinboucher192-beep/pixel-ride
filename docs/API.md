@@ -69,6 +69,16 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
 | POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
+| GET | `/og/site.png?b=live\|sim\|replay` | Image d'aperçu des liens (PNG 1200 × 630, pixel-art) : logo, accroche, badge facultatif |
+| GET | `/og/route/:slug.png?b=…&v=<updatedAt>` | Image d'aperçu d'un parcours : nom, distance, D+ et profil coloré selon la pente (mise en cache un jour ; `v` change quand le parcours change) |
+
+### Aperçu des liens partagés (Open Graph)
+
+Les pages du site (`/`, `/live`, `/niveaux`, `/routes/:slug`, `/simulation/:slug`, `/replay/:id`) passent par
+le worker, qui remplace le titre, la description et les balises `og:*` / `twitter:*` du HTML selon la page.
+Pendant un direct secret, l'aperçu dit seulement « EN DIRECT » ; le nom du parcours n'apparaît qu'avec le
+lien d'invitation (`?k=`), les mêmes règles que le direct lui-même. `robots.txt` laisse passer les robots
+d'aperçu des messageries et refuse les moteurs de recherche.
 
 ### Flux WebSocket des spectateurs
 
