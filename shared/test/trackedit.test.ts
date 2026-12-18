@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import type { GpxPoint } from '../src/types';
 import { destination, haversine } from '../src/geo';
 import { parseGpx } from '../src/gpx';
 import { buildProfile, cumulativeDistances } from '../src/profile';
 import {
   buildRouteGpx,
   completeElevations,
+  deleteInBox,
   deleteRange,
+  deleteVertex,
   elevationsFromProfile,
+  inBox,
+  runsInBox,
   densify,
   extend,
   fromCompactPoints,
@@ -143,5 +148,50 @@ describe('édition du tracé', () => {
     // Fin coupée : le checkpoint à 9,5 km est loin du tracé, il garde sa distance bornée.
     const short = relocateOnTrack(oldP, buildProfile(keepRange(base, 0, 5000)), cps, segs);
     expect(short.checkpoints[1]).toMatchObject({ distM: 5000, matched: false });
+  });
+});
+
+describe('sélection au carré, suppression d’une poignée', () => {
+  // Aller-retour : d'ouest en est sur le 45e parallèle, puis retour un peu plus au nord.
+  const pts: GpxPoint[] = [
+    ...Array.from({ length: 11 }, (_, i) => ({ lat: 45, lon: 5 + i * 0.001, ele: 100 + i })),
+    ...Array.from({ length: 11 }, (_, i) => ({ lat: 45.001, lon: 5.01 - i * 0.001, ele: 110 - i })),
+  ];
+  // Carré autour de lon 5,004 → 5,006, sur les deux passages.
+  const box = { south: 44.9995, north: 45.0015, west: 5.0035, east: 5.0065 };
+
+  it('repère les portions dans le carré, les supprime et relie les trous en ligne droite', () => {
+    const runs = runsInBox(pts, box);
+    expect(runs).toEqual([
+      [4, 6],
+      [15, 17],
+    ]);
+    const out = deleteInBox(pts, box);
+    // Plus aucun point d'origine dans le carré (la ligne droite qui relie les trous peut le traverser).
+    expect(out.some((p) => p.ele !== undefined && inBox(p, box))).toBe(false);
+    // Les points gardés sont dans le même ordre ; les trous (~315 m) reçoivent des points sans altitude.
+    const kept = out.filter((p) => p.ele !== undefined);
+    expect(kept).toEqual([...pts.slice(0, 4), ...pts.slice(7, 15), ...pts.slice(18)]);
+    const added = out.filter((p) => p.ele === undefined);
+    expect(added.length).toBe(12);
+    expect(added.every((p) => p.lat === 45 || p.lat === 45.001)).toBe(true);
+    // Rien dans le carré : tracé inchangé.
+    expect(deleteInBox(pts, { south: 46, north: 46.1, west: 5, east: 5.1 })).toBe(pts);
+  });
+
+  it('au départ ou à l’arrivée, le tracé est raccourci ; tout supprimer est refusé', () => {
+    const start = deleteInBox(pts, { south: 44.999, north: 45.0005, west: 4.999, east: 5.0025 });
+    expect(start[0]).toEqual(pts[3]);
+    expect(start.at(-1)).toEqual(pts.at(-1));
+    expect(() => deleteInBox(pts, { south: 44, north: 46, west: 4, east: 6 })).toThrow('au moins deux points');
+  });
+
+  it('supprime une poignée : ligne droite entre ses voisines, ou départ / arrivée raccourcis', () => {
+    const mid = deleteVertex(pts, 5, 2, 8);
+    expect(mid.slice(0, 3)).toEqual(pts.slice(0, 3));
+    expect(mid.filter((p) => p.ele !== undefined)).toEqual([...pts.slice(0, 3), ...pts.slice(8)]);
+    expect(mid.some((p) => p.ele === undefined)).toBe(true);
+    expect(deleteVertex(pts, 0, 0, 4)[0]).toEqual(pts[4]);
+    expect(deleteVertex(pts, 21, 17, 21).at(-1)).toEqual(pts[17]);
   });
 });

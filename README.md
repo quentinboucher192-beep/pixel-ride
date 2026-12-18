@@ -111,9 +111,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 - **Profil de l'éditeur** : au survol (ou flèches du clavier), km, altitude et pente sous le curseur,
   avec le point correspondant sur la carte. « VOIR » sur une montée proposée ou un segment la repère
   sur le profil et la carte (début et fin) et zoome dessus.
-- **Modifier le tracé** (admin) : déplacer des points (poignées), ajouter un virage, prolonger le
-  départ ou l'arrivée, supprimer / garder / redessiner une portion choisie sur le profil, inverser le
-  sens, annuler / rétablir (Ctrl+Z / Ctrl+Y). À l'enregistrement, l'altitude des portions modifiées
+- **Modifier le tracé** (admin) : déplacer des points (poignées), supprimer un point (clic droit sur sa
+  poignée : le tracé va droit entre ses voisines), ajouter un virage, prolonger le départ ou l'arrivée,
+  supprimer / garder / redessiner une portion choisie sur le profil, SÉLECTION AU CARRÉ (dessiner un
+  rectangle sur la carte : tous les points du tracé dedans sont supprimés, chaque trou relié en ligne
+  droite, Suppr au clavier), inverser le sens, annuler / rétablir (Ctrl+Z / Ctrl+Y). À l'enregistrement, l'altitude des portions modifiées
   est complétée et checkpoints et segments sont recalés.
 - **Exporter en GPX** : trace et checkpoints (bouton dans l'éditeur et la liste des parcours).
 - **Aperçu local** : `/simulation/<slug>` (bouton « ▶ APERÇU LOCAL » sur la page d'un parcours) :

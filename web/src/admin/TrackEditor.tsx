@@ -1,9 +1,12 @@
-// Éditeur du tracé GPX : déplacer des points, prolonger, supprimer / garder / redessiner une portion,
-// inverser le sens ; annuler / rétablir ; aperçu du profil ; enregistrement côté serveur (altitudes
+// Éditeur du tracé GPX : déplacer ou supprimer des points, prolonger, supprimer / garder / redessiner une
+// portion, supprimer les points d'un carré dessiné sur la carte, inverser le sens ; annuler / rétablir ; aperçu du profil ; enregistrement côté serveur (altitudes
 // des portions modifiées complétées par un modèle de terrain, checkpoints et segments recalés).
 import {
   buildProfile,
+  cumulativeDistances,
+  deleteInBox,
   deleteRange,
+  deleteVertex,
   extend,
   fmtGrade,
   fmtKm,
@@ -13,6 +16,7 @@ import {
   profileAt,
   replaceRange,
   reverseTrack,
+  runsInBox,
   segmentStats,
   simplifyIndices,
   softMove,
@@ -21,6 +25,7 @@ import {
   type CompactTrackPoints,
   type FoundClimb,
   type GpxPoint,
+  type LatLonBox,
   type RouteProfile,
 } from '@pixel-ride/shared';
 import L from 'leaflet';
@@ -38,7 +43,7 @@ import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { kmLabel, ProfileSelect } from './ProfileSelect';
 import { adminApi, useAction } from './ui';
 
-type Mode = 'move' | 'extend-start' | 'extend-end' | 'redraw';
+type Mode = 'move' | 'extend-start' | 'extend-end' | 'redraw' | 'select';
 
 interface Version {
   points: GpxPoint[];
@@ -115,6 +120,7 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
   const [mode, setMode] = useState<Mode>('move');
   const [selection, setSelection] = useState<{ startM: number; endM: number } | null>(null);
   const [via, setVia] = useState<{ lat: number; lon: number }[]>([]);
+  const [box, setBox] = useState<LatLonBox | null>(null);
   const mapApi = useRef<TrackMapApi | null>(null);
   const tc = useTrackClimbs(route.id, original, givenClimbs);
   const [showClimbs, setShowClimbs] = useState(true);
@@ -171,14 +177,35 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
     act.setOk(`Rétabli : ${history.stack[history.index + 1].label}.`);
   };
 
-  // Raccourcis : Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z), Échap pour sortir d'un mode.
-  const keysRef = useRef({ undo, redo, escape: () => {} });
+  // Points du tracé dans le carré dessiné (mode SÉLECTION AU CARRÉ).
+  const boxRuns = useMemo(() => (box && current ? runsInBox(current.points, box) : []), [box, current]);
+  const boxCount = boxRuns.reduce((n, [a, b]) => n + b - a + 1, 0);
+  const deleteBox = () => {
+    if (!box || !boxCount) return;
+    const holes = boxRuns.filter(([a, b]) => a > 0 && current && b < current.points.length - 1).length;
+    if (apply('suppression des points du carré', (pts) => deleteInBox(pts, box))) {
+      setBox(null);
+      setSelection(null);
+      act.setOk(
+        `${boxCount.toLocaleString('fr-FR')} point${boxCount > 1 ? 's' : ''} supprimé${boxCount > 1 ? 's' : ''}` +
+          (holes ? `, ${holes} trou${holes > 1 ? 's' : ''} relié${holes > 1 ? 's' : ''} en ligne droite` : '') +
+          ' (Ctrl+Z pour annuler).',
+      );
+    }
+  };
+
+  // Raccourcis : Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z), Échap pour sortir d'un mode, Suppr pour effacer le carré.
+  const keysRef = useRef({ undo, redo, escape: () => {}, del: () => {} });
   keysRef.current = {
     undo,
     redo,
     escape: () => {
       setMode('move');
       setVia([]);
+      setBox(null);
+    },
+    del: () => {
+      if (mode === 'select') deleteBox();
     },
   };
   useEffect(() => {
@@ -193,6 +220,7 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
         e.preventDefault();
         keysRef.current.redo();
       } else if (e.key === 'Escape') keysRef.current.escape();
+      else if (e.key === 'Delete' || e.key === 'Backspace') keysRef.current.del();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -285,10 +313,12 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
   const setModeFresh = (m: Mode) => {
     setMode(mode === m ? 'move' : m);
     setVia([]);
+    setBox(null);
   };
 
   const help: Record<Mode, string> = {
-    move: 'Glissez une poignée (carré blanc) pour déplacer le tracé, ou un petit carré pour ajouter un virage. Glissez sur le profil pour choisir une portion.',
+    move: 'Glissez une poignée (carré blanc) pour déplacer le tracé, ou un petit carré pour ajouter un virage ; clic droit sur une poignée pour la supprimer. Glissez sur le profil pour choisir une portion.',
+    select: 'Cliquez-glissez sur la carte pour dessiner un carré : les points du tracé dedans sont choisis (molette ou + / − pour zoomer).',
     'extend-start': 'Cliquez sur la carte : chaque clic ajoute un point avant le départ.',
     'extend-end': 'Cliquez sur la carte : chaque clic ajoute un point après l\'arrivée.',
     redraw: sel
@@ -335,6 +365,9 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
           <button class={`btn small ${mode === 'extend-end' ? 'on' : 'secondary'}`} onClick={() => setModeFresh('extend-end')} aria-pressed={mode === 'extend-end'}>
             PROLONGER L'ARRIVÉE
           </button>
+          <button class={`btn small ${mode === 'select' ? 'on' : 'secondary'}`} onClick={() => setModeFresh('select')} aria-pressed={mode === 'select'}>
+            SÉLECTION AU CARRÉ
+          </button>
           <span class="tool-help">{help[mode]}</span>
         </div>
         <div class="row climbs-track-row">
@@ -376,6 +409,15 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
             selection={sel}
             mode={mode}
             via={via}
+            box={mode === 'select' ? box : null}
+            boxRuns={mode === 'select' ? boxRuns : []}
+            onBox={setBox}
+            onDeleteHandle={(k, a, b) => {
+              if (apply('suppression d\'un point', (pts) => deleteVertex(pts, k, a, b))) {
+                setSelection(null);
+                act.setOk(k <= a ? 'Départ supprimé (Ctrl+Z pour annuler).' : k >= b ? 'Arrivée supprimée (Ctrl+Z pour annuler).' : 'Point supprimé : le tracé va droit entre ses voisins (Ctrl+Z pour annuler).');
+              }
+            }}
             apiRef={mapApi}
             climbs={showClimbs ? tc.climbs : null}
             selectedClimb={showClimbs ? climb : null}
@@ -446,6 +488,30 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
           </section>
         )}
 
+        {mode === 'select' && (
+          <section class="panel accent stack">
+            <h3>SÉLECTION AU CARRÉ{box ? ` · ${boxCount.toLocaleString('fr-FR')} POINT${boxCount > 1 ? 'S' : ''}` : ''}</h3>
+            <p class="muted">
+              {!box
+                ? 'Dessinez un carré sur la carte autour des points à supprimer.'
+                : !boxCount
+                  ? 'Aucun point du tracé dans ce carré : dessinez-en un autre.'
+                  : `${boxRuns.length} portion${boxRuns.length > 1 ? 's' : ''} du tracé dans le carré (en rose) : ${boxRunsText(current.points, boxRuns)}. Chaque trou sera relié en ligne droite (pointillés blancs) du dernier point avant au premier point après ; une portion au départ ou à l'arrivée raccourcit le tracé.`}
+            </p>
+            <div class="row">
+              <button class="btn small danger" disabled={!boxCount} onClick={deleteBox} title="Suppr">
+                SUPPRIMER CES POINTS ET RELIER
+              </button>
+              <button class="btn small secondary" disabled={!box} onClick={() => setBox(null)}>
+                EFFACER LE CARRÉ
+              </button>
+              <button class="btn small secondary" onClick={() => setModeFresh('move')}>
+                TERMINER
+              </button>
+            </div>
+          </section>
+        )}
+
         {mode === 'redraw' && (
           <section class="panel accent stack">
             <h3>REDESSINER {sel ? `· km ${kmLabel(sel.startM)} → ${kmLabel(sel.endM)}` : ''}</h3>
@@ -480,6 +546,13 @@ export function TrackEditor({ route, profile: original, checkpoints, climbs: giv
   );
 }
 
+/** « km 3,40 → 3,95 ; km 48,10 → 48,62 » pour les portions dans le carré (au plus 4 listées). */
+function boxRunsText(pts: GpxPoint[], runs: [number, number][]): string {
+  const dist = cumulativeDistances(pts);
+  const parts = runs.slice(0, 4).map(([a, b]) => `km ${kmLabel(dist[a])} → ${kmLabel(dist[b])}`);
+  return parts.join(' ; ') + (runs.length > 4 ? ` ; et ${runs.length - 4} autre${runs.length > 5 ? 's' : ''}` : '');
+}
+
 /** Distance cumulée jusqu'au point i (mètres). */
 function profileDistOf(pts: GpxPoint[], i: number): number {
   let d = 0;
@@ -503,6 +576,12 @@ interface TrackMapProps {
   selection: { startM: number; endM: number } | null;
   mode: Mode;
   via: { lat: number; lon: number }[];
+  /** Carré dessiné et portions du tracé dedans (mode SÉLECTION AU CARRÉ). */
+  box: LatLonBox | null;
+  boxRuns: [number, number][];
+  onBox: (box: LatLonBox) => void;
+  /** Clic droit sur la poignée k (a, b : poignées voisines). */
+  onDeleteHandle: (k: number, a: number, b: number) => void;
   apiRef: MutableRef<TrackMapApi | null>;
   /** Côtes autour du parcours d'origine (cliquables) et côte choisie. */
   climbs: FoundClimb[] | null;
@@ -622,7 +701,90 @@ function TrackMap(props: TrackMapProps) {
           .addTo(g);
       });
     }
-  }, [props.selection, props.mode, props.via, props.profile]);
+    // Carré : portions qui seront supprimées (rose) et lignes droites qui relieront les trous (pointillés).
+    const box = props.box;
+    if (box) {
+      L.rectangle(
+        [
+          [box.south, box.west],
+          [box.north, box.east],
+        ],
+        { color: C.sun, weight: 2, dashArray: '6 4', fillColor: C.sun, fillOpacity: 0.08, interactive: false },
+      ).addTo(g);
+      const pts = props.points;
+      for (const [a, b] of props.boxRuns) {
+        if (b > a) L.polyline(pts.slice(a, b + 1).map((p) => [p.lat, p.lon] as [number, number]), { color: C.pink, weight: 8, opacity: 0.9, interactive: false }).addTo(g);
+        else L.circleMarker([pts[a].lat, pts[a].lon], { radius: 5, color: C.night, weight: 2, fillColor: C.pink, fillOpacity: 1, interactive: false }).addTo(g);
+        if (a > 0 && b < pts.length - 1)
+          L.polyline(
+            [
+              [pts[a - 1].lat, pts[a - 1].lon],
+              [pts[b + 1].lat, pts[b + 1].lon],
+            ],
+            { color: C.snow, weight: 3, dashArray: '6 6', interactive: false },
+          ).addTo(g);
+      }
+    }
+  }, [props.selection, props.mode, props.via, props.profile, props.box, props.boxRuns, props.points]);
+
+  // Sélection au carré : cliquer-glisser dessine un rectangle (la carte ne se déplace plus ; molette et
+  // boutons zooment toujours). Au doigt, un doigt dessine.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || props.mode !== 'select') return;
+    const c = m.getContainer();
+    const wasDragging = m.dragging.enabled();
+    m.dragging.disable();
+    m.boxZoom.disable();
+    c.classList.add('box-select');
+    const touchAction = c.style.touchAction;
+    c.style.touchAction = 'none';
+    let start: L.Point | null = null;
+    let pointer = -1;
+    let rect: L.Rectangle | null = null;
+    const bounds = (a: L.Point, b: L.Point) => L.latLngBounds(m.containerPointToLatLng(a), m.containerPointToLatLng(b));
+    const reset = () => {
+      start = null;
+      rect?.remove();
+      rect = null;
+    };
+    const down = (e: PointerEvent) => {
+      if (start || e.button !== 0 || (e.target as Element).closest('.leaflet-control')) return;
+      start = m.mouseEventToContainerPoint(e);
+      pointer = e.pointerId;
+      c.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    const move = (e: PointerEvent) => {
+      if (!start || e.pointerId !== pointer) return;
+      const b = bounds(start, m.mouseEventToContainerPoint(e));
+      if (rect) rect.setBounds(b);
+      else rect = L.rectangle(b, { color: C.sun, weight: 2, dashArray: '6 4', fillColor: C.sun, fillOpacity: 0.12, interactive: false }).addTo(m);
+    };
+    const up = (e: PointerEvent) => {
+      if (!start || e.pointerId !== pointer) return;
+      const p = m.mouseEventToContainerPoint(e);
+      const big = Math.abs(p.x - start.x) >= 8 && Math.abs(p.y - start.y) >= 8;
+      const b = bounds(start, p);
+      reset();
+      if (big) propsRef.current.onBox({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() });
+    };
+    c.addEventListener('pointerdown', down);
+    c.addEventListener('pointermove', move);
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', reset);
+    return () => {
+      c.removeEventListener('pointerdown', down);
+      c.removeEventListener('pointermove', move);
+      c.removeEventListener('pointerup', up);
+      c.removeEventListener('pointercancel', reset);
+      reset();
+      if (wasDragging) m.dragging.enable();
+      m.boxZoom.enable();
+      c.classList.remove('box-select');
+      c.style.touchAction = touchAction;
+    };
+  }, [props.mode]);
 
   // Poignées : sommets d'un tracé simplifié selon le zoom, seulement dans la vue, en mode DÉPLACER.
   useEffect(() => {
@@ -656,8 +818,14 @@ function TrackMap(props: TrackMapProps) {
         const k = idx[j];
         const a = idx[Math.max(0, j - 1)];
         const b = idx[Math.min(idx.length - 1, j + 1)];
-        const mk = L.marker([pts[k].lat, pts[k].lon], { icon: handleIcon, draggable: true, keyboard: false });
+        const mk = L.marker([pts[k].lat, pts[k].lon], { icon: handleIcon, draggable: true, keyboard: false, title: 'Glisser pour déplacer · clic droit pour supprimer' });
         mk.on('drag', () => showPreview(a, mk.getLatLng(), b));
+        // Clic droit (ou appui long au doigt) : supprimer ce point.
+        mk.on('contextmenu', (e: L.LeafletMouseEvent) => {
+          L.DomEvent.preventDefault(e.originalEvent);
+          L.DomEvent.stopPropagation(e);
+          propsRef.current.onDeleteHandle(k, a, b);
+        });
         mk.on('dragend', () => {
           const ll = mk.getLatLng();
           propsRef.current.onMove(k, ll.lat, ll.lng, a, b);

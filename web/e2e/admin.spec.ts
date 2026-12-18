@@ -388,6 +388,45 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test('modifier le tracé : sélection au carré (supprimer et relier), clic droit sur une poignée', async ({ page }) => {
+    await openEditor(page);
+    await page.getByRole('button', { name: 'MODIFIER LE TRACÉ' }).click();
+    await expect(page.getByRole('heading', { name: 'TRACÉ · Éditeur e2e' })).toBeVisible();
+    const stats = page.locator('p.muted', { hasText: 'maintenant' });
+    await expect(stats).toContainText('480 points');
+    const before = (await stats.textContent())!;
+    await page.locator('.admin-map').scrollIntoViewIfNeeded();
+    const hb = (await page.locator('.track-handle:not(.ghost)').nth(4).boundingBox())!;
+    const cx = hb.x + hb.width / 2;
+    const cy = hb.y + hb.height / 2;
+
+    // Un carré autour d'une poignée : les points dedans, supprimés par Suppr, puis annulé.
+    await page.getByRole('button', { name: 'SÉLECTION AU CARRÉ' }).click();
+    await expect(page.locator('.track-handle')).toHaveCount(0);
+    await page.mouse.move(cx - 30, cy - 30);
+    await page.mouse.down();
+    await page.mouse.move(cx + 30, cy + 30, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.getByRole('heading', { name: /^SÉLECTION AU CARRÉ · \d+ POINTS?$/ })).toBeVisible();
+    await expect(page.locator('section', { hasText: 'portion' }).last()).toContainText(/1 portion du tracé dans le carré \(en rose\) : km \d+,\d\d → \d+,\d\d/);
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.ok-box')).toContainText(/\d+ points supprimés, 1 trou relié en ligne droite/);
+    await expect(stats).not.toHaveText(before);
+    await expect(page.getByRole('heading', { name: 'SÉLECTION AU CARRÉ' })).toBeVisible();
+    await page.getByRole('button', { name: 'ANNULER', exact: true }).click();
+    await expect(stats).toHaveText(before);
+
+    // Clic droit sur une poignée : supprimée, le tracé va droit entre ses voisines.
+    await page.getByRole('button', { name: 'TERMINER' }).click();
+    await page.locator('.track-handle:not(.ghost)').nth(5).click({ button: 'right' });
+    await expect(page.locator('.ok-box')).toContainText('Point supprimé');
+    await expect(stats).not.toHaveText(before);
+
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: '◀ QUITTER' }).click();
+    await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
+  });
+
   test('export GPX du parcours', async ({ page }) => {
     await openEditor(page);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'EXPORTER EN GPX' }).click()]);

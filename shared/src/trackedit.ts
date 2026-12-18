@@ -72,6 +72,64 @@ export function deleteRange(points: GpxPoint[], startM: number, endM: number): G
   return ensureTwo([...points.slice(0, a), ...points.slice(b + 1)]);
 }
 
+/** Rectangle de sélection sur la carte (degrés). */
+export interface LatLonBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export const inBox = (p: { lat: number; lon: number }, b: LatLonBox) => p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east;
+
+/** Portions du tracé dont les points sont dans le rectangle : indices de début et de fin (inclus), dans l'ordre. */
+export function runsInBox(points: GpxPoint[], box: LatLonBox): [number, number][] {
+  const runs: [number, number][] = [];
+  let start = -1;
+  for (let i = 0; i <= points.length; i++) {
+    const inside = i < points.length && inBox(points[i], box);
+    if (inside && start < 0) start = i;
+    else if (!inside && start >= 0) {
+      runs.push([start, i - 1]);
+      start = -1;
+    }
+  }
+  return runs;
+}
+
+/** Ligne droite (points intermédiaires sans altitude, complétée à l'enregistrement) entre deux points, bouts exclus. */
+function junction(p: GpxPoint, q: GpxPoint): GpxPoint[] {
+  return densify([p, q]).slice(1, -1);
+}
+
+/**
+ * Supprime tous les points du tracé qui sont dans le rectangle : chaque trou est relié en ligne droite du
+ * dernier point avant au premier point après ; une portion au départ ou à l'arrivée raccourcit le tracé.
+ */
+export function deleteInBox(points: GpxPoint[], box: LatLonBox): GpxPoint[] {
+  const runs = runsInBox(points, box);
+  if (!runs.length) return points;
+  const out: GpxPoint[] = [];
+  let i = 0;
+  for (const [a, b] of runs) {
+    out.push(...points.slice(i, a));
+    if (a > 0 && b < points.length - 1) out.push(...junction(points[a - 1], points[b + 1]));
+    i = b + 1;
+  }
+  out.push(...points.slice(i));
+  return ensureTwo(out);
+}
+
+/**
+ * Supprime le sommet k (une poignée de la carte) : le tracé va en ligne droite de la poignée précédente a à
+ * la suivante b. Au départ (k = a) ou à l'arrivée (k = b), le tracé commence à b ou finit à a.
+ */
+export function deleteVertex(points: GpxPoint[], k: number, a: number, b: number): GpxPoint[] {
+  if (k <= a) return ensureTwo(points.slice(b));
+  if (k >= b) return ensureTwo(points.slice(0, a + 1));
+  return ensureTwo([...points.slice(0, a + 1), ...junction(points[a], points[b]), ...points.slice(b)]);
+}
+
 /** Ne garde que la portion [startM, endM] (rogner le départ et l'arrivée). */
 export function keepRange(points: GpxPoint[], startM: number, endM: number): GpxPoint[] {
   const [a, b] = indexRange(cumulativeDistances(points), startM, endM);
