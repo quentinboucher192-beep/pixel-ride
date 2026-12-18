@@ -91,6 +91,9 @@ export function RoutesPage() {
               <a class="btn small secondary" href={`/routes/${r.slug}`} target="_blank" rel="noopener">
                 VOIR
               </a>
+              <a class="btn small secondary" href={`/api/admin/routes/${r.id}/export.gpx`} download={`${r.slug}.gpx`} title="Exporter le tracé et les checkpoints en GPX">
+                GPX
+              </a>
               <button
                 class="btn small danger"
                 disabled={del.busy}

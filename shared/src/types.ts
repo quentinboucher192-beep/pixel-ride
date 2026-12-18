@@ -43,6 +43,14 @@ export interface RouteProfile {
 
 export type CheckpointKind = 'ravito' | 'sommet' | 'ville' | 'point_de_vue' | 'danger' | 'autre';
 export const CHECKPOINT_KINDS: CheckpointKind[] = ['ravito', 'sommet', 'ville', 'point_de_vue', 'danger', 'autre'];
+export const CHECKPOINT_LABELS: Record<CheckpointKind, string> = {
+  ravito: 'Ravito',
+  sommet: 'Sommet',
+  ville: 'Ville',
+  point_de_vue: 'Point de vue',
+  danger: 'Danger',
+  autre: 'Autre',
+};
 
 export interface Checkpoint {
   id: string;

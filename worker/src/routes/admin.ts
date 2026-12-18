@@ -1,11 +1,14 @@
 import {
   buildGpx,
+  buildRouteGpx,
+  CHECKPOINT_LABELS,
   decodeTrack,
   detectClimbs,
   miniProfile,
   profileAt,
   RouteMatcher,
   segmentStats,
+  toCompactPoints,
   type CompactTrack,
   type RouteProfile,
 } from '@pixel-ride/shared';
@@ -33,8 +36,13 @@ import {
 import {
   deletePrefix,
   importGpx,
+  importPoints,
+  loadTrackPoints,
   MAX_GPX_BYTES,
+  MAX_TRACK_BYTES,
   notifyLiveRoute,
+  parseTrackBody,
+  replaceTrack,
   storeProfile,
   uniqueSlug,
 } from '../lib/routes-service';
@@ -155,40 +163,57 @@ adminRoutes.put('/routes/:id/gpx', async (c) => {
   if (await liveOnRoute(c.env, route.id)) fail(409, 'Impossible de remplacer le tracé pendant un direct sur ce parcours.');
   const form = await c.req.parseBody();
   const imported = await importGpx(c.env, form.file);
-  const p = imported.profile;
-  const { gpxKey, profileKey } = await storeProfile(c.env, route.id, imported);
-  const [checkpoints, segments] = await Promise.all([listCheckpoints(c.env, route.id), listSegments(c.env, route.id)]);
-  const stmts: D1PreparedStatement[] = [];
-  for (const cp of checkpoints) {
-    const d = Math.min(cp.distM, p.totalDist);
-    const at = profileAt(p, d);
-    stmts.push(c.env.DB.prepare('UPDATE checkpoints SET dist_m = ?, lat = ?, lon = ? WHERE id = ?').bind(d, at.lat, at.lon, cp.id));
+  return c.json(await replaceTrack(c.env, route, imported));
+});
+
+// ---------- Éditeur de tracé et export ----------
+
+adminRoutes.get('/routes/:id/track', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  return c.json({ track: toCompactPoints(await loadTrackPoints(c.env, route)) });
+});
+
+adminRoutes.put('/routes/:id/track', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  if (await liveOnRoute(c.env, route.id)) fail(409, 'Impossible de modifier le tracé pendant un direct sur ce parcours.');
+  const len = Number(c.req.header('Content-Length') ?? 0);
+  if (len > MAX_TRACK_BYTES) fail(413, 'Tracé trop lourd (12 Mo maximum).');
+  const text = await c.req.text();
+  if (text.length > MAX_TRACK_BYTES) fail(413, 'Tracé trop lourd (12 Mo maximum).');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    fail(400, 'JSON invalide.');
   }
-  for (const s of segments) {
-    const start = Math.min(s.startM, p.totalDist - 50);
-    const end = Math.max(start + 50, Math.min(s.endM, p.totalDist));
-    const st = segmentStats(p, start, end);
-    stmts.push(
-      c.env.DB.prepare('UPDATE segments SET start_m = ?, end_m = ?, gain_m = ?, avg_grade = ?, max_grade = ? WHERE id = ?').bind(
-        start,
-        end,
-        st.gainM,
-        st.avgGrade,
-        st.maxGrade,
-        s.id,
-      ),
-    );
-  }
-  stmts.push(
-    c.env.DB.prepare(
-      'UPDATE routes SET distance_m = ?, gain_m = ?, loss_m = ?, min_ele = ?, max_ele = ?, bbox = ?, gpx_key = ?, profile_key = ?, mini = ?, updated_at = ? WHERE id = ?',
-    ).bind(p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, JSON.stringify(miniProfile(p)), Date.now(), route.id),
-  );
-  await c.env.DB.batch(stmts);
-  // Les anciens fichiers ne servent plus (les sorties archivées gardent leurs propres données).
-  await c.env.BUCKET.delete([route.gpx_key, route.profile_key]);
-  forgetProfile(route.profile_key);
-  return c.json({ route: routeSummary((await getRoute(c.env, route.id))!), warning: imported.warning });
+  const points = parseTrackBody(body);
+  const imported = await importPoints(c.env, route, points);
+  return c.json(await replaceTrack(c.env, route, imported));
+});
+
+adminRoutes.get('/routes/:id/export.gpx', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const [points, checkpoints, profile] = await Promise.all([
+    loadTrackPoints(c.env, route),
+    listCheckpoints(c.env, route.id),
+    loadProfile(c.env, route.profile_key),
+  ]);
+  const waypoints = checkpoints.map((cp) => ({
+    lat: cp.lat,
+    lon: cp.lon,
+    ele: profileAt(profile, cp.distM).ele,
+    name: cp.name,
+    desc: cp.note,
+    type: CHECKPOINT_LABELS[cp.kind] ?? cp.kind,
+  }));
+  const xml = buildRouteGpx(route.name, points, waypoints, route.description);
+  return new Response(xml, {
+    headers: {
+      'Content-Type': 'application/gpx+xml; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${route.slug}.gpx"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 });
 
 adminRoutes.delete('/routes/:id', async (c) => {

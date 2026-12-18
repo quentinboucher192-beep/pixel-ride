@@ -1,4 +1,4 @@
-import { decodeTrack, type TrackPoint } from '@pixel-ride/shared';
+import { decodeTrack, destination, extend, fromCompactPoints, keepRange, parseGpx, reverseTrack, toCompactPoints, type TrackPoint } from '@pixel-ride/shared';
 import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -198,6 +198,8 @@ describe('parcours (admin)', () => {
     const rep = await json(`/api/admin/routes/${route.id}/gpx`, { method: 'PUT', body: fd3, headers: adminHeaders(cookie) });
     expect(rep.status).toBe(200);
     expect(rep.body.route.distanceM).toBeLessThan(5100);
+    // La fin du segment (6 km) n'existe plus : il garde sa distance, bornée, et c'est signalé.
+    expect(rep.body.unmatched).toEqual(['Le col']);
     const after = await json(`/api/admin/routes/${route.id}`, { headers: { Cookie: cookie } });
     expect(after.body.segments[0].endM).toBeLessThanOrEqual(5001);
 
@@ -213,6 +215,66 @@ describe('parcours (admin)', () => {
     expect(r.status).toBe(201);
     expect(r.body.warning).toMatch(/complétées/);
     expect(r.body.route.gainM).toBeGreaterThan(0);
+    // L'éditeur reçoit une altitude pour chaque point (celle du profil).
+    const t = await json(`/api/admin/routes/${r.body.route.id}/track`, { headers: { Cookie: cookie } });
+    expect(t.body.track.ele.every((e: unknown) => typeof e === 'number')).toBe(true);
+  });
+
+  it('modifie le tracé dans l\'éditeur, recale checkpoints et segments, et exporte en GPX', async () => {
+    const cookie = await adminCookie();
+    const { route } = (await createRoute(cookie, 'Éditeur')).body;
+    const h = adminHeaders(cookie);
+    await json(`/api/admin/routes/${route.id}/checkpoints`, { method: 'POST', headers: h, json: { name: 'Pied', kind: 'ville', distM: 3000, note: 'Fontaine' } });
+    await json(`/api/admin/routes/${route.id}/segments`, { method: 'POST', headers: h, json: { name: 'Le col', kind: 'montee', startM: 3000, endM: 6000 } });
+
+    const got = await json(`/api/admin/routes/${route.id}/track`, { headers: { Cookie: cookie } });
+    expect(got.status).toBe(200);
+    expect(got.body.track.lat).toHaveLength(ROUTE.length);
+
+    // Départ rogné d'un kilomètre, 500 m ajoutés à l'arrivée (points sans altitude).
+    const pts = fromCompactPoints(got.body.track);
+    const end = pts[pts.length - 1];
+    const edited = extend(keepRange(pts, 1000, 10_000), [destination(end.lat, end.lon, 0, 500)], 'end');
+    expect(edited.some((p) => p.ele === undefined)).toBe(true);
+    const put = await json(`/api/admin/routes/${route.id}/track`, { method: 'PUT', headers: h, json: toCompactPoints(edited) });
+    expect(put.status).toBe(200);
+    expect(put.body.unmatched).toEqual([]);
+    expect(put.body.warning).toBeNull();
+    expect(put.body.route.distanceM).toBeGreaterThan(9450);
+    expect(put.body.route.distanceM).toBeLessThan(9550);
+    const detail = await json(`/api/admin/routes/${route.id}`, { headers: { Cookie: cookie } });
+    expect(detail.body.checkpoints[0].distM).toBeGreaterThan(1990);
+    expect(detail.body.checkpoints[0].distM).toBeLessThan(2010);
+    expect(detail.body.segments[0]).toMatchObject({ startM: 2000, endM: 5000 });
+    expect(detail.body.segments[0].gainM).toBeGreaterThan(165);
+    const again = await json(`/api/admin/routes/${route.id}/track`, { headers: { Cookie: cookie } });
+    expect(again.body.track.lat).toHaveLength(edited.length);
+    expect(again.body.track.ele.every((e: unknown) => typeof e === 'number')).toBe(true);
+
+    // Sens inversé : le checkpoint passe à l'autre bout.
+    const rev = await json(`/api/admin/routes/${route.id}/track`, { method: 'PUT', headers: h, json: toCompactPoints(reverseTrack(fromCompactPoints(again.body.track))) });
+    expect(rev.status).toBe(200);
+    const revDetail = await json(`/api/admin/routes/${route.id}`, { headers: { Cookie: cookie } });
+    expect(revDetail.body.checkpoints[0].distM).toBeGreaterThan(rev.body.route.distanceM - 2010);
+
+    // Données refusées.
+    const bad = (body: unknown) => json(`/api/admin/routes/${route.id}/track`, { method: 'PUT', headers: h, json: body });
+    expect((await bad({ lat: [45, 95], lon: [5, 5], ele: [null, null] })).body.error).toMatch(/Latitude invalide au point 2/);
+    expect((await bad({ lat: [45, 45.1], lon: [5], ele: [null, null] })).status).toBe(400);
+    expect((await bad({ lat: [45], lon: [5], ele: [1] })).body.error).toMatch(/deux points/);
+    expect((await bad({ lat: [45, 45.1], lon: [5, 5], ele: ['x', 1] })).status).toBe(400);
+    expect((await api(`/api/admin/routes/${route.id}/track`, { method: 'PUT', headers: h, body: '{' })).status).toBe(400);
+    expect((await api(`/api/admin/routes/${route.id}/track`, { method: 'PUT', headers: { Origin: BASE }, json: toCompactPoints(edited) })).status).toBe(401);
+
+    // Export : la trace et les checkpoints en waypoints.
+    const exp = await api(`/api/admin/routes/${route.id}/export.gpx`, { headers: { Cookie: cookie } });
+    expect(exp.status).toBe(200);
+    expect(exp.headers.get('Content-Type')).toMatch(/gpx/);
+    expect(exp.headers.get('Content-Disposition')).toBe('attachment; filename="editeur.gpx"');
+    const xml = await exp.text();
+    expect(parseGpx(xml).points).toHaveLength(edited.length);
+    expect(xml).toMatch(/<wpt [^>]+><ele>[\d.]+<\/ele><name>Pied<\/name><desc>Fontaine<\/desc><type>Ville<\/type><\/wpt>/);
+    expect((await api(`/api/admin/routes/${route.id}/export.gpx`)).status).toBe(401);
   });
 });
 

@@ -72,6 +72,12 @@ export function RoutePage({ slug }: { slug: string }) {
                 <Stars n={d.route.stars} />
               </div>
               {d.route.description && <p>{d.route.description}</p>}
+              <div class="row">
+                <a class="btn go" {...linkProps(`/simulation/${d.route.slug}`)} style={{ textDecoration: 'none' }}>
+                  ▶ SIMULER UN DIRECT
+                </a>
+                <span class="muted">Un cycliste virtuel roule le parcours en temps accéléré.</span>
+              </div>
             </div>
             <div class="viewport">
               <div class="stage" style={{ height: 'min(50vh, 420px)' }}>{MapComp && <MapComp profile={data.profile} checkpoints={d.checkpoints} segments={d.segments} color={d.route.color} />}</div>

@@ -171,7 +171,10 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/routes` | multipart : `file` (GPX ≤ 15 Mo), `name`, `description?`, `color?` → `{ route }` |
 | GET | `/api/admin/routes/:id` | `{ route, profile, checkpoints, segments, climbs: ClimbSuggestion[] }` |
 | PATCH | `/api/admin/routes/:id` | `{ name?, description?, color? }` |
-| PUT | `/api/admin/routes/:id/gpx` | multipart `file` : remplace le tracé (checkpoints et segments recalés par distance) |
+| PUT | `/api/admin/routes/:id/gpx` | multipart `file` : remplace le tracé. Réponse `{ route, warning, unmatched }` (voir recalage ci-dessous) |
+| GET | `/api/admin/routes/:id/track` | `{ track: { lat[], lon[], ele[] } }` : points du GPX enregistré, une altitude pour chacun (celle du profil si le GPX n'en a pas) |
+| PUT | `/api/admin/routes/:id/track` | JSON `{ lat[], lon[], ele[] }` (2 à 200 000 points, `ele` à `null` pour un point ajouté ou déplacé, 12 Mo max) : nouveau tracé de l'éditeur. 409 pendant un direct sur ce parcours |
+| GET | `/api/admin/routes/:id/export.gpx` | GPX 1.1 du parcours (trace sans heures + checkpoints en `<wpt>`, type = libellé du checkpoint), `Content-Disposition: attachment; filename="<slug>.gpx"` |
 | DELETE | `/api/admin/routes/:id` | Supprime (refusé si un direct l'utilise) |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
 | PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |
@@ -192,3 +195,10 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | DELETE | `/api/admin/bans/:id` | |
 | GET | `/api/admin/settings` | `Settings` |
 | PUT | `/api/admin/settings` | `Settings` (partiel accepté) |
+
+**Nouveau tracé (`PUT …/gpx` et `PUT …/track`).** Les altitudes manquantes sont demandées à
+l'API Elevation d'Open-Meteo (au plus 2 000 points, un tous les ~30 m des portions concernées),
+puis interpolées ; si le service ne répond pas, elles sont interpolées entre les extrémités et
+`warning` le dit. Chaque checkpoint et chaque bout de segment reprend sa position géographique
+s'il en reste à moins de 300 m (sens inversé compris), sinon sa distance au départ (bornée) ;
+`unmatched` liste les noms de ceux qui ont été gardés ainsi.

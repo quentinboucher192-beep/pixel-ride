@@ -1,15 +1,18 @@
 // Lecteur commun au direct et aux replays : trace, chronologie recalculée côté client,
 // WebSocket (direct), curseur de rembobinage et lecture accélérée.
 import {
+  LiveEngine,
   TimelineBuilder,
   decodeProfile,
   decodeTrack,
+  planRide,
   type ChatMessage,
   type CheckpointPass,
   type Checkpoint,
   type CompactProfile,
   type CompactTrack,
   type ControlEvent,
+  type EngineEvent,
   type LiveStats,
   type RouteProfile,
   type Segment,
@@ -125,7 +128,20 @@ export class Player {
   private listeners = new Set<() => void>();
   private toastId = 0;
 
-  private constructor(data: SessionResponse, track: TrackResponse) {
+  // Simulation (aucun échange avec le serveur : points générés et rejoués ici)
+  readonly isSim: boolean;
+  /** Vitesse du cycliste virtuel sur le plat (km/h). */
+  simFlatKmh = 25;
+  /** Horloge de la simulation en pause (le temps simulé ne s'écoule plus). */
+  simHeld = false;
+  private simAll: TrackPoint[] = [];
+  private simIndex = 0;
+  private simT = 0;
+  private simEngine: LiveEngine | null = null;
+  private simRaf = 0;
+  private simLastFrame = 0;
+
+  private constructor(data: SessionResponse, track: TrackResponse | null) {
     this.session = data.session;
     this.route = data.route;
     this.profile = decodeProfile(data.profile);
@@ -137,10 +153,152 @@ export class Player {
     this.summary = data.summary;
     this.passes = data.summary?.passes ?? [];
     this.isLive = this.status === 'live' || this.status === 'paused';
+    this.isSim = track === null;
     this.mode = this.isLive ? 'live' : 'replay';
     this.timeline = this.newTimeline();
-    this.addTrack(track);
+    if (track) this.addTrack(track);
     this.cursor = this.isLive ? this.endT : this.startT;
+  }
+
+  /** Direct simulé sur un parcours : cycliste virtuel, temps accéléré, rien n'est envoyé. */
+  static async simulate(slug: string): Promise<Player> {
+    const d = await api<{ route: RouteInfo; profile: CompactProfile; checkpoints: Checkpoint[]; segments: Segment[] }>(
+      `/api/routes/${encodeURIComponent(slug)}`,
+    );
+    const now = Date.now();
+    const session: SessionInfo = { id: 'simulation', routeId: d.route.id, routeSlug: d.route.slug, routeName: d.route.name, status: 'live', startedAt: now, endedAt: null };
+    const p = new Player(
+      {
+        session,
+        summary: null,
+        route: d.route,
+        profile: d.profile,
+        checkpoints: d.checkpoints,
+        segments: d.segments,
+        settings: { pauseSpeedKmh: 3, pauseDelayS: 20, riderName: 'Cycliste virtuel' },
+      },
+      null,
+    );
+    p.speed = 60;
+    p.startSim();
+    return p;
+  }
+
+  /** (Re)lance la simulation depuis le départ, à la vitesse simFlatKmh. */
+  startSim(flatKmh = this.simFlatKmh) {
+    if (!this.isSim) return;
+    cancelAnimationFrame(this.simRaf);
+    cancelAnimationFrame(this.raf);
+    this.simFlatKmh = flatKmh;
+    const t0 = Date.now();
+    this.simAll = planRide(this.profile, this.checkpoints, t0, { flatKmh, seed: t0 >>> 0 });
+    this.simIndex = 0;
+    this.simT = t0;
+    this.simHeld = false;
+    this.simEngine = new LiveEngine(this.profile, this.checkpoints, this.segments, this.engineSettings);
+    this.points = [];
+    this.passes = [];
+    this.toasts = [];
+    this.summary = null;
+    this.liveStats = null;
+    this.status = 'live';
+    this.mode = 'live';
+    this.playing = false;
+    this.connected = true;
+    this.timeline = this.newTimeline();
+    this.feedSim();
+    this.cursor = this.endT;
+    sfx.start();
+    this.simLastFrame = performance.now();
+    this.simRaf = requestAnimationFrame(this.simTick);
+    this.emit();
+  }
+
+  /** Suspend ou reprend l'écoulement du temps simulé. */
+  toggleSimHold() {
+    this.simHeld = !this.simHeld;
+    this.emit();
+  }
+
+  private simTick = (now: number) => {
+    if (this.closed || !this.stillLive) return;
+    const dt = Math.min(250, now - this.simLastFrame);
+    this.simLastFrame = now;
+    if (!this.simHeld) {
+      this.simT += dt * this.speed;
+      this.feedSim();
+      if (this.mode === 'live') this.cursor = this.endT;
+      this.emit();
+    }
+    if (this.stillLive) this.simRaf = requestAnimationFrame(this.simTick);
+  };
+
+  /** « Reçoit » les points simulés jusqu'à l'horloge de la simulation. */
+  private feedSim() {
+    const engine = this.simEngine!;
+    const batch: TrackPoint[] = [];
+    while (this.simIndex < this.simAll.length && (this.simAll[this.simIndex].t <= this.simT || this.simIndex === 0)) {
+      const p = this.simAll[this.simIndex++];
+      batch.push(p);
+      for (const ev of engine.push(p)) this.onSimEvent(ev);
+    }
+    if (!batch.length) return;
+    this.addPoints(batch, true);
+    this.timeline.finish(Infinity);
+    this.liveStats = engine.stats();
+    this.statsClientAt = Date.now();
+    if (this.simIndex >= this.simAll.length) {
+      const st = engine.stats();
+      this.status = 'finished';
+      this.summary = {
+        distM: st?.distDoneM ?? 0,
+        elapsedS: st?.elapsedS ?? 0,
+        movingS: st?.movingS ?? 0,
+        pauseS: st?.pauseS ?? 0,
+        pauseCount: st?.pauseCount ?? 0,
+        avgMovingKmh: st?.avgMovingKmh ?? 0,
+        avgTotalKmh: st?.avgTotalKmh ?? 0,
+        maxSpeedKmh: st?.maxSpeedKmh ?? 0,
+        gainDoneM: st?.gainDoneM ?? 0,
+        arrived: st?.arrived ?? false,
+        passes: [...engine.passes],
+        segments: [...engine.results],
+        messagesCount: 0,
+      };
+      this.timeline.finish(this.endT);
+      this.mode = 'replay';
+      this.cursor = this.endT;
+      this.toast('SIMULATION TERMINÉE', 'cp');
+      sfx.clear();
+    }
+  }
+
+  private onSimEvent(ev: EngineEvent) {
+    switch (ev.type) {
+      case 'checkpoint':
+        this.passes.push(ev.pass);
+        this.toast(`SAVE POINT : ${ev.pass.name}`, 'cp');
+        sfx.checkpoint();
+        break;
+      case 'segment_start':
+        this.toast(ev.kind === 'boss' ? `BOSS : ${ev.name} !` : `SEGMENT : ${ev.name}`, ev.kind === 'boss' ? 'warn' : 'info');
+        if (ev.kind === 'boss') sfx.warn();
+        break;
+      case 'segment_end':
+        this.toast(`${ev.result.name} bouclé`, 'info');
+        break;
+      case 'pause':
+        sfx.pause();
+        break;
+      case 'resume':
+        sfx.resume();
+        break;
+      case 'off_route':
+        this.toast(ev.on ? 'HORS PISTE !' : 'De retour sur le parcours', ev.on ? 'warn' : 'info');
+        break;
+      default:
+        break;
+    }
   }
 
   static async load(sessionId: string): Promise<Player> {
@@ -167,6 +325,7 @@ export class Player {
   destroy() {
     this.closed = true;
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.simRaf);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close(1000);

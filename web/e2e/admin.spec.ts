@@ -1,0 +1,119 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { ADMIN_PASSWORD, adminLogin, demoGpx } from './helpers';
+
+// Éditeur de parcours : profil au survol, montée repérée, export GPX, modification du tracé ;
+// puis mode simulation du site. Parcours dédié, supprimé à la fin.
+test.describe.serial('éditeur de parcours et simulation', () => {
+  let routeId = '';
+  let cookie = '';
+
+  test.beforeAll(async ({ request, baseURL }) => {
+    cookie = await adminLogin(request, baseURL!);
+    const res = await request.post('/api/admin/routes', {
+      headers: { Origin: baseURL!, Cookie: cookie },
+      multipart: { name: 'Éditeur e2e', description: '', color: '#2ec4b6', file: { name: 'boucle.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(demoGpx()) } },
+    });
+    expect(res.status()).toBe(201);
+    routeId = (await res.json()).route.id;
+  });
+
+  test.afterAll(async ({ request, baseURL }) => {
+    if (routeId) await request.delete(`/api/admin/routes/${routeId}`, { headers: { Origin: baseURL!, Cookie: cookie } });
+  });
+
+  const openEditor = async (page: Page) => {
+    await page.goto('/admin/');
+    await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
+    await page.getByRole('button', { name: 'CONNEXION' }).click();
+    await page.goto(`/admin/#/routes/${routeId}`);
+    await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
+  };
+
+  test('profil : km, altitude et pente sous la souris ; montée repérée sur le profil', async ({ page }) => {
+    await openEditor(page);
+    const profile = page.locator('.admin-profile canvas');
+    await profile.scrollIntoViewIfNeeded();
+    const box = (await profile.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.37, box.y + box.height / 2);
+    const tip = page.locator('.profile-tip');
+    await expect(tip).toBeVisible();
+    await expect(tip).toHaveText(/^km 4,\d\d · \d+\sm · \+\d+,\d\s%$/);
+    // L'infobulle reste entière dans le cadre, même au bord droit.
+    await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+    const tb = (await tip.boundingBox())!;
+    expect(tb.x + tb.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    await page.mouse.move(box.x + box.width / 2, box.y - 40);
+    await expect(tip).toBeHidden();
+
+    // Montée proposée : VOIR la repère (début / fin) sous le profil.
+    const climbs = page.locator('section', { has: page.getByRole('heading', { name: 'MONTÉES PROPOSÉES' }) });
+    await climbs.getByRole('button', { name: 'VOIR' }).first().click();
+    const caption = page.locator('.focus-caption');
+    await expect(caption).toContainText(/début km [23],\d\d · fin km [56],\d\d/);
+    await caption.getByRole('button', { name: 'Ne plus mettre en évidence' }).click();
+    await expect(caption).toBeHidden();
+  });
+
+  test('export GPX du parcours', async ({ page }) => {
+    await openEditor(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'EXPORTER EN GPX' }).click()]);
+    expect(download.suggestedFilename()).toBe('editeur-e2e.gpx');
+    const xml = readFileSync((await download.path())!, 'utf8');
+    expect(xml).toContain('<trk><name>Éditeur e2e</name>');
+    expect(xml.match(/<trkpt /g)?.length).toBe(480);
+  });
+
+  test('modifier le tracé : garder une portion, annuler / rétablir, déplacer un point, enregistrer', async ({ page }) => {
+    await openEditor(page);
+    await page.getByRole('button', { name: 'MODIFIER LE TRACÉ' }).click();
+    await expect(page.getByRole('heading', { name: 'TRACÉ · Éditeur e2e' })).toBeVisible();
+    const profile = page.locator('.admin-profile canvas');
+    await profile.scrollIntoViewIfNeeded();
+    const box = (await profile.boundingBox())!;
+    await page.mouse.move(box.x + 3, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.getByRole('heading', { name: /^PORTION · km 0,\d\d → [56],\d\d$/ })).toBeVisible();
+    await page.getByRole('button', { name: 'GARDER SEULEMENT CETTE PORTION' }).click();
+    const stats = page.locator('p.muted', { hasText: 'maintenant' });
+    await expect(stats).toContainText(/maintenant : [56],\d\skm/);
+    await page.getByRole('button', { name: 'ANNULER', exact: true }).click();
+    await expect(stats).toContainText(/maintenant : 12,0\skm/);
+    await page.keyboard.press('Control+y');
+    await expect(stats).toContainText(/maintenant : [56],\d\skm/);
+
+    // Une poignée tirée de 60 px : le tracé s'allonge.
+    const before = (await stats.textContent())!;
+    await page.locator('.admin-map').scrollIntoViewIfNeeded();
+    const handle = page.locator('.track-handle:not(.ghost)').nth(3);
+    const hb = (await handle.boundingBox())!;
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb.x + 60, hb.y + 60, { steps: 6 });
+    await page.mouse.up();
+    await expect(stats).not.toHaveText(before);
+
+    // La distance affichée avant l'enregistrement est celle du parcours enregistré.
+    const shown = /maintenant : (\d+,\d)/.exec((await stats.textContent())!)![1];
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'ENREGISTRER LE TRACÉ' }).click();
+    // Retour à l'éditeur ; l'altitude des points déplacés n'a pas pu être demandée (pas d'Internet en test).
+    await expect(page.locator('.ok-box')).toContainText('Tracé enregistré.');
+    await expect(page.locator('.ok-box')).toContainText('interpolée');
+    await expect(page.locator('p.muted').first()).toContainText(new RegExp(`^${shown}\\skm`));
+  });
+
+  test('mode simulation : direct simulé en temps accéléré jusqu’à l’arrivée', async ({ page }) => {
+    await page.goto('/routes/editeur-e2e');
+    await page.getByRole('link', { name: '▶ SIMULER UN DIRECT' }).click();
+    await expect(page).toHaveURL(/\/simulation\/editeur-e2e$/);
+    await expect(page.locator('.chip', { hasText: 'SIMULATION' })).toBeVisible();
+    await expect(page.locator('[data-hud=speed]')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'SIMULATION' })).toBeVisible();
+    await page.getByRole('button', { name: '×300' }).click();
+    await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'REJOUER UNE SIMULATION' })).toBeVisible();
+  });
+});

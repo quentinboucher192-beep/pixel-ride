@@ -18,6 +18,21 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   **● ENREGISTRER**, enregistrement robuste (écran éteint, hors réseau), partage du lien du direct,
   messages des amis en notifications, relayées sur la **montre Garmin** par Garmin Connect.
 
+## Nouveautés de l'éditeur et du site
+
+- **Profil de l'éditeur** : au survol (ou flèches du clavier), km, altitude et pente sous le curseur,
+  avec le point correspondant sur la carte. « VOIR » sur une montée proposée ou un segment la repère
+  sur le profil et la carte (début et fin) et zoome dessus.
+- **Modifier le tracé** (admin) : déplacer des points (poignées), ajouter un virage, prolonger le
+  départ ou l'arrivée, supprimer / garder / redessiner une portion choisie sur le profil, inverser le
+  sens, annuler / rétablir (Ctrl+Z / Ctrl+Y). À l'enregistrement, l'altitude des portions modifiées
+  est complétée et checkpoints et segments sont recalés.
+- **Exporter en GPX** : trace et checkpoints (bouton dans l'éditeur et la liste des parcours).
+- **Mode simulation** : `/simulation/<slug>` (bouton « SIMULER UN DIRECT » sur la page d'un parcours) :
+  un cycliste virtuel roule le parcours en temps accéléré (×1 à ×300) dans le vrai lecteur du direct
+  (HUD, checkpoints, segments, pauses, rembobinage). Tout se passe dans le navigateur, rien n'est
+  envoyé ni diffusé.
+
 ## Démarrage rapide (local)
 
 ```bash

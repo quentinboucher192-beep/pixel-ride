@@ -187,6 +187,20 @@ function App() {
       />
     );
   }
+  const sim = /^\/simulation\/([A-Za-z0-9_-]+)\/?$/.exec(path);
+  if (sim) {
+    return (
+      <PlayerScreen
+        key={`sim-${sim[1]}`}
+        sessionId=""
+        simulateSlug={sim[1]}
+        messagesEnabled={false}
+        turnstileSiteKey={null}
+        shareUrl={null}
+        backLink={{ label: '◀ PARCOURS', onClick: () => navigate(`/routes/${sim[1]}`) }}
+      />
+    );
+  }
   const route = /^\/routes\/([A-Za-z0-9_-]+)\/?$/.exec(path);
   if (route) return <RoutePage slug={route[1]} />;
   if (path === '/niveaux' || path === '/niveaux/') return <LevelsPage />;

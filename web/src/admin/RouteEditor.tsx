@@ -17,11 +17,13 @@ import {
   type Segment,
   type SegmentKind,
 } from '@pixel-ride/shared';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
-import { EditorMap } from './EditorMap';
+import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect } from './ProfileSelect';
+import { TrackEditor } from './TrackEditor';
+import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { adminApi, Field, useAction, useLoad, val } from './ui';
 
 interface EditorData {
@@ -35,6 +37,17 @@ interface EditorData {
 const SEGMENT_DEFAULT_COLORS: Record<SegmentKind, string> = { montee: '#ff9f1c', descente: '#2ec4b6', plat: '#9be564', boss: '#ff3864' };
 
 type Tool = 'none' | 'checkpoint' | 'segment';
+
+/** Portion repérée sur le profil et la carte (montée proposée ou segment). */
+interface Focus {
+  key: string;
+  title: string;
+  startM: number;
+  endM: number;
+  color: string;
+}
+
+const CLIMB_COLOR = '#ffd23f';
 
 function km(m: number) {
   return (m / 1000).toFixed(2).replace('.', ',');
@@ -63,11 +76,52 @@ export function RouteEditor({ id }: { id: string }) {
   const [draftSeg, setDraftSeg] = useState<{ startM: number; endM: number } | null>(null);
   const [segForm, setSegForm] = useState<{ name: string; kind: SegmentKind; color: string }>({ name: '', kind: 'montee', color: SEGMENT_DEFAULT_COLORS.montee });
   const [rejected, setRejected] = useState<string[]>(() => loadRejected(id));
+  const [pinned, setPinned] = useState<Focus | null>(null);
+  const [hovered, setHovered] = useState<Focus | null>(null);
+  const [editingTrack, setEditingTrack] = useState(false);
+  const mapApi = useRef<EditorMapApi | null>(null);
+  const checkpoints = useMemo(() => (data ? [...data.checkpoints].sort((a, b) => a.distM - b.distM) : []), [data?.checkpoints]);
 
   if (error) return <div class="error-box">{error}</div>;
   if (!data || !profile || !matcher) return <div class="blink">CHARGEMENT…</div>;
   const route = data.route;
-  const checkpoints = [...data.checkpoints].sort((a, b) => a.distM - b.distM);
+
+  const focus = hovered ?? pinned;
+  const focusStats = focus ? segmentStats(profile, focus.startM, focus.endM) : null;
+  /** Survol ou focus clavier d'une ligne : aperçu ; clic sur « VOIR » : épinglé et zoom sur la carte. */
+  const focusHandlers = (f: Focus) => ({
+    onMouseEnter: () => setHovered(f),
+    onMouseLeave: () => setHovered(null),
+    onFocusIn: () => setHovered(f),
+    onFocusOut: () => setHovered(null),
+  });
+  const togglePin = (f: Focus) => {
+    if (pinned?.key === f.key) {
+      setPinned(null);
+      return;
+    }
+    setPinned(f);
+    mapApi.current?.fitRange(f.startM, f.endM);
+  };
+
+  if (editingTrack) {
+    return (
+      <TrackEditor
+        route={route}
+        profile={profile}
+        checkpoints={checkpoints}
+        onClose={async (saved) => {
+          setEditingTrack(false);
+          setPinned(null);
+          setHovered(null);
+          if (saved) {
+            act.setOk(saved);
+            await reload();
+          }
+        }}
+      />
+    );
+  }
 
   const onMapClick = (lat: number, lon: number) => {
     const d = matcher.global(lat, lon, null).dist;
@@ -130,6 +184,9 @@ export function RouteEditor({ id }: { id: string }) {
           ◀ PARCOURS
         </a>
         <h1 style={{ flex: '1 1 200px' }}>{route.name}</h1>
+        <a class="btn small blue" href={`/simulation/${route.slug}`} target="_blank" rel="noopener">
+          SIMULER UN DIRECT
+        </a>
       </div>
       <p class="muted">
         {fmtKm(route.distanceM)} · D+ {fmtMeters(route.gainM)} · D− {fmtMeters(route.lossM)} · alt. {fmtMeters(route.minEle)} → {fmtMeters(route.maxEle)}
@@ -143,6 +200,9 @@ export function RouteEditor({ id }: { id: string }) {
             </button>
             <button class={`btn small ${tool === 'segment' ? 'on' : 'secondary'}`} onClick={() => { setTool(tool === 'segment' ? 'none' : 'segment'); setDraftCp(null); setFirstClick(null); }} aria-pressed={tool === 'segment'}>
               + SEGMENT
+            </button>
+            <button class="btn small blue" onClick={() => setEditingTrack(true)}>
+              MODIFIER LE TRACÉ
             </button>
             <span class="tool-help">
               {tool === 'checkpoint' && 'Cliquez sur la carte : le point sera recalé sur le tracé.'}
@@ -158,6 +218,8 @@ export function RouteEditor({ id }: { id: string }) {
               segments={data.segments}
               draft={draftCp}
               draftRange={draftSeg}
+              highlight={focus ? { startM: focus.startM, endM: focus.endM, color: focus.color, labels: pinned?.key === focus.key } : null}
+              apiRef={mapApi}
               onClick={onMapClick}
               onMoveCheckpoint={(cp, distM) => void act.run(async () => {
                 await adminApi(`/checkpoints/${cp.id}`, { method: 'PATCH', body: { distM } });
@@ -166,8 +228,30 @@ export function RouteEditor({ id }: { id: string }) {
             />
           </div>
           <div class="admin-profile">
-            <ProfileSelect profile={profile} checkpoints={checkpoints} segments={data.segments} selection={draftSeg} onSelect={selectRange} />
+            <ProfileSelect
+              profile={profile}
+              checkpoints={checkpoints}
+              segments={data.segments}
+              selection={draftSeg}
+              highlight={focus}
+              onSelect={selectRange}
+              onHover={(d) => mapApi.current?.setHover(d)}
+            />
           </div>
+          {focus && focusStats && (
+            <div class="focus-caption" aria-live="polite">
+              <span class="swatch" style={{ background: focus.color }} />
+              <span class="grow">
+                <strong>{focus.title}</strong> · début km {km(focus.startM)} · fin km {km(focus.endM)} · {fmtDistance(focusStats.lengthM)} · D+{' '}
+                {fmtMeters(focusStats.gainM)} · moy. {fmtGrade(focusStats.avgGrade)} · max {fmtGrade(focusStats.maxGrade)}
+              </span>
+              {pinned && pinned.key === focus.key && (
+                <button class="btn small secondary" onClick={() => setPinned(null)} aria-label="Ne plus mettre en évidence">
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
 
           {draftCp && (
             <form class="panel accent stack" onSubmit={saveCheckpoint}>
@@ -270,20 +354,31 @@ export function RouteEditor({ id }: { id: string }) {
             <section class="panel stack">
               <h3>MONTÉES PROPOSÉES</h3>
               <div class="list">
-                {climbs.map((c) => (
-                  <div class="list-item" key={climbKey(c)}>
+                {climbs.map((c) => {
+                  const f: Focus = { key: `climb-${climbKey(c)}`, title: c.name, startM: c.startM, endM: c.endM, color: c.kind === 'boss' ? '#ff3864' : CLIMB_COLOR };
+                  return (
+                  <div class={`list-item${focus?.key === f.key ? ' focused' : ''}`} key={climbKey(c)} {...focusHandlers(f)}>
                     <span class="grow">
-                      <strong>{c.kind === 'boss' ? '☠ ' : ''}{c.name}</strong>
+                      <button class="link-btn" onClick={() => togglePin(f)} aria-pressed={pinned?.key === f.key} title="Voir sur le profil et la carte">
+                        <strong>{c.kind === 'boss' ? '☠ ' : ''}{c.name}</strong>
+                      </button>
                       <br />
                       <span class="muted">
                         km {km(c.startM)} → {km(c.endM)} · {fmtDistance(c.lengthM)} · D+ {fmtMeters(c.gainM)} · {fmtGrade(c.avgGrade)}
                       </span>
                     </span>
+                    <button class={`btn small ${pinned?.key === f.key ? 'on' : 'secondary'}`} onClick={() => togglePin(f)} aria-pressed={pinned?.key === f.key}>
+                      VOIR
+                    </button>
                     <button
                       class="btn small go"
                       disabled={act.busy}
                       onClick={async () => {
-                        if (await act.run(() => adminApi(`/routes/${route.id}/segments`, { body: { name: c.name, kind: c.kind, startM: c.startM, endM: c.endM } }), 'Montée ajoutée aux segments.')) void reload();
+                        if (await act.run(() => adminApi(`/routes/${route.id}/segments`, { body: { name: c.name, kind: c.kind, startM: c.startM, endM: c.endM } }), 'Montée ajoutée aux segments.')) {
+                          if (pinned?.key === f.key) setPinned(null);
+                          setHovered(null);
+                          void reload();
+                        }
                       }}
                     >
                       AJOUTER
@@ -294,12 +389,15 @@ export function RouteEditor({ id }: { id: string }) {
                         const next = [...rejected, climbKey(c)];
                         setRejected(next);
                         localStorage.setItem(rejectedKey(route.id), JSON.stringify(next));
+                        if (pinned?.key === f.key) setPinned(null);
+                        setHovered(null);
                       }}
                     >
                       REJETER
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -320,9 +418,20 @@ export function RouteEditor({ id }: { id: string }) {
             <div class="list">
               {[...data.segments]
                 .sort((a, b) => a.startM - b.startM)
-                .map((s) => (
-                  <SegmentRow key={s.id} seg={s} onChanged={reload} />
-                ))}
+                .map((s) => {
+                  const f: Focus = { key: `seg-${s.id}`, title: s.name, startM: s.startM, endM: s.endM, color: s.color };
+                  return (
+                    <SegmentRow
+                      key={`${s.id}-${s.startM}-${s.endM}`}
+                      seg={s}
+                      onChanged={reload}
+                      focused={focus?.key === f.key}
+                      pinned={pinned?.key === f.key}
+                      onPin={() => togglePin(f)}
+                      focusHandlers={focusHandlers(f)}
+                    />
+                  );
+                })}
             </div>
           </section>
         </div>
@@ -369,16 +478,15 @@ function RouteMeta({ route, onSaved }: { route: RouteCard; onSaved: () => Promis
         onSubmit={async (e) => {
           e.preventDefault();
           if (!file) return;
-          if (!confirm('Remplacer le tracé ? Les checkpoints et segments seront recalés à la même distance du départ.')) return;
+          if (!confirm('Remplacer le tracé ? Checkpoints et segments seront recalés sur le nouveau tracé (même endroit, ou même distance du départ s\'ils en sont loin).')) return;
           const form = new FormData();
           form.set('file', file);
-          let warning: string | null = null;
+          let result: TrackSaveResult | null = null;
           const ok = await act.run(async () => {
-            const res = await adminApi<{ warning: string | null }>(`/routes/${route.id}/gpx`, { method: 'PUT', form });
-            warning = res.warning;
+            result = await adminApi<TrackSaveResult>(`/routes/${route.id}/gpx`, { method: 'PUT', form });
           });
-          if (ok) {
-            act.setOk(warning ? `Tracé remplacé. ${warning}` : 'Tracé remplacé.');
+          if (ok && result) {
+            act.setOk(trackSavedText('Tracé remplacé.', result));
             await onSaved();
           }
         }}
@@ -390,6 +498,9 @@ function RouteMeta({ route, onSaved }: { route: RouteCard; onSaved: () => Promis
           <button class="btn small" type="submit" disabled={act.busy || !file}>
             REMPLACER LE TRACÉ
           </button>
+          <a class="btn small secondary" href={`/api/admin/routes/${route.id}/export.gpx`} download={`${route.slug}.gpx`}>
+            EXPORTER EN GPX
+          </a>
         </div>
       </form>
       <act.Feedback />
@@ -431,14 +542,28 @@ function CheckpointRow({ cp, onChanged }: { cp: Checkpoint; onChanged: () => Pro
   );
 }
 
-function SegmentRow({ seg, onChanged }: { seg: Segment; onChanged: () => Promise<void> }) {
+function SegmentRow({
+  seg,
+  onChanged,
+  focused,
+  pinned,
+  onPin,
+  focusHandlers,
+}: {
+  seg: Segment;
+  onChanged: () => Promise<void>;
+  focused: boolean;
+  pinned: boolean;
+  onPin: () => void;
+  focusHandlers: Record<string, () => void>;
+}) {
   const act = useAction();
   const [name, setName] = useState(seg.name);
   const [kind, setKind] = useState<SegmentKind>(seg.kind);
   const [color, setColor] = useState(seg.color);
   const dirty = name !== seg.name || kind !== seg.kind || color !== seg.color;
   return (
-    <div class="list-item">
+    <div class={`list-item${focused ? ' focused' : ''}`} {...focusHandlers}>
       <input type="color" style={{ width: '44px', flex: 'none' }} value={color} aria-label="Couleur" onInput={(e) => setColor(val(e))} />
       <input style={{ flex: '2 1 140px', width: 'auto' }} value={name} maxLength={60} aria-label="Nom du segment" onInput={(e) => setName(val(e))} />
       <select style={{ flex: '1 1 110px', width: 'auto' }} value={kind} aria-label="Type" onChange={(e) => setKind(val(e) as SegmentKind)}>
@@ -451,6 +576,9 @@ function SegmentRow({ seg, onChanged }: { seg: Segment; onChanged: () => Promise
       <span class="muted" style={{ flex: '3 1 200px' }}>
         km {km(seg.startM)} → {km(seg.endM)} · D+ {fmtMeters(seg.gainM)} · {fmtGrade(seg.avgGrade)} (max {fmtGrade(seg.maxGrade)})
       </span>
+      <button class={`btn small ${pinned ? 'on' : 'secondary'}`} onClick={onPin} aria-pressed={pinned}>
+        VOIR
+      </button>
       <button class="btn small go" disabled={!dirty || act.busy} onClick={async () => {
         if (await act.run(() => adminApi(`/segments/${seg.id}`, { method: 'PATCH', body: { name, kind, color } }))) await onChanged();
       }}>

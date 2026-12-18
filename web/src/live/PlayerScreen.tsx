@@ -27,6 +27,8 @@ export interface PlayerScreenProps {
   /** Accès refusé (jeton manquant ou périmé). */
   onForbidden?: () => void;
   backLink?: { label: string; onClick: () => void };
+  /** Mode simulation : cycliste virtuel sur ce parcours (identifiant d'URL), rien n'est envoyé. */
+  simulateSlug?: string;
 }
 
 let realMapModule: Promise<FunctionComponent<RealMapProps>> | null = null;
@@ -44,7 +46,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
     let cancelled = false;
     setPlayer(null);
     setError(null);
-    Player.load(props.sessionId)
+    (props.simulateSlug ? Player.simulate(props.simulateSlug) : Player.load(props.sessionId))
       .then((loaded) => {
         if (cancelled) loaded.destroy();
         else {
@@ -61,7 +63,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
       cancelled = true;
       p?.destroy();
     };
-  }, [props.sessionId]);
+  }, [props.sessionId, props.simulateSlug]);
 
   if (error) {
     return (
@@ -163,7 +165,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
     return () => removeEventListener('keydown', onKey);
   }, [player, prefs.view]);
 
-  const extraS = live && liveRun && !player.signalLost && player.statsClientAt ? Math.min(60, Math.max(0, (now - player.statsClientAt) / 1000)) : 0;
+  const extraS = live && liveRun && !player.isSim && !player.signalLost && player.statsClientAt ? Math.min(60, Math.max(0, (now - player.statsClientAt) / 1000)) : 0;
   const ageS = stats ? Math.max(0, (now - stats.t) / 1000) : null;
   const heading = stats && !stats.hidden ? stats.headingDeg : null;
   const distOnRoute = stats?.distOnRouteM ?? 0;
@@ -194,7 +196,9 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             </button>
           )}
           <div class="route-name">
-            {liveRun ? (
+            {player.isSim ? (
+              <span class="chip sun">SIMULATION</span>
+            ) : liveRun ? (
               <span class="nowrap">
                 <span class={`live-dot${live ? ' blink' : ''}`} aria-hidden="true" />
                 LIVE ·{' '}
@@ -277,7 +281,12 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               </div>
             )}
             <div class="banners">
-              {!live && <div class="banner replay">{liveRun ? 'REPLAY — ● LIVE pour revenir au direct' : 'REPLAY'}</div>}
+              {!live && (
+                <div class="banner replay">
+                  {liveRun ? (player.isSim ? 'RETOUR ARRIÈRE — ● LIVE pour revenir à la simulation' : 'REPLAY — ● LIVE pour revenir au direct') : 'REPLAY'}
+                </div>
+              )}
+              {live && player.isSim && player.simHeld && <div class="banner pause">SIMULATION SUSPENDUE</div>}
               {live && liveRun && player.signalLost ? (
                 <div class="banner lost">
                   SIGNAL PERDU…
@@ -329,13 +338,15 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
         <Hud
           stats={stats}
           weather={view.weather}
-          live={live && liveRun}
+          live={live && liveRun && !player.isSim}
+          sim={player.isSim}
           extraS={extraS}
           ageS={ageS}
           viewers={player.viewers}
           delayMin={player.delayMin}
         />
-        {player.isLive ? (
+        {player.isSim && <SimPanel player={player} />}
+        {player.isLive && !player.isSim ? (
           <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} />
         ) : (
           player.summary && (
@@ -347,10 +358,48 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             </div>
           )
         )}
-        {live && liveRun && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
+        {live && liveRun && !player.isSim && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
       </div>
 
       {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`PIXEL RIDE — ${player.route.name}`} onClose={() => setShare(false)} />}
     </div>
+  );
+}
+
+const SIM_SPEEDS = [15, 20, 25, 30, 35, 40];
+
+/** Réglages du mode simulation : suspendre le temps, vitesse du cycliste virtuel, recommencer. */
+function SimPanel({ player }: { player: Player }) {
+  const [kmh, setKmh] = useState(player.simFlatKmh);
+  const running = player.stillLive;
+  return (
+    <section class="panel stack" aria-label="Simulation">
+      <h3>SIMULATION</h3>
+      <p class="muted">
+        Un cycliste virtuel roule ce parcours en temps accéléré : ralenti en montée, arrêts aux ravitos et aux sommets. Rien n'est envoyé ni diffusé, c'est un aperçu de ce que
+        verront les spectateurs.
+      </p>
+      <p class="muted">Accélération du temps : boutons ×1 à ×300 sous l'écran.</p>
+      <div class="row">
+        <button class={`btn small ${player.simHeld ? 'on' : 'secondary'}`} disabled={!running} onClick={() => player.toggleSimHold()} aria-pressed={player.simHeld}>
+          {player.simHeld ? 'REPRENDRE' : 'SUSPENDRE'}
+        </button>
+      </div>
+      <label>
+        <span class="lbl">Vitesse sur le plat</span>
+        <select value={kmh} onChange={(e) => setKmh(Number((e.target as HTMLSelectElement).value))}>
+          {SIM_SPEEDS.map((v) => (
+            <option key={v} value={v}>
+              {v} km/h
+            </option>
+          ))}
+        </select>
+      </label>
+      <div class="row">
+        <button class="btn small go" onClick={() => player.startSim(kmh)}>
+          {running ? 'RECOMMENCER' : 'REJOUER UNE SIMULATION'}
+        </button>
+      </div>
+    </section>
   );
 }

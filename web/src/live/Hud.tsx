@@ -28,6 +28,8 @@ export interface HudProps {
   ageS: number | null;
   viewers: number | null;
   delayMin: number;
+  /** Mode simulation : l'heure affichée est celle de la simulation. */
+  sim?: boolean;
 }
 
 function Tile(props: { label: string; children: ComponentChildren; sub?: ComponentChildren; wide?: boolean; id?: string; color?: string }) {
@@ -64,7 +66,7 @@ function WindArrow({ deg }: { deg: number }) {
   );
 }
 
-export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin }: HudProps) {
+export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim }: HudProps) {
   if (!stats) {
     return (
       <div class="hud">
@@ -135,8 +137,8 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin }: H
       )}
       <Tile
         id="age"
-        label={live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
-        sub={live ? `${viewers ?? 0} spectateur${(viewers ?? 0) > 1 ? 's' : ''}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
+        label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
+        sub={sim ? 'simulation, rien n’est diffusé' : live ? `${viewers ?? 0} spectateur${(viewers ?? 0) > 1 ? 's' : ''}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
       >
         {live && ageS != null ? (ageS < 5 ? 'à l’instant' : fmtDuration(ageS)) : fmtClock(stats.t)}
       </Tile>

@@ -964,6 +964,94 @@ table.scores th.num {
   width: 100%;
   height: 100%;
 }
+.admin-profile canvas:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: -3px;
+}
+/* Infobulle du profil : placée par le code pour rester entière dans le cadre. */
+.profile-tip {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  padding: 1px 6px;
+  background: var(--night);
+  border: 2px solid var(--snow);
+  color: var(--snow);
+  font-family: var(--font-text);
+  font-size: 18px;
+  line-height: 1.1;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.profile-tip[hidden] {
+  display: none;
+}
+/* Légende de la portion mise en évidence sur le profil. */
+.focus-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 8px;
+  background: var(--night);
+  border: var(--px) solid var(--snow);
+  border-top: none;
+  font-size: 18px;
+}
+.focus-caption .grow {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.link-btn:focus-visible {
+  outline: 2px solid var(--sun);
+  outline-offset: 2px;
+}
+.list-item.focused {
+  border-color: var(--sun);
+}
+/* Éditeur de tracé : poignées à glisser et message sur la carte. */
+.track-handle {
+  background: var(--snow);
+  border: 3px solid var(--night);
+  box-sizing: border-box;
+  cursor: grab;
+}
+.track-handle.ghost {
+  background: var(--sun);
+  border-width: 2px;
+  opacity: 0.7;
+}
+.track-handle:hover {
+  background: var(--pink);
+  opacity: 1;
+}
+.map-note {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 24px;
+  z-index: 500;
+  padding: 4px 8px;
+  background: var(--night);
+  border: 2px solid var(--snow);
+  color: var(--snow);
+  font-size: 18px;
+  text-align: center;
+  pointer-events: none;
+}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));

@@ -20,8 +20,8 @@ export function cumulativeDistances(points: { lat: number; lon: number }[]): num
   return d;
 }
 
-/** Complète les altitudes manquantes par interpolation entre voisins connus. */
-function fillElevations(points: GpxPoint[], dist: number[]): number[] {
+/** Complète les altitudes manquantes par interpolation entre voisins connus (selon la distance). */
+export function interpolateElevations(points: GpxPoint[], dist: number[]): number[] {
   const known: number[] = [];
   const knownDist: number[] = [];
   points.forEach((p, i) => {
@@ -130,11 +130,12 @@ export function buildProfile(input: GpxPoint[], opts: BuildProfileOptions = {}):
   for (const p of input) {
     const last = pts[pts.length - 1];
     if (!last || haversine(last.lat, last.lon, p.lat, p.lon) > 0.5) pts.push(p);
-    else if (last.ele === undefined && p.ele !== undefined) last.ele = p.ele;
+    // Copie plutôt que modification : les points d'origine peuvent être partagés (historique de l'éditeur).
+    else if (last.ele === undefined && p.ele !== undefined) pts[pts.length - 1] = { ...last, ele: p.ele };
   }
   if (pts.length < 2) throw new Error('Parcours trop court.');
   const rawDist = cumulativeDistances(pts);
-  const rawEle = fillElevations(pts, rawDist);
+  const rawEle = interpolateElevations(pts, rawDist);
   const total = rawDist[rawDist.length - 1];
   if (total < 50) throw new Error('Parcours trop court (moins de 50 m).');
 
