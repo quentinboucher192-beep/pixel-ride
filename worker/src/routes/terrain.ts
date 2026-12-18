@@ -111,7 +111,15 @@ terrainRoutes.post('/roads', async (c) => {
         continue;
       }
       await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: 'application/json' } });
-      return new Response(buf, { headers: { ...headers, 'X-Cache': 'MISS', 'X-Overpass-Server': host } });
+      return new Response(buf, {
+        headers: {
+          ...headers,
+          'X-Cache': 'MISS',
+          'X-Overpass-Server': `${host} ${Math.round((Date.now() - t0) / 1000)}s`,
+          // Serveurs essayés avant (pour régler leur ordre).
+          'X-Overpass-Tries': encodeURIComponent(details.join(' | ')),
+        },
+      });
     } catch (e) {
       details.push(`${host} : ${e instanceof Error ? e.name : 'erreur'} après ${Math.round((Date.now() - t0) / 1000)} s`);
     }

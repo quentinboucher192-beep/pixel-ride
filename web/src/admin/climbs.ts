@@ -30,7 +30,7 @@ const ROAD_WAITS = [15, 30, 45, 60];
 
 export function progressText(p: ClimbProgress): string {
   if (p.step === 'routes') {
-    const head = `Routes OpenStreetMap : morceau ${Math.min(p.done + 1, p.total)} sur ${p.total}`;
+    const head = `Routes OpenStreetMap : ${p.done} morceaux reçus sur ${p.total}`;
     if (p.wait != null) return `${head}. Serveurs occupés : nouvel essai dans ${p.wait} s (essai ${p.attempt} sur ${ROAD_ATTEMPTS})…`;
     return `${head}…`;
   }
@@ -117,11 +117,21 @@ export async function searchClimbs(
   if (hit) return hit;
   const lines = routeQueryLines(profile);
   const data = emptyOsmData();
-  for (let i = 0; i < lines.length; i++) {
-    const progress = (wait?: number, attempt?: number) => onProgress({ step: 'routes', done: i, total: lines.length, wait, attempt });
-    progress();
-    mergeOverpass(data, await loadRoads(lines[i], streets, progress, signal));
-  }
+  // Trois morceaux à la fois : chaque réponse peut prendre une minute quand les serveurs sont chargés.
+  let nextLine = 0;
+  let received = 0;
+  const progress = (wait?: number, attempt?: number) => onProgress({ step: 'routes', done: received, total: lines.length, wait, attempt });
+  progress();
+  const fetcher = async () => {
+    while (nextLine < lines.length) {
+      const line = lines[nextLine++];
+      const json = await loadRoads(line, streets, progress, signal);
+      mergeOverpass(data, json);
+      received++;
+      progress();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, lines.length) }, fetcher));
   aborted(signal);
   const chains = chainRoads(data.roads);
   const dem = new TerrariumDem();

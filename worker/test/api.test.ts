@@ -851,7 +851,8 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
     // Rues des villes et villages sur demande : autre requête, autre cache.
     const withStreets = await api('/api/admin/terrain/roads', { method: 'POST', json: { line, streets: true }, headers: h });
     expect(withStreets.headers.get('X-Cache')).toBe('MISS');
-    expect(withStreets.headers.get('X-Overpass-Server')).toBe('overpass2.test');
+    expect(withStreets.headers.get('X-Overpass-Server')).toBe('overpass2.test 0s');
+    expect(decodeURIComponent(withStreets.headers.get('X-Overpass-Tries')!)).toBe('overpass1.test : HTTP 504 en 0 s (surcharge)');
     expect(queries()[queries().length - 1]).toContain('|residential|living_street)$');
   });
 
