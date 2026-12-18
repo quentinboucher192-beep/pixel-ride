@@ -165,7 +165,14 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
     return () => removeEventListener('keydown', onKey);
   }, [player, prefs.view]);
 
-  const extraS = live && liveRun && !player.isSim && !player.signalLost && player.statsClientAt ? Math.min(60, Math.max(0, (now - player.statsClientAt) / 1000)) : 0;
+  // Direct simulé par le serveur : le temps du cycliste virtuel avance `simFactor` fois plus vite.
+  const simFactor = player.isSim ? null : (player.session.simFactor ?? null);
+  const extraS =
+    live && liveRun && !player.isSim && !player.signalLost && player.statsClientAt
+      ? simFactor
+        ? Math.min(5, Math.max(0, (now - player.statsClientAt) / 1000)) * simFactor
+        : Math.min(60, Math.max(0, (now - player.statsClientAt) / 1000))
+      : 0;
   const ageS = stats ? Math.max(0, (now - stats.t) / 1000) : null;
   const heading = stats && !stats.hidden ? stats.headingDeg : null;
   const distOnRoute = stats?.distOnRouteM ?? 0;
@@ -206,6 +213,13 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             ) : (
               <span class="chip sun">REPLAY</span>
             )}{' '}
+            {simFactor && (
+              <>
+                <span class="chip sun" title="Cycliste virtuel lancé depuis l'administration">
+                  SIMULATION ×{simFactor}
+                </span>{' '}
+              </>
+            )}
             {player.route.name}
           </div>
           <button
@@ -340,6 +354,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           weather={view.weather}
           live={live && liveRun && !player.isSim}
           sim={player.isSim}
+          simFactor={simFactor}
           extraS={extraS}
           ageS={ageS}
           viewers={player.viewers}
@@ -379,7 +394,7 @@ function SimPanel({ player }: { player: Player }) {
         Un cycliste virtuel roule ce parcours en temps accéléré : ralenti en montée, arrêts aux ravitos et aux sommets. Rien n'est envoyé ni diffusé, c'est un aperçu de ce que
         verront les spectateurs.
       </p>
-      <p class="muted">Accélération du temps : boutons ×1 à ×300 sous l'écran.</p>
+      <p class="muted">Accélération du temps : liste VITESSE sous l'écran (×1 à ×1200).</p>
       <div class="row">
         <button class={`btn small ${player.simHeld ? 'on' : 'secondary'}`} disabled={!running} onClick={() => player.toggleSimHold()} aria-pressed={player.simHeld}>
           {player.simHeld ? 'REPRENDRE' : 'SUSPENDRE'}

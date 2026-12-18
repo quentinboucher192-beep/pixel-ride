@@ -28,8 +28,10 @@ export interface HudProps {
   ageS: number | null;
   viewers: number | null;
   delayMin: number;
-  /** Mode simulation : l'heure affichée est celle de la simulation. */
+  /** Aperçu simulé (sur ce PC) : l'heure affichée est celle de la simulation. */
   sim?: boolean;
+  /** Direct simulé diffusé par le serveur : accélération du temps (×N). */
+  simFactor?: number | null;
 }
 
 function Tile(props: { label: string; children: ComponentChildren; sub?: ComponentChildren; wide?: boolean; id?: string; color?: string }) {
@@ -66,7 +68,12 @@ function WindArrow({ deg }: { deg: number }) {
   );
 }
 
-export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim }: HudProps) {
+function spectators(n: number | null): string {
+  const v = n ?? 0;
+  return `${v} spectateur${v > 1 ? 's' : ''}`;
+}
+
+export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor }: HudProps) {
   if (!stats) {
     return (
       <div class="hud">
@@ -135,13 +142,19 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
           {fmtInt(stats.battery)} %
         </Tile>
       )}
-      <Tile
-        id="age"
-        label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
-        sub={sim ? 'simulation, rien n’est diffusé' : live ? `${viewers ?? 0} spectateur${(viewers ?? 0) > 1 ? 's' : ''}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
-      >
-        {live && ageS != null ? (ageS < 5 ? 'à l’instant' : fmtDuration(ageS)) : fmtClock(stats.t)}
-      </Tile>
+      {simFactor ? (
+        <Tile id="age" label="HEURE SIMULÉE" sub={`${spectators(viewers)} · temps ×${simFactor}`}>
+          {fmtClock(stats.t + (live ? extraS * 1000 : 0))}
+        </Tile>
+      ) : (
+        <Tile
+          id="age"
+          label={sim ? 'HEURE SIMULÉE' : live ? 'DERNIER POINT IL Y A' : 'INSTANT'}
+          sub={sim ? 'aperçu sur ce PC, rien n’est diffusé' : live ? `${spectators(viewers)}${delayMin ? ` · différé ${delayMin} min` : ''}` : 'instant affiché'}
+        >
+          {live && ageS != null ? (ageS < 5 ? 'à l’instant' : fmtDuration(ageS)) : fmtClock(stats.t)}
+        </Tile>
+      )}
       <div class="hud-tile wide" data-hud="checkpoint">
         <div class="lbl">PROCHAIN CHECKPOINT</div>
         {cp && !hidden ? (

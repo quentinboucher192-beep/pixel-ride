@@ -22,6 +22,7 @@ import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect } from './ProfileSelect';
+import { SimLive } from './SimLive';
 import { TrackEditor } from './TrackEditor';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { adminApi, Field, useAction, useLoad, val } from './ui';
@@ -184,8 +185,8 @@ export function RouteEditor({ id }: { id: string }) {
           ◀ PARCOURS
         </a>
         <h1 style={{ flex: '1 1 200px' }}>{route.name}</h1>
-        <a class="btn small blue" href={`/simulation/${route.slug}`} target="_blank" rel="noopener">
-          SIMULER UN DIRECT
+        <a class="btn small secondary" href={`/simulation/${route.slug}`} target="_blank" rel="noopener" title="Simulation visible seulement sur ce PC, rien n'est diffusé">
+          APERÇU SUR CE PC
         </a>
       </div>
       <p class="muted">
@@ -349,6 +350,7 @@ export function RouteEditor({ id }: { id: string }) {
 
         <div class="stack">
           <RouteMeta route={route} onSaved={reload} />
+          <SimLive routeId={route.id} routeName={route.name} distanceM={route.distanceM} />
 
           {climbs.length > 0 && (
             <section class="panel stack">

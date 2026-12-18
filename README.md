@@ -31,7 +31,17 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 - **Mode simulation** : `/simulation/<slug>` (bouton « SIMULER UN DIRECT » sur la page d'un parcours) :
   un cycliste virtuel roule le parcours en temps accéléré (×1 à ×300) dans le vrai lecteur du direct
   (HUD, checkpoints, segments, pauses, rembobinage). Tout se passe dans le navigateur, rien n'est
-  envoyé ni diffusé.
+  envoyé ni diffusé (« APERÇU SUR CE PC » dans l'éditeur).
+- **Simulation diffusée** (admin, panneau « SIMULER EN DIRECT » d'un parcours) : le serveur fait
+  rouler un cycliste virtuel (×1 à ×300) ; tout le site, sur n'importe quel PC ou téléphone, affiche
+  ce direct (mention SIMULATION ×N), exactement comme vos amis verront le vrai. Une vraie sortie
+  lancée depuis l'application l'arrête aussitôt. Terminée, elle rejoint les replays du parcours.
+- **Replays** : lecture ×1 à ×1200 ; l'admin connecté peut supprimer un replay depuis la page du
+  parcours (ou la page Sorties de l'administration).
+- **Altitude sur le profil du direct** : échelle d'altitude à gauche et altitude du cycliste au-dessus
+  de lui.
+- **Domaine** : https://quedeswatts.com (www. affiche le même site ; l'adresse workers.dev reste
+  valable pour l'application Android).
 
 ## Démarrage rapide (local)
 

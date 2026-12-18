@@ -32,6 +32,7 @@ interface RouteDetail {
   checkpoints: Checkpoint[];
   segments: Segment[];
   sessions: (SessionInfo & { summary: SessionSummary | null })[];
+  isAdmin?: boolean;
 }
 
 export function RoutePage({ slug }: { slug: string }) {
@@ -39,6 +40,22 @@ export function RoutePage({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [MapComp, setMapComp] = useState<FunctionComponent<RouteMapProps> | null>(null);
   const controls = useRef<ZoomControls | null>(null);
+
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const removeReplay = async (s: SessionInfo) => {
+    const what = s.simFactor ? 'cette simulation' : 'cette sortie';
+    if (!confirm(`Supprimer définitivement ${what} du ${fmtDate(s.startedAt)} (trace, messages, temps) ?`)) return;
+    setDeleting(s.id);
+    try {
+      await api(`/api/admin/sessions/${encodeURIComponent(s.id)}`, { method: 'DELETE', noToken: true });
+      setData((cur) => (cur ? { ...cur, detail: { ...cur.detail, sessions: cur.detail.sessions.filter((x) => x.id !== s.id) } } : cur));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setDeleting(null);
+    }
+  };
 
   useEffect(() => {
     setData(null);
@@ -145,11 +162,16 @@ export function RoutePage({ slug }: { slug: string }) {
 
             <section class="panel stack">
               <h2>SORTIES ET REPLAYS</h2>
-              {d.sessions.length === 0 && <div class="muted">Aucune sortie terminée visible sur ce parcours.</div>}
+              {d.sessions.length === 0 && <div class="muted">Aucune sortie terminée visible sur ce parcours (les simulations terminées apparaissent ici aussi).</div>}
               <div class="list">
                 {d.sessions.map((s) => (
                   <div class="list-item" key={s.id}>
                     <span class="grow">
+                      {s.simFactor ? (
+                        <>
+                          <span class="chip sun">SIMULATION</span>{' '}
+                        </>
+                      ) : null}
                       <strong>{fmtDate(s.startedAt)}</strong>
                       {s.summary && (
                         <span class="muted">
@@ -162,6 +184,11 @@ export function RoutePage({ slug }: { slug: string }) {
                     <a class="btn small go" {...linkProps(`/replay/${s.id}`)} style={{ textDecoration: 'none' }}>
                       ▶ REPLAY
                     </a>
+                    {d.isAdmin && (
+                      <button class="btn small danger" disabled={deleting === s.id} onClick={() => void removeReplay(s)}>
+                        SUPPRIMER
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

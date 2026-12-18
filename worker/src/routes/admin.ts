@@ -18,6 +18,7 @@ import { adminMode, logoutCookie, passwordLogin, requireAdmin } from '../lib/aut
 import {
   adminMessages,
   forgetProfile,
+  getActiveSession,
   getRoute,
   getSession,
   getSettings,
@@ -58,7 +59,9 @@ import {
   segmentPatchSchema,
   segmentSchema,
   settingsSchema,
+  simulationSchema,
 } from '../lib/schemas';
+import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
 
@@ -164,6 +167,30 @@ adminRoutes.put('/routes/:id/gpx', async (c) => {
   const form = await c.req.parseBody();
   const imported = await importGpx(c.env, form.file);
   return c.json(await replaceTrack(c.env, route, imported));
+});
+
+// ---------- Simulation diffusée ----------
+
+/**
+ * Lance un direct simulé sur ce parcours : le serveur fait rouler un cycliste virtuel en temps
+ * accéléré et le diffuse comme un vrai direct (prise de focus du site, lien d'invitation).
+ * Remplace une simulation en cours ; refusé pendant une vraie sortie.
+ */
+adminRoutes.post('/routes/:id/simulate', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, simulationSchema);
+  await stopActiveSimulation(c.env);
+  const active = await getActiveSession(c.env);
+  if (active) fail(409, `Un vrai direct est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
+  const s = await createLiveSession(c.env, route, body);
+  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
+});
+
+/** Direct en cours (vrai ou simulé), pour l'afficher dans l'admin. */
+adminRoutes.get('/live', async (c) => {
+  const s = await getActiveSession(c.env);
+  if (!s) return c.json({ session: null });
+  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) });
 });
 
 // ---------- Éditeur de tracé et export ----------

@@ -282,6 +282,8 @@ export interface SessionInfo {
   status: SessionStatus;
   startedAt: number;
   endedAt: number | null;
+  /** Direct simulé (cycliste virtuel) : accélération du temps ; absent ou null pour une vraie sortie. */
+  simFactor?: number | null;
 }
 
 export interface SessionSummary {

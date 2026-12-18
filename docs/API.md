@@ -176,6 +176,8 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | PUT | `/api/admin/routes/:id/track` | JSON `{ lat[], lon[], ele[] }` (2 à 200 000 points, `ele` à `null` pour un point ajouté ou déplacé, 12 Mo max) : nouveau tracé de l'éditeur. 409 pendant un direct sur ce parcours |
 | GET | `/api/admin/routes/:id/export.gpx` | GPX 1.1 du parcours (trace sans heures + checkpoints en `<wpt>`, type = libellé du checkpoint), `Content-Disposition: attachment; filename="<slug>.gpx"` |
 | DELETE | `/api/admin/routes/:id` | Supprime (refusé si un direct l'utilise) |
+| POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45 }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** (voir plus bas). Arrête la simulation en cours ; 409 pendant un vrai direct |
+| GET | `/api/admin/live` | `{ session: SessionInfo \| null, shareUrl? }` : direct en cours (vrai ou simulé) |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
 | PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |
 | DELETE | `/api/admin/checkpoints/:id` | |
@@ -195,6 +197,19 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | DELETE | `/api/admin/bans/:id` | |
 | GET | `/api/admin/settings` | `Settings` |
 | PUT | `/api/admin/settings` | `Settings` (partiel accepté) |
+
+**Direct simulé (`POST …/simulate`).** Le Durable Object de la session génère lui-même les points
+d'un cycliste virtuel (ralenti en montée, arrêts aux ravitos et aux sommets, même tirage après une
+éviction) et les « reçoit » au fil d'une horloge accélérée (`startedAt + (maintenant − startedAt) ×
+factor`), par lots toutes les 2 s (5 s à ×1), sans différé. C'est un direct comme un autre :
+`/api/state` passe en `live`, le WebSocket, les messages et le récapitulatif fonctionnent, et
+`SessionInfo.simFactor` vaut l'accélération (absent ou `null` pour une vraie sortie). Il ne contient
+aucune vraie position : il est visible sans jeton même si le direct est privé, et `shareUrl` est
+l'adresse du site. Les messages y sont marqués remis aussitôt. L'application ne le voit pas
+(`GET /api/device/session` → `null`, points refusés en 409) et un `POST /api/device/sessions`
+l'arrête (`aborted`) avant de démarrer la vraie sortie. Terminé, il rejoint les replays du parcours
+(`GET /api/routes/:slug`, avec `isAdmin` pour afficher la suppression) ; son STAGE CLEAR n'est
+affiché sur l'accueil qu'un quart d'heure.
 
 **Nouveau tracé (`PUT …/gpx` et `PUT …/track`).** Les altitudes manquantes sont demandées à
 l'API Elevation d'Open-Meteo (au plus 2 000 points, un tous les ~30 m des portions concernées),

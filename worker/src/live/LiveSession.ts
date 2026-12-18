@@ -5,6 +5,7 @@ import {
   inPrivacyZone,
   isValidLatLon,
   LiveEngine,
+  planRide,
   type ChatMessage,
   type Checkpoint,
   type ControlAction,
@@ -36,6 +37,8 @@ export interface LiveMeta {
   profileKey: string;
   startedAt: number;
   status: SessionStatus;
+  /** Direct simulé : le serveur génère lui-même les points d'un cycliste virtuel. */
+  sim?: { factor: number; flatKmh: number; seed: number };
 }
 
 export interface LiveConfig {
@@ -107,6 +110,9 @@ const WEATHER_MS = 5 * 60_000;
 const WEATHER_DIST = 3000;
 const AUTO_STOP_MS = 12 * 3600_000;
 const MAX_SPEED_MS = 120 / 3.6;
+/** Simulation : un lot de points toutes les 2 s (5 s à vitesse réelle), un point toutes les 4 s simulées. */
+const SIM_TICK_MS = 2000;
+const SIM_STEP_S = 4;
 
 const NOT_LIVE: RpcError = { error: "Cette session n'est pas (ou plus) en direct.", status: 410 };
 
@@ -160,6 +166,8 @@ export class LiveSession extends DurableObject<Env> {
   private st: LiveState = { ...DEFAULT_STATE };
   private weather: Weather | null = null;
   private lastPubHidden = false;
+  /** Sortie du cycliste virtuel (simulation), recalculée à l'identique après une éviction. */
+  private simPlan: TrackPoint[] | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -258,7 +266,21 @@ export class LiveSession extends DurableObject<Env> {
       status: m.status,
       startedAt: m.startedAt,
       endedAt: null,
+      simFactor: m.sim?.factor ?? null,
     };
+  }
+
+  /** Heure de la simulation : elle part du début du direct et avance `factor` fois plus vite. */
+  private simClock(now: number): number {
+    const m = this.meta!;
+    return m.startedAt + (now - m.startedAt) * (m.sim?.factor ?? 1);
+  }
+
+  /** Limite de diffusion : maintenant moins le différé, ou l'heure simulée (sans différé). */
+  private cutoff(now: number): number {
+    if (now === Infinity) return Number.MAX_SAFE_INTEGER;
+    if (this.meta?.sim) return this.simClock(now);
+    return now - Math.max(0, this.config.settings.broadcastDelayMin) * 60_000;
   }
 
   private viewers(): number {
@@ -331,8 +353,7 @@ export class LiveSession extends DurableObject<Env> {
 
   /** Diffuse aux spectateurs ce qui est devenu public (délai de diffusion éventuel). */
   private release(now: number) {
-    const delayMs = Math.max(0, this.config.settings.broadcastDelayMin) * 60_000;
-    const cutoff = now === Infinity ? Number.MAX_SAFE_INTEGER : now - delayMs;
+    const cutoff = this.cutoff(now);
     const pts = this.sql
       .exec<PointRow>('SELECT * FROM points WHERE t > ? AND t <= ? ORDER BY t', this.st.releasedPointT, cutoff)
       .toArray();
@@ -398,15 +419,24 @@ export class LiveSession extends DurableObject<Env> {
     this.st.syncedResults = this.engine.results.length;
   }
 
+  private alarmMs(): number {
+    const sim = this.meta?.sim;
+    if (!sim) return ALARM_MS;
+    return sim.factor <= 1 ? 5000 : SIM_TICK_MS;
+  }
+
   private async ensureAlarm() {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + this.alarmMs());
   }
 
   private async refreshWeather(now: number) {
     const last = this.engine.lastPoint;
     if (!last) return;
     const dist = this.engine.distanceDone;
-    if (now - this.st.lastWeatherAt < WEATHER_MS && dist - this.st.lastWeatherDist < WEATHER_DIST) return;
+    if (this.meta?.sim) {
+      // En temps accéléré, la distance défile vite : au plus une demande par minute réelle.
+      if (now - this.st.lastWeatherAt < 60_000) return;
+    } else if (now - this.st.lastWeatherAt < WEATHER_MS && dist - this.st.lastWeatherDist < WEATHER_DIST) return;
     this.st.lastWeatherAt = now;
     this.st.lastWeatherDist = dist;
     const w = await fetchWeather(this.env, last.lat, last.lon, last.t);
@@ -431,24 +461,36 @@ export class LiveSession extends DurableObject<Env> {
       this.kvSet('state', DEFAULT_STATE);
     }
     await this.ensureLoaded();
+    // Simulation : le cycliste virtuel est au départ dès le lancement.
+    if (this.meta?.sim) await this.feedSim(Date.now());
     await this.ensureAlarm();
     return { ok: true };
   }
 
   async points(batch: unknown[]): Promise<PointsResult | RpcError> {
     if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    if (this.meta.sim) return { error: 'Cette session est une simulation.', status: 409 };
     const now = Date.now();
+    const valid: TrackPoint[] = [];
+    let rejected = 0;
+    for (const raw of batch) {
+      const p = sanitizePoint(raw, now);
+      if (p) valid.push(p);
+      else rejected++;
+    }
+    const res = await this.ingest(valid, now);
+    const messages = await undeliveredMessages(this.env, this.meta.id);
+    return { ack: this.st.lastT, accepted: res.accepted, rejected: rejected + res.rejected, stats: this.engine.stats(), messages };
+  }
+
+  /** Enregistre des points valides (appareil ou cycliste virtuel), met à jour le moteur et diffuse. */
+  private async ingest(batch: TrackPoint[], now: number): Promise<{ accepted: number; rejected: number }> {
     let accepted = 0;
     let rejected = 0;
     let prev = this.engine.lastPoint;
     let rebuild = false;
     const zones = this.config.settings.privacyZones;
-    for (const raw of batch) {
-      const p = sanitizePoint(raw, now);
-      if (!p) {
-        rejected++;
-        continue;
-      }
+    for (const p of batch) {
       if (p.t <= this.st.lastT) continue; // déjà reçu : envoi idempotent
       if (prev) {
         const dt = (p.t - prev.t) / 1000;
@@ -489,8 +531,19 @@ export class LiveSession extends DurableObject<Env> {
     this.saveState();
     await this.ensureAlarm();
     this.ctx.waitUntil(this.refreshWeather(now));
-    const messages = await undeliveredMessages(this.env, this.meta.id);
-    return { ack: this.st.lastT, accepted, rejected, stats: this.engine.stats(), messages };
+    return { accepted, rejected };
+  }
+
+  /** Simulation : « reçoit » les points du cycliste virtuel jusqu'à l'heure simulée ; true à l'arrivée. */
+  private async feedSim(now: number): Promise<boolean> {
+    const m = this.meta!;
+    const sim = m.sim!;
+    this.simPlan ??= planRide(this.profile, this.config.checkpoints, m.startedAt, { flatKmh: sim.flatKmh, seed: sim.seed, stepS: SIM_STEP_S });
+    const plan = this.simPlan;
+    const clock = this.simClock(now);
+    const due = plan.filter((p) => p.t > this.st.lastT && p.t <= clock);
+    if (due.length) await this.ingest(due, now);
+    return this.st.lastT >= plan[plan.length - 1].t;
   }
 
   async control(action: ControlAction, tReq?: number | null): Promise<{ ok: true; status: SessionStatus } | RpcError> {
@@ -577,6 +630,7 @@ export class LiveSession extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.createTables();
     this.meta = null;
+    this.simPlan = null;
     this.st = { ...DEFAULT_STATE };
     return summary;
   }
@@ -590,7 +644,8 @@ export class LiveSession extends DurableObject<Env> {
       text: input.text,
       fromRider: input.fromRider,
       createdAt: now,
-      deliveredAt: input.fromRider ? now : null,
+      // Simulation : pas de téléphone, le message est tenu pour remis tout de suite.
+      deliveredAt: input.fromRider || this.meta.sim ? now : null,
     };
     await this.env.DB.prepare(
       'INSERT INTO messages (id, session_id, author, text, from_rider, created_at, delivered_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -735,6 +790,16 @@ export class LiveSession extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     if (!(await this.ensureLoaded()) || !this.meta) return;
     const now = Date.now();
+    if (this.meta.sim) {
+      if (await this.feedSim(now)) {
+        await this.finish('finished');
+        return;
+      }
+      this.release(now);
+      this.saveState();
+      await this.ctx.storage.setAlarm(now + this.alarmMs());
+      return;
+    }
     this.release(now);
     const delayMs = this.config.settings.broadcastDelayMin * 60_000;
     if (this.engine.isManualPause) {

@@ -38,13 +38,18 @@ function liveToken(c: Context<AppEnv>): string | undefined {
   return c.req.header('X-Live-Token') ?? c.req.query('k') ?? undefined;
 }
 
-/** Le visiteur peut-il voir cette session ? (public, admin ou jeton de partage) */
+/**
+ * Le visiteur peut-il voir cette session ? (public, admin ou jeton de partage)
+ * Une simulation ne contient aucune vraie position : tout le monde la voit, comme un vrai direct public.
+ */
 async function canSee(c: Context<AppEnv>, s: SessionRow, settings: Settings): Promise<{ ok: boolean; admin: boolean }> {
   const admin = !!(await identifyAdmin(c));
-  if (admin || settings.visibility === 'public') return { ok: true, admin };
+  if (admin || settings.visibility === 'public' || s.sim_factor != null) return { ok: true, admin };
   const token = liveToken(c);
   return { ok: !!token && (await safeEqual(token, s.share_token)), admin };
 }
+
+const SIM_STAGE_CLEAR_MS = 15 * 60_000;
 
 publicRoutes.get('/state', async (c) => {
   const [active, settings, admin] = await Promise.all([getActiveSession(c.env), getSettings(c.env), identifyAdmin(c)]);
@@ -58,7 +63,7 @@ publicRoutes.get('/state', async (c) => {
   };
   const token = liveToken(c);
   const tokenOk = async (s: SessionRow) =>
-    !!admin || settings.visibility === 'public' || (!!token && (await safeEqual(token, s.share_token)));
+    !!admin || settings.visibility === 'public' || s.sim_factor != null || (!!token && (await safeEqual(token, s.share_token)));
   if (active) {
     const ok = await tokenOk(active);
     return c.json({
@@ -69,8 +74,12 @@ publicRoutes.get('/state', async (c) => {
       ...base,
     });
   }
-  const last = await getLastFinishedSession(c.env);
-  if (last?.ended_at && Date.now() - last.ended_at < settings.stageClearHours * 3600_000 && (await tokenOk(last))) {
+  // Après une simulation, son STAGE CLEAR ne reste affiché qu'un quart d'heure (puis celui de la dernière vraie sortie).
+  const [lastReal, lastSim] = await Promise.all([getLastFinishedSession(c.env), getLastFinishedSession(c.env, true)]);
+  const now = Date.now();
+  const simFresh = lastSim?.ended_at && now - lastSim.ended_at < SIM_STAGE_CLEAR_MS && (!lastReal?.ended_at || lastSim.ended_at > lastReal.ended_at);
+  const last = simFresh ? lastSim : lastReal;
+  if (last?.ended_at && now - last.ended_at < settings.stageClearHours * 3600_000 && (await tokenOk(last))) {
     return c.json({ mode: 'stage_clear', session: sessionInfo(last), summary: sessionSummary(last), needsToken: false, ...base });
   }
   return c.json({ mode: 'idle', session: null, needsToken: false, ...base });
@@ -91,11 +100,12 @@ publicRoutes.get('/routes/:slug', async (c) => {
     getSettings(c.env),
     identifyAdmin(c),
   ]);
-  const showSessions = settings.visibility === 'public' || !!admin;
-  const sessions = showSessions
-    ? (await listSessions(c.env, route.id)).filter((s) => s.status === 'finished').map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }))
-    : [];
-  return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions });
+  // Replays : les vraies sorties si le direct est public (ou pour l'admin), les simulations terminées toujours.
+  const showReal = settings.visibility === 'public' || !!admin;
+  const sessions = (await listSessions(c.env, route.id))
+    .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
+    .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
+  return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, isAdmin: !!admin });
 });
 
 publicRoutes.get('/sessions/:id', async (c) => {

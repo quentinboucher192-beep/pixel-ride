@@ -42,6 +42,7 @@ export function SessionsPage() {
           return (
             <div class="list-item" key={s.id}>
               <span class={`chip ${st.cls}`}>{st.label}</span>
+              {s.simFactor != null && <span class="chip sun">SIMULATION ×{s.simFactor}</span>}
               <span class="grow">
                 <strong>{s.routeName}</strong> · {fmtDate(s.startedAt)}
                 {s.summary && (
@@ -96,7 +97,7 @@ export function SessionsPage() {
             </div>
           );
         })}
-        {data && data.sessions.length === 0 && <div class="muted">Aucune sortie : lancez un enregistrement depuis l'application.</div>}
+        {data && data.sessions.length === 0 && <div class="muted">Aucune sortie : lancez un enregistrement depuis l'application, ou une simulation depuis un parcours.</div>}
       </div>
     </>
   );

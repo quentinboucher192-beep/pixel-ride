@@ -48,18 +48,17 @@ export function Timeline({ player, t }: { player: Player; t: number }) {
         >
           {player.playing && player.dir === 1 ? '❚❚' : '▶'}
         </button>
-        <div class="row" role="group" aria-label="Vitesse de lecture">
-          {SPEEDS.map((s) => (
-            <button
-              key={s}
-              class={`btn small ${player.speed === s ? 'on' : 'secondary'}`}
-              onClick={() => player.setSpeed(s)}
-              aria-pressed={player.speed === s}
-            >
-              ×{s}
-            </button>
-          ))}
-        </div>
+        <label class="speed-pick">
+          <span class="lbl">VITESSE</span>
+          <select value={player.speed} onChange={(e) => player.setSpeed(Number((e.target as HTMLSelectElement).value))} aria-label="Vitesse de lecture" title="Vitesse de lecture">
+            {SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                ×{s}
+                {s === 1 ? ' (temps réel)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
         <span class="spacer" />
         {canLive && (
           <button class={`btn small ${live ? 'live' : 'secondary'}`} onClick={() => player.goLive()} title="Revenir au direct (L)" aria-pressed={live}>

@@ -85,7 +85,12 @@ Si le domaine est géré par Cloudflare, ajoutez dans `worker/wrangler.jsonc` :
 
 et renseignez `"PUBLIC_URL": "https://velo.exemple.fr"` dans `vars` (sert aux liens de partage
 envoyés à l'application), puis relancez `npm run deploy`. Cloudflare crée le certificat et
-l'enregistrement DNS.
+l'enregistrement DNS. Gardez `"workers_dev": true` si l'application utilise encore l'adresse
+`workers.dev`.
+
+Ce dépôt est configuré pour `quedeswatts.com` et `www.quedeswatts.com` (même site sur les deux).
+Pour renvoyer `www.` vers l'adresse sans `www.`, ajoutez dans le tableau de bord Cloudflare du
+domaine : **Rules → Redirect Rules → modèle « Redirect from WWW to root »**.
 
 ## 5. Protéger l'admin avec Cloudflare Access (recommandé)
 

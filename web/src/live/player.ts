@@ -59,8 +59,9 @@ interface TrackResponse {
   weather: Weather[];
 }
 
-export type Speed = 1 | 10 | 60 | 300;
-export const SPEEDS: Speed[] = [1, 10, 60, 300];
+/** Vitesse de lecture du replay (et accélération de l'aperçu simulé). */
+export type Speed = number;
+export const SPEEDS: Speed[] = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200];
 
 export interface Toast {
   id: number;
@@ -147,7 +148,7 @@ export class Player {
     this.profile = decodeProfile(data.profile);
     this.checkpoints = [...data.checkpoints].sort((a, b) => a.distM - b.distM);
     this.segments = data.segments;
-    this.riderName = data.settings.riderName;
+    this.riderName = data.session.simFactor ? 'Cycliste virtuel' : data.settings.riderName;
     this.engineSettings = { pauseSpeedKmh: data.settings.pauseSpeedKmh, pauseDelayS: data.settings.pauseDelayS };
     this.status = data.session.status;
     this.summary = data.summary;

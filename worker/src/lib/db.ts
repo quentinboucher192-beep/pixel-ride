@@ -155,6 +155,7 @@ export interface SessionRow {
   ended_at: number | null;
   summary_json: string | null;
   track_key: string | null;
+  sim_factor: number | null;
   route_slug: string;
   route_name: string;
 }
@@ -171,6 +172,7 @@ export function sessionInfo(s: SessionRow): SessionInfo {
     status: s.status,
     startedAt: s.started_at,
     endedAt: s.ended_at,
+    simFactor: s.sim_factor ?? null,
   };
 }
 
@@ -191,8 +193,10 @@ export async function getActiveSession(env: Env): Promise<SessionRow | null> {
   return env.DB.prepare(`${SESSION_SELECT} WHERE s.status IN ('live', 'paused') ORDER BY s.started_at DESC LIMIT 1`).first<SessionRow>();
 }
 
-export async function getLastFinishedSession(env: Env): Promise<SessionRow | null> {
-  return env.DB.prepare(`${SESSION_SELECT} WHERE s.status = 'finished' ORDER BY s.ended_at DESC LIMIT 1`).first<SessionRow>();
+export async function getLastFinishedSession(env: Env, sim = false): Promise<SessionRow | null> {
+  return env.DB.prepare(
+    `${SESSION_SELECT} WHERE s.status = 'finished' AND s.sim_factor IS ${sim ? 'NOT NULL' : 'NULL'} ORDER BY s.ended_at DESC LIMIT 1`,
+  ).first<SessionRow>();
 }
 
 export async function listSessions(env: Env, routeId?: string): Promise<SessionRow[]> {

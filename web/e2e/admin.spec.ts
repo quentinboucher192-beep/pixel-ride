@@ -112,8 +112,40 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(page.locator('.chip', { hasText: 'SIMULATION' })).toBeVisible();
     await expect(page.locator('[data-hud=speed]')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'SIMULATION' })).toBeVisible();
-    await page.getByRole('button', { name: '×300' }).click();
+    await page.getByLabel('Vitesse de lecture').selectOption('300');
     await expect(page.getByRole('heading', { name: /^RÉCAP/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'REJOUER UNE SIMULATION' })).toBeVisible();
+  });
+
+  test('simulation diffusée : lancée depuis l’admin, vue par un autre navigateur sans compte', async ({ page, browser, request, baseURL }) => {
+    await openEditor(page);
+    const panel = page.locator('section', { has: page.getByRole('heading', { name: 'SIMULER EN DIRECT' }) });
+    await panel.scrollIntoViewIfNeeded();
+    await panel.getByLabel('Accélération du temps').selectOption('60');
+    page.once('dialog', (d) => void d.accept());
+    await panel.getByRole('button', { name: 'LANCER LA SIMULATION' }).click();
+    await expect(panel.locator('.chip', { hasText: 'SIMULATION ×60' })).toBeVisible();
+
+    // Un autre « PC » : nouveau navigateur, ni cookie ni lien d'invitation.
+    const other = await browser.newContext();
+    const viewer = await other.newPage();
+    await viewer.goto('/');
+    await expect(viewer.locator('.live-head .chip', { hasText: 'SIMULATION ×60' })).toBeVisible();
+    await expect(viewer.locator('[data-hud=age] .lbl')).toHaveText('HEURE SIMULÉE');
+    const dist = viewer.locator('[data-hud=distance] .val');
+    await expect(dist).not.toHaveText(/—/);
+    const first = await dist.textContent();
+    await expect(dist).not.toHaveText(first!, { timeout: 15_000 });
+    await other.close();
+
+    // Arrêt depuis l'admin, puis suppression du replay pour laisser le site au repos.
+    page.once('dialog', (d) => void d.accept());
+    await panel.getByRole('button', { name: 'ARRÊTER LA SIMULATION' }).click();
+    await expect(panel.getByRole('button', { name: 'LANCER LA SIMULATION' })).toBeVisible();
+    const sessions = (await (await request.get('/api/admin/sessions', { headers: { Cookie: cookie } })).json()).sessions as { id: string; simFactor: number | null }[];
+    for (const s of sessions.filter((x) => x.simFactor != null)) {
+      expect((await request.delete(`/api/admin/sessions/${s.id}`, { headers: { Origin: baseURL!, Cookie: cookie } })).status()).toBe(200);
+    }
+    expect((await (await request.get('/api/state')).json()).mode).toBe('idle');
   });
 });

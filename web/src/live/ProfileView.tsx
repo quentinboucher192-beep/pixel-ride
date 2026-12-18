@@ -102,7 +102,7 @@ export function ProfileView(props: ProfileViewProps) {
 
   useEffect(draw);
 
-  return <canvas ref={canvasRef} role="img" aria-label="Profil d'altitude du parcours avec la position du cycliste." />;
+  return <canvas ref={canvasRef} role="img" aria-label="Profil d'altitude du parcours (altitudes à gauche) avec la position et l'altitude du cycliste." />;
 }
 
 function render(surface: PixelSurface, p: ProfileViewProps, v: View, phase: number) {
@@ -212,7 +212,46 @@ function render(surface: PixelSurface, p: ProfileViewProps, v: View, phase: numb
     pixelText(ctx, label, x, H - 6, C.mist);
   }
 
-  // Cycliste posé sur le terrain.
+  // Cycliste posé sur le terrain, son altitude au-dessus de lui.
   const rx = xAt(rider);
-  if (p.showRider !== false && rx > -10 && rx < W + 10) drawRiderSide(ctx, rx, Math.round(yAt(profileAt(prof, rider).ele)) + 1, phase);
+  const showRider = p.showRider !== false && rx > -10 && rx < W + 10;
+  type Box = { x: number; y: number; w: number; h: number };
+  const boxes: Box[] = [];
+  const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  let riderTag: { box: Box; label: string } | null = null;
+  if (showRider) {
+    const ry = Math.round(yAt(profileAt(prof, rider).ele));
+    const label = `${Math.round(profileAt(prof, rider).ele)} m`;
+    const w = pixelTextWidth(label) + 4;
+    const x = Math.max(0, Math.min(W - w, Math.round(rx) - Math.floor(w / 2)));
+    const y = Math.max(11, Math.min(H - 16, ry - 20));
+    riderTag = { box: { x, y, w, h: 7 }, label };
+    boxes.push(riderTag.box);
+  }
+
+  // Échelle d'altitude : quelques lignes pointillées, valeurs à gauche (sans recouvrir l'étiquette du cycliste).
+  const altStep = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((st) => ((bottom - top) * st) / (hi - lo) >= 16) ?? 2000;
+  for (let e = Math.ceil(lo / altStep) * altStep; e <= hi; e += altStep) {
+    const y = Math.round(yAt(e));
+    if (y < 12 || y > H - 12) continue;
+    const label = `${e} m`;
+    const box = { x: 0, y: y - 3, w: pixelTextWidth(label) + 3, h: 7 };
+    ctx.fillStyle = 'rgba(244, 244, 255, 0.28)';
+    for (let x = box.w + 1; x < W; x += 4) ctx.fillRect(x, y, 2, 1);
+    if (boxes.some((b) => overlaps(b, box))) continue;
+    boxes.push(box);
+    ctx.fillStyle = C.night;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    pixelText(ctx, label, 1, y - 2, C.mist);
+  }
+
+  if (showRider) {
+    drawRiderSide(ctx, rx, Math.round(yAt(profileAt(prof, rider).ele)) + 1, phase);
+    if (riderTag) {
+      const b = riderTag.box;
+      ctx.fillStyle = C.night;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      pixelText(ctx, riderTag.label, b.x + 2, b.y + 1, C.sun);
+    }
+  }
 }

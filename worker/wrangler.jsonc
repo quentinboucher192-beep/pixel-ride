@@ -4,9 +4,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
-  // Site servi sur <nom>.<sous-domaine>.workers.dev ; pas d'adresse de prévisualisation par version.
+  // Site servi sur quedeswatts.com (et www.), et toujours sur <nom>.<sous-domaine>.workers.dev
+  // (adresse configurée dans l'application Android) ; pas d'adresse de prévisualisation par version.
   "workers_dev": true,
   "preview_urls": false,
+  "routes": [
+    { "pattern": "quedeswatts.com", "custom_domain": true },
+    { "pattern": "www.quedeswatts.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
@@ -31,7 +36,7 @@
     { "name": "LOGIN_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }
   ],
   "vars": {
-    "PUBLIC_URL": "https://pixel-ride.xpg-licences-workersdev.workers.dev",
+    "PUBLIC_URL": "https://quedeswatts.com",
     "ACCESS_TEAM_DOMAIN": "",
     "ADMIN_EMAILS": "",
     "TURNSTILE_SITE_KEY": ""

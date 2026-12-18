@@ -82,6 +82,15 @@ export const controlSchema = z.object({ t: z.number().optional().nullable() }).o
 
 export const createSessionSchema = z.object({ routeId: z.string().min(1).max(100) });
 
+/** Simulation lancée depuis l'admin : accélération du temps et vitesse du cycliste virtuel. */
+export const SIM_FACTORS = [1, 10, 30, 60, 120, 300] as const;
+export const simulationSchema = z.object({
+  factor: z
+    .number()
+    .refine((v) => (SIM_FACTORS as readonly number[]).includes(v), { message: 'Accélération invalide (×1, ×10, ×30, ×60, ×120 ou ×300).' }),
+  flatKmh: z.number().min(10, 'Vitesse trop faible (10 km/h minimum).').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
+});
+
 export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });
 
 export const loginSchema = z.object({ password: z.string().min(1).max(200) });

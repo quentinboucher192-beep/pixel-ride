@@ -558,3 +558,90 @@ describe('direct', () => {
     await json(`/api/device/sessions/${sessionId}/stop`, { method: 'POST', headers: DEVICE });
   });
 });
+
+describe('simulation diffusée', () => {
+  it('déroule un direct simulé visible de tous, puis s’efface devant une vraie sortie', async () => {
+    const cookie = await adminCookie();
+    const route = (await createRoute(cookie, 'Col simulé')).body.route;
+    await json(`/api/admin/routes/${route.id}/checkpoints`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Ravito', kind: 'ravito', distM: 5000 },
+    });
+    // Direct privé (réglage par défaut) : la simulation reste pourtant visible sans jeton.
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { visibility: 'secret', broadcastDelayMin: 5, privacyZones: [] } });
+
+    expect((await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', json: { factor: 300, flatKmh: 25 } })).status).toBe(401);
+    expect((await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 7, flatKmh: 25 } })).status).toBe(400);
+    const sim = await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 300, flatKmh: 25 } });
+    expect(sim.status).toBe(201);
+    const sessionId = sim.body.session.id;
+    expect(sim.body.session.simFactor).toBe(300);
+    expect(sim.body.shareUrl).toBe('https://velo.test/');
+    expect((await json('/api/admin/live', { headers: adminHeaders(cookie) })).body.session.id).toBe(sessionId);
+
+    const state = await json('/api/state');
+    expect(state.body).toMatchObject({ mode: 'live', needsToken: false });
+    expect(state.body.session).toMatchObject({ id: sessionId, simFactor: 300 });
+
+    // L'application ne voit pas la simulation et ne peut pas y envoyer de points.
+    expect((await json('/api/device/session', { headers: DEVICE })).body.session).toBeNull();
+    const pts = ride(ROUTE, 6, Date.now() - 60_000, 0, 200);
+    expect((await json(`/api/device/sessions/${sessionId}/points`, { method: 'POST', headers: DEVICE, json: { points: pts } })).status).toBe(409);
+
+    const viewer = await openWs(`/api/live/${sessionId}/ws`);
+    const snap = await viewer.waitFor((m) => m.type === 'snapshot');
+    expect(snap.session.simFactor).toBe(300);
+
+    // Deux secondes réelles = dix minutes simulées à ×300 : le cycliste virtuel avance, puis arrive.
+    const ns = (env as any).LIVE as DurableObjectNamespace;
+    const stub = ns.get(ns.idFromName(sessionId));
+    const origNow = Date.now;
+    const t0 = origNow();
+    try {
+      Date.now = () => t0 + 2_000;
+      await runDurableObjectAlarm(stub);
+      const stats = await viewer.waitFor((m) => m.type === 'stats' && m.stats.distDoneM > 1000);
+      expect(stats.stats.distDoneM).toBeLessThan(10_000);
+      await viewer.waitFor((m) => m.type === 'point');
+      Date.now = () => t0 + 10 * 60_000;
+      await runDurableObjectAlarm(stub);
+    } finally {
+      Date.now = origNow;
+    }
+    const fin = await viewer.waitFor((m) => m.type === 'finished');
+    expect(fin.status).toBe('finished');
+    expect(fin.summary.distM).toBeGreaterThan(9500);
+    expect(fin.summary.arrived).toBe(true);
+    expect(fin.summary.pauseCount).toBeGreaterThanOrEqual(1); // arrêt au ravito
+
+    const after = await json('/api/state');
+    expect(after.body.mode).toBe('stage_clear');
+    expect(after.body.session).toMatchObject({ id: sessionId, simFactor: 300 });
+    expect((await json('/api/admin/live', { headers: adminHeaders(cookie) })).body.session).toBeNull();
+    // La simulation terminée rejoint les replays du parcours, même pour un visiteur sans jeton.
+    const page = await json(`/api/routes/${route.slug}`);
+    expect(page.body.isAdmin).toBe(false);
+    expect(page.body.sessions.map((s: Json) => s.id)).toEqual([sessionId]);
+    expect(page.body.sessions[0].simFactor).toBe(300);
+    const replay = decodeTrack((await json(`/api/sessions/${sessionId}/track`)).body.track);
+    expect(replay.length).toBeGreaterThan(100);
+    expect((await json(`/api/routes/${route.slug}`, { headers: adminHeaders(cookie) })).body.isAdmin).toBe(true);
+
+    // Une nouvelle simulation s'arrête dès que l'application lance une vraie sortie.
+    const sim2 = (await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 60, flatKmh: 30 } })).body.session.id;
+    const real = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    expect(real.status).toBe(201);
+    expect(real.body.session.id).not.toBe(sim2);
+    expect(real.body.session.simFactor ?? null).toBeNull();
+    expect((await json(`/api/sessions/${sim2}`, { headers: adminHeaders(cookie) })).body.session.status).toBe('aborted');
+    const blocked = await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: adminHeaders(cookie), json: { factor: 60, flatKmh: 25 } });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toContain('vrai direct');
+    await json(`/api/device/sessions/${real.body.session.id}/stop`, { method: 'POST', headers: DEVICE });
+
+    // L'admin peut supprimer un replay.
+    expect((await json(`/api/admin/sessions/${sessionId}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);
+    expect((await json(`/api/routes/${route.slug}`)).body.sessions.some((s: Json) => s.id === sessionId)).toBe(false);
+  });
+});

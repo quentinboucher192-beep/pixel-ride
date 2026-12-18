@@ -84,12 +84,19 @@ export function StageClear(props: {
   routeName: string;
   riderName: string;
   arrived: boolean;
+  /** Fin d'un direct simulé (cycliste virtuel). */
+  sim?: boolean;
   children?: ComponentChildren;
 }) {
   const { summary } = props;
   return (
     <div class="page stage-clear">
       <div class="panel accent stack">
+        {props.sim && (
+          <p class="center">
+            <span class="chip sun">SIMULATION</span>
+          </p>
+        )}
         <h1>{props.arrived ? 'STAGE CLEAR !' : 'FIN DE PARTIE'}</h1>
         <p class="center">
           {props.riderName} {props.arrived ? 'a bouclé' : 'a terminé sa sortie sur'} <strong>{props.routeName}</strong>.

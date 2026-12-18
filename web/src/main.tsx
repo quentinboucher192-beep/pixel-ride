@@ -105,7 +105,13 @@ function StageClearScreen({ state, onContinue }: { state: SiteState; onContinue:
   const s = state.session!;
   return (
     <main>
-      <StageClear summary={state.summary!} routeName={s.routeName} riderName={state.riderName} arrived={!!state.summary?.arrived}>
+      <StageClear
+        summary={state.summary!}
+        routeName={s.routeName}
+        riderName={s.simFactor ? 'Le cycliste virtuel' : state.riderName}
+        arrived={!!state.summary?.arrived}
+        sim={!!s.simFactor}
+      >
         <div class="row">
           <button class="btn go" onClick={() => navigate(`/replay/${s.id}`)}>
             ▶ VOIR LE REPLAY

@@ -676,6 +676,19 @@ label > span.lbl {
   color: var(--mist);
 }
 
+.timeline .speed-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-direction: row;
+  white-space: nowrap;
+}
+.timeline .speed-pick select {
+  width: auto;
+  min-width: 0;
+  padding: 2px 6px;
+}
+
 /* ---------- HUD ---------- */
 .hud {
   display: grid;

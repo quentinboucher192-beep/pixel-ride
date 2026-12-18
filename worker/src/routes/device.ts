@@ -15,21 +15,19 @@ import {
   type SessionRow,
 } from '../lib/db';
 import { controlSchema, createSessionSchema, pointsSchema, readJson, riderMessageSchema } from '../lib/schemas';
-import { cleanText, fail, newId, publicUrl, randomToken } from '../lib/util';
+import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
+import { cleanText, fail } from '../lib/util';
 import { liveStub } from './public';
 
 export const deviceRoutes = new Hono<AppEnv>();
 
 deviceRoutes.use('*', requireDevice);
 
-function shareUrl(env: AppEnv['Bindings'], reqUrl: string, s: SessionRow): string {
-  return `${publicUrl(env, reqUrl)}/live?k=${encodeURIComponent(s.share_token)}`;
-}
-
 async function liveSession(env: AppEnv['Bindings'], id: string): Promise<SessionRow> {
   const s = await getSession(env, id);
   if (!s) fail(404, 'Session introuvable.');
   if (s.status !== 'live' && s.status !== 'paused') fail(410, 'Cette session est terminée.');
+  if (s.sim_factor != null) fail(409, 'Cette session est une simulation.');
   return s;
 }
 
@@ -53,7 +51,7 @@ deviceRoutes.get('/routes/:id', async (c) => {
 
 deviceRoutes.get('/session', async (c) => {
   const s = await getActiveSession(c.env);
-  if (!s) return c.json({ session: null });
+  if (!s || s.sim_factor != null) return c.json({ session: null });
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token });
 });
 
@@ -61,6 +59,8 @@ deviceRoutes.post('/sessions', async (c) => {
   const { routeId } = await readJson(c, createSessionSchema);
   const route = await getRoute(c.env, routeId);
   if (!route) fail(404, 'Parcours introuvable.');
+  // Une vraie sortie arrête la simulation éventuellement en cours.
+  await stopActiveSimulation(c.env);
   const active = await getActiveSession(c.env);
   if (active) {
     if (active.route_id === route.id) {
@@ -68,31 +68,8 @@ deviceRoutes.post('/sessions', async (c) => {
     }
     fail(409, `Une session est déjà en cours sur « ${active.route_name} ».`, { session: sessionInfo(active) });
   }
-  const id = newId('s');
-  const token = randomToken(16);
-  const now = Date.now();
-  await c.env.DB.prepare('INSERT INTO sessions (id, route_id, status, share_token, started_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, route.id, 'live', token, now)
-    .run();
-  const [checkpoints, segments, settings] = await Promise.all([
-    listCheckpoints(c.env, route.id),
-    listSegments(c.env, route.id),
-    getSettings(c.env),
-  ]);
-  await liveStub(c.env, id).init(
-    {
-      id,
-      routeId: route.id,
-      routeSlug: route.slug,
-      routeName: route.name,
-      profileKey: route.profile_key,
-      startedAt: now,
-      status: 'live',
-    },
-    { settings, checkpoints, segments },
-  );
-  const s = (await getSession(c.env, id))!;
-  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: token }, 201);
+  const s = await createLiveSession(c.env, route);
+  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
 });
 
 deviceRoutes.post('/sessions/:id/points', async (c) => {
