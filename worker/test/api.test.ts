@@ -808,6 +808,32 @@ describe('image d’aperçu', () => {
   });
 });
 
+describe('météo du départ', () => {
+  it('réservée à l’admin : prévisions le long du parcours, gardées 30 minutes', async () => {
+    const cookie = await editorAdminCookie();
+    const created = await createRoute(cookie, 'Parcours météo');
+    expect(created.status).toBe(201);
+    const id = (created.body.route as { id: string }).id;
+    const url = `/api/admin/routes/${id}/forecast`;
+    expect((await json(url)).status).toBe(401);
+    const calls = () => (globalThis as unknown as { __forecastCalls?: number }).__forecastCalls ?? 0;
+    const before = calls();
+    const r = await json(url, { headers: adminHeaders(cookie) });
+    expect(r.status).toBe(200);
+    const f = r.body as { times: number[]; points: { distM: number }[]; wind: number[][]; prob: (number | null)[][] };
+    expect(f.times).toHaveLength(120);
+    expect(f.points.length).toBeGreaterThanOrEqual(2);
+    expect(f.points[0].distM).toBe(0);
+    expect(f.wind).toHaveLength(f.points.length);
+    expect(f.wind[0][0]).toBe(15);
+    expect(f.prob[0][0]).toBeNull();
+    expect(calls()).toBe(before + 1);
+    expect((await json(url, { headers: adminHeaders(cookie) })).status).toBe(200);
+    expect(calls()).toBe(before + 1);
+    expect((await json('/api/admin/routes/inconnu/forecast', { headers: adminHeaders(cookie) })).status).toBe(404);
+  });
+});
+
 describe('côtes enregistrées depuis l’éditeur', () => {
   const climb = (over: Record<string, unknown> = {}) => ({
     id: '45.10000,5.10000>45.11000,5.10000',

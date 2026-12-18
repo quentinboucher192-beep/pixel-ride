@@ -2,7 +2,10 @@ import {
   applySampledElevations,
   buildWindField,
   cumulativeDistances,
+  forecastPoints,
   gridPoints,
+  openMeteoForecastUrl,
+  parseOpenMeteoForecast,
   openMeteoUrl,
   openMeteoWindUrl,
   parseOpenMeteo,
@@ -10,6 +13,8 @@ import {
   sampleForElevation,
   HOUR_MS,
   type GpxPoint,
+  type RouteForecast,
+  type RouteProfile,
   type Weather,
   type WindField,
   type WindGridSpec,
@@ -150,4 +155,31 @@ export async function fetchWindField(env: Env, specs: WindGridSpec[], hourT: num
   });
   if (windInFlight.size > 200) windInFlight.delete(windInFlight.keys().next().value!);
   return p;
+}
+
+/**
+ * Prévisions heure par heure le long d'un parcours (pour choisir l'heure de départ), gardées 30 minutes
+ * par tracé : plusieurs ouvertures du panneau ne refont pas la demande.
+ */
+export async function fetchRouteForecast(env: Env, profileKey: string, profile: RouteProfile, now = Date.now()): Promise<RouteForecast | null> {
+  const slot = Math.floor(now / 1_800_000);
+  const key = `https://cache.pixel-ride.invalid/forecast/v1/${encodeURIComponent(profileKey)}/${slot}`;
+  const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+  const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
+  if (hit) return hit.json<RouteForecast>();
+  const points = forecastPoints(profile);
+  try {
+    const res = await fetch(openMeteoForecastUrl(base(env), points), { headers: { 'User-Agent': 'pixel-ride/1.0' }, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return null;
+    const forecast = parseOpenMeteoForecast(await res.json(), points, now);
+    if (!forecast) return null;
+    if (cache) {
+      await cache
+        .put(key, new Response(JSON.stringify(forecast), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } }))
+        .catch(() => undefined);
+    }
+    return forecast;
+  } catch {
+    return null;
+  }
 }

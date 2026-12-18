@@ -64,6 +64,7 @@ import {
   simulationSchema,
 } from '../lib/schemas';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
+import { fetchRouteForecast } from '../lib/openmeteo';
 import { createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
@@ -248,6 +249,15 @@ adminRoutes.get('/routes/:id/export.gpx', async (c) => {
       'Cache-Control': 'no-store',
     },
   });
+});
+
+// ---------- Météo du départ (prévisions le long du parcours, 5 jours) ----------
+
+adminRoutes.get('/routes/:id/forecast', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const forecast = await fetchRouteForecast(c.env, route.profile_key, await loadProfile(c.env, route.profile_key));
+  if (!forecast) fail(502, 'Le service de prévisions météo ne répond pas. Réessayez dans un moment.');
+  return c.json(forecast);
 });
 
 // ---------- Côtes enregistrées (éditeur seulement, jamais montrées aux visiteurs) ----------

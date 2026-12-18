@@ -1606,3 +1606,128 @@ table.admin th {
 .climbs-saved p {
   margin: 0;
 }
+
+/* ---------- Météo du départ ---------- */
+.forecast-panel h4 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fc-duration {
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fc-grid-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.fc-grid-help {
+  margin: 0;
+}
+.fc-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.fc-grid th {
+  font-weight: normal;
+  color: var(--mist);
+  padding: 0 1px;
+  white-space: nowrap;
+}
+/* Jour toujours visible quand la grille défile sur un petit écran. */
+.fc-grid th[scope='row'],
+.fc-grid thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--deep);
+  text-align: left;
+  padding-right: 6px;
+}
+.fc-grid td {
+  padding: 1px;
+}
+.fc-cell {
+  display: block;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--night);
+  font-family: var(--font-text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fc-cell[aria-pressed='true'] {
+  outline: 3px solid var(--snow);
+  outline-offset: -1px;
+}
+.fc-cell:focus-visible {
+  outline: 3px solid var(--sun);
+}
+.fc-s5 {
+  background: var(--green);
+  color: var(--night);
+}
+.fc-s4 {
+  background: #9be37a;
+  color: var(--night);
+}
+.fc-s3 {
+  background: var(--sun);
+  color: var(--night);
+}
+.fc-s2 {
+  background: var(--orange);
+  color: var(--night);
+}
+.fc-s1 {
+  background: var(--red);
+  color: var(--snow);
+}
+.fc-none {
+  background: var(--deep);
+  color: var(--mist);
+}
+.btn.fc-best {
+  border-color: var(--night);
+}
+.btn.fc-best[aria-pressed='true'] {
+  outline: 3px solid var(--snow);
+}
+.fc-verdict {
+  margin: 0;
+  padding: 6px 10px;
+  border: 3px solid var(--night);
+  overflow-wrap: anywhere;
+}
+.fc-table {
+  max-height: 360px;
+  overflow: auto;
+}
+.fc-table table.admin {
+  font-size: 17px;
+}
+.fc-table table.admin th,
+.fc-table table.admin td {
+  padding: 4px 5px;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+.fc-table table.admin td.fc-rain,
+.fc-table table.admin td.fc-wind {
+  white-space: normal;
+}
+.fc-arrow {
+  display: inline-block;
+  font-family: var(--font-symbol);
+}
+.fc-wind.fc-face {
+  color: #ff9a8a;
+}
+.fc-wind.fc-dos {
+  color: #8fbfff;
+}

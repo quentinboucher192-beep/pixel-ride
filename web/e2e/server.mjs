@@ -96,6 +96,27 @@ const meteo = createServer((req, res) => {
     const ok = q.get('LAYER') === 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES' && q.get('TILEMATRIXSET') === 'WGS84G';
     res.writeHead(ok ? 200 : 400, { 'Content-Type': 'image/x-bil;bits=32' });
     res.end(ok ? ignTile(Number(q.get('TILEMATRIX')), Number(q.get('TILECOL')), Number(q.get('TILEROW'))) : 'InvalidParameterValue');
+  } else if (req.url?.startsWith('/v1/forecast') && req.url.includes('forecast_days=')) {
+    // Prévisions sur 5 jours le long du parcours (une réponse par point) : sec et vent faible les 24 premières
+    // heures, puis pluie et fort vent d'ouest le lendemain, pour que les départs n'aient pas tous la même note.
+    const q = new URL(req.url, 'http://x').searchParams;
+    const n = (q.get('latitude') ?? '').split(',').length;
+    const t0 = Math.floor(Date.now() / 86_400_000) * 86_400;
+    const time = Array.from({ length: 120 }, (_, h) => t0 + h * 3600);
+    const bad = (t) => t * 1000 >= Date.now() + 24 * 3600_000 && t * 1000 < Date.now() + 48 * 3600_000;
+    const hourly = {
+      time,
+      temperature_2m: time.map((t) => (bad(t) ? 9 : 16)),
+      apparent_temperature: time.map((t) => (bad(t) ? 5 : 15)),
+      precipitation: time.map((t) => (bad(t) ? 2.5 : 0)),
+      precipitation_probability: time.map((t) => (bad(t) ? 90 : 5)),
+      weather_code: time.map((t) => (bad(t) ? 63 : 1)),
+      wind_speed_10m: time.map((t) => (bad(t) ? 35 : 8)),
+      wind_direction_10m: time.map(() => 270),
+      wind_gusts_10m: time.map((t) => (bad(t) ? 60 : 15)),
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(Array.from({ length: n }, () => ({ hourly }))));
   } else if (req.url?.startsWith('/v1/forecast') && req.url.includes('hourly=')) {
     // Grilles de vent : vent d'ouest qui forcit vers le nord (de 22 km/h au parcours).
     const q = new URL(req.url, 'http://x').searchParams;

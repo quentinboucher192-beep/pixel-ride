@@ -17,3 +17,4 @@ export * from './pixels';
 export * from './png';
 export * from './climbfinder';
 export * from './elevtile';
+export * from './forecast';

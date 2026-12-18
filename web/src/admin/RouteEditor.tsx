@@ -27,6 +27,7 @@ import type { RouteCard } from '../pages/Levels';
 import { SegmentSortBar, sortSegments, useSegmentSort } from '../pages/SegmentSort';
 import { AutoSegmentsPanel } from './AutoSegments';
 import { ClimbCard, ClimbsPanel } from './ClimbsPanel';
+import { ForecastPanel } from './ForecastPanel';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
@@ -92,6 +93,7 @@ export function RouteEditor({ id }: { id: string }) {
   const [segSort, setSegSort] = useSegmentSort('editeur');
   // Côtes autour du parcours : panneau ouvert, côtes affichées sur la carte, côte choisie.
   const [climbsOpen, setClimbsOpen] = useState(false);
+  const [forecastOpen, setForecastOpen] = useState(false);
   const [shownClimbs, setShownClimbs] = useState<FoundClimb[] | null>(null);
   const [climb, setClimb] = useState<FoundClimb | null>(null);
   const mapBox = useRef<HTMLDivElement>(null);
@@ -266,6 +268,14 @@ export function RouteEditor({ id }: { id: string }) {
             >
               CÔTES
             </button>
+            <button
+              class={`btn small ${forecastOpen ? 'on' : 'secondary'}`}
+              onClick={() => setForecastOpen(!forecastOpen)}
+              aria-pressed={forecastOpen}
+              title="Prévisions des 3 prochains jours le long du parcours, pour choisir l'heure de départ"
+            >
+              MÉTÉO
+            </button>
             <button class="btn small blue" onClick={() => setEditingTrack(true)}>
               MODIFIER LE TRACÉ
             </button>
@@ -321,6 +331,8 @@ export function RouteEditor({ id }: { id: string }) {
               )}
             </div>
           )}
+
+          {forecastOpen && <ForecastPanel routeId={route.id} profile={profile} onClose={() => setForecastOpen(false)} />}
 
           {climbsOpen && (
             <ClimbsPanel

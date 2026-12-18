@@ -191,6 +191,7 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | GET | `/api/admin/routes/:id/climbs` | Côtes enregistrées depuis l'éditeur : `{ savedAt, streets, stale, climbs: FoundClimb[] }` (`stale` : tracé modifié depuis) ; 404 s'il n'y en a pas. Jamais servies aux visiteurs |
 | PUT | `/api/admin/routes/:id/climbs` | `{ streets, climbs: FoundClimb[] }` (≤ 5000 côtes, 8 Mo) : remplace l'enregistrement (R2 `routes/<id>/climbs.json`, effacé avec le parcours) ; chaque champ est vérifié, les champs inconnus sont ignorés |
 | DELETE | `/api/admin/routes/:id/climbs` | Supprime l'enregistrement |
+| GET | `/api/admin/routes/:id/forecast` | Prévisions Open-Meteo sur 5 jours (heure par heure) en ≤ 40 points du parcours : `RouteForecast` (`times`, `points`, et par point température, ressenti, pluie, risque, temps, vent, direction, rafales) ; gardées 30 min en cache ; 502 si le service ne répond pas. Les notes de départ sont calculées dans la page (`departureForecast`) |
 | POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45 }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** (voir plus bas). Arrête la simulation en cours ; 409 pendant un vrai direct |
 | GET | `/api/admin/live` | `{ session: SessionInfo \| null, shareUrl? }` : direct en cours (vrai ou simulé) |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |

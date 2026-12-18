@@ -8,6 +8,27 @@ await applyD1Migrations(e.DB, e.TEST_MIGRATIONS);
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.startsWith('http://meteo.test/v1/forecast') && url.includes('forecast_days=')) {
+    // Prévisions sur 5 jours le long d'un parcours : vent d'ouest, 12 °C, sec (une réponse par point).
+    const g = globalThis as unknown as { __forecastCalls?: number };
+    g.__forecastCalls = (g.__forecastCalls ?? 0) + 1;
+    const q = new URL(url).searchParams;
+    const n = q.get('latitude')!.split(',').length;
+    const t0 = Math.floor(Date.now() / 86_400_000) * 86_400;
+    const time = Array.from({ length: 120 }, (_, h) => t0 + h * 3600);
+    const hourly = {
+      time,
+      temperature_2m: time.map(() => 12),
+      apparent_temperature: time.map(() => 10),
+      precipitation: time.map(() => 0),
+      precipitation_probability: time.map(() => null),
+      weather_code: time.map(() => 1),
+      wind_speed_10m: time.map(() => 15),
+      wind_direction_10m: time.map(() => 270),
+      wind_gusts_10m: time.map(() => 28),
+    };
+    return Response.json(Array.from({ length: n }, () => ({ hourly })));
+  }
   if (url.startsWith('http://meteo.test/v1/forecast') && url.includes('hourly=')) {
     // Grille de vent : vent d'ouest qui forcit vers le nord ; une réponse par point.
     const g = globalThis as unknown as { __windCalls?: number };
