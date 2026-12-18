@@ -468,7 +468,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
         </div>
       </div>
 
-      {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`PIXEL RIDE — ${player.route.name}`} onClose={() => setShare(false)} />}
+      {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`Que des watts — ${player.route.name}`} onClose={() => setShare(false)} />}
     </div>
   );
 }

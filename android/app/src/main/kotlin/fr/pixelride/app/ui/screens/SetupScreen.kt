@@ -84,7 +84,7 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
             result = try {
                 val ping = container.apiFor(u, t).ping()
                 if (ping.ok) {
-                    true to "Connecté à ${ping.name.ifBlank { "PIXEL RIDE" }} — heure du serveur : ${Fmt.clock(ping.time)}"
+                    true to "Connecté à ${ping.name.ifBlank { "Que des watts" }} — heure du serveur : ${Fmt.clock(ping.time)}"
                 } else {
                     false to "Le serveur a répondu, mais sans confirmer la connexion."
                 }
@@ -125,7 +125,7 @@ fun SetupScreen(canGoBack: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (!canGoBack) {
-                Text("PIXEL RIDE", style = PxText.TitleL.copy(color = Px.Yellow))
+                Text("QUE DES WATTS", style = PxText.TitleL.copy(color = Px.Yellow))
                 Text(
                     "Reliez l'appli à votre serveur : son adresse et le jeton d'appareil (secret DEVICE_TOKEN défini lors de l'installation).",
                     style = PxText.Body,

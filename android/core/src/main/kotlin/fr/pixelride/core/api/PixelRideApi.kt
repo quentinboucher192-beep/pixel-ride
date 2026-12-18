@@ -59,7 +59,7 @@ sealed interface CreateSessionResult {
 }
 
 /**
- * Client de l'API « Appareil » de PIXEL RIDE (en-tête `Authorization: Bearer <jeton>`).
+ * Client de l'API « Appareil » de Que des watts (en-tête `Authorization: Bearer <jeton>`).
  * Toutes les fonctions lèvent [ApiException] en cas d'échec.
  */
 class PixelRideApi(

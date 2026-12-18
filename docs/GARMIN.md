@@ -3,11 +3,11 @@
 ## Principe
 
 Garmin ne propose pas d'API publique pour envoyer un texte sur une montre depuis un serveur, et
-LiveTrack est un service fermé : PIXEL RIDE ne passe pas par eux.
+LiveTrack est un service fermé : Que des watts ne passe pas par eux.
 
 La chaîne utilisée est celle des **notifications du téléphone** :
 
-1. Un ami écrit sur le site → le Worker transmet le message à l'application PIXEL RIDE (WebSocket,
+1. Un ami écrit sur le site → le Worker transmet le message à l'application Que des watts (WebSocket,
    avec un secours dans la réponse à chaque lot de points).
 2. L'application affiche **une notification Android par message** (titre = pseudo, texte = message)
    sur le canal « Messages des amis » (importance haute, vibration).
@@ -28,15 +28,15 @@ l'équivalent le plus proche.
 - **Paramètres → Applications → Accès spécial → Accès aux notifications** : autoriser
   **Garmin Connect**.
 - **Paramètres → Applications → Garmin Connect → Batterie** : **Non restreinte** (pas d'optimisation).
-- Même réglage pour **PIXEL RIDE** (l'application le propose au premier enregistrement).
-- **Paramètres → Applications → PIXEL RIDE → Notifications** : autorisées, canal
+- Même réglage pour **Que des watts** (l'application le propose au premier enregistrement).
+- **Paramètres → Applications → Que des watts → Notifications** : autorisées, canal
   **« Messages des amis »** activé, avec son ou vibration.
 
 ### 2. Garmin Connect (sur le téléphone)
 
 - **Appareils → [votre montre] → Notifications** (ou « Notifications intelligentes ») :
   - activées **pendant l'activité** (pas seulement « hors activité ») ;
-  - dans la liste des applications, **PIXEL RIDE cochée**.
+  - dans la liste des applications, **Que des watts cochée**.
 
 ### 3. Montre
 
@@ -51,7 +51,7 @@ l'équivalent le plus proche.
 Dans l'application : **RÉGLAGES → ENVOYER UN MESSAGE TEST**. Une notification « Message test »
 arrive sur le téléphone ; la montre doit vibrer et l'afficher. Si le téléphone la reçoit mais pas la
 montre, le problème est côté Garmin Connect ou montre (étapes 2 et 3). Si le téléphone ne la reçoit
-pas, vérifiez les notifications de PIXEL RIDE (étape 1).
+pas, vérifiez les notifications de Que des watts (étape 1).
 
 Pour tester depuis le site : pendant un enregistrement, ouvrez le lien de partage sur un autre
 appareil et envoyez un message ; il doit passer à « ✓ reçu ».

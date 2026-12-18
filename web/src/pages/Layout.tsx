@@ -24,32 +24,33 @@ export function TopBar() {
   return (
     <header class="topbar">
       <a class="logo" {...linkProps('/')}>
-        PIXEL RIDE
+        QUE DES WATTS
       </a>
       {admin && (
         <a class="admin-tag" href="/admin/" title="Connecté à l'administration (ouvrir l'admin)">
           (ADMIN)
         </a>
       )}
-      <span class="spacer" />
-      <a class="btn small secondary" {...linkProps('/niveaux')} style={{ textDecoration: 'none' }}>
-        NIVEAUX
-      </a>
-      <button
-        class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
-        onClick={() => {
-          setPrefs({ sound: !prefs.sound });
-          sfx.unlock();
-        }}
-        aria-pressed={prefs.sound}
-        title="Sons 8 bits"
-      >
-        SON {prefs.sound ? 'ON' : 'OFF'}
-      </button>
-      <MusicButton />
-      <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
-        CRT
-      </button>
+      <div class="topbar-tools">
+        <a class="btn small secondary" {...linkProps('/niveaux')} style={{ textDecoration: 'none' }}>
+          NIVEAUX
+        </a>
+        <button
+          class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
+          onClick={() => {
+            setPrefs({ sound: !prefs.sound });
+            sfx.unlock();
+          }}
+          aria-pressed={prefs.sound}
+          title="Sons 8 bits"
+        >
+          SON {prefs.sound ? 'ON' : 'OFF'}
+        </button>
+        <MusicButton />
+        <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
+          CRT
+        </button>
+      </div>
     </header>
   );
 }
@@ -57,7 +58,7 @@ export function TopBar() {
 export function Footer() {
   return (
     <footer class="footer">
-      PIXEL RIDE · suivi vélo en direct · <a href="/admin/">administration</a>
+      QUE DES WATTS · suivi vélo en direct · <a href="/admin/">administration</a>
     </footer>
   );
 }

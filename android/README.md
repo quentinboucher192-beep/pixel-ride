@@ -1,4 +1,4 @@
-# PIXEL RIDE — application Android
+# Que des watts — application Android
 
 Application personnelle (APK installée hors Play Store) qui :
 
@@ -120,10 +120,10 @@ Les messages des amis sont des notifications Android ordinaires du canal **« Me
 
 1. Garmin Connect doit avoir l'**accès aux notifications** Android (demandé à son installation).
 2. Garmin Connect → *Appareils* → votre montre → *Notifications* (ou *Notifications intelligentes*) :
-   autorisez **PIXEL RIDE** dans la liste des applications.
+   autorisez **Que des watts** dans la liste des applications.
 3. Sur la montre, réglez les notifications **pendant une activité** sur « Afficher » : sinon elles
    sont masquées pendant que la montre enregistre la sortie.
-4. *Réglages* de PIXEL RIDE → **ENVOYER UN MESSAGE TEST** : vérifie la connexion au serveur puis
+4. *Réglages* de Que des watts → **ENVOYER UN MESSAGE TEST** : vérifie la connexion au serveur puis
    publie une notification de test sur le canal des messages ; elle doit apparaître sur la montre.
 
 Le canal « Enregistrement » (notification permanente du service) est silencieux et séparé ; aucun

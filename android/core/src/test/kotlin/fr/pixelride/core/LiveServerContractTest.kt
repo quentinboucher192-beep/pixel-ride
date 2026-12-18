@@ -27,7 +27,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Test de contrat contre un vrai serveur PIXEL RIDE (`wrangler dev`), ignoré par défaut.
+ * Test de contrat contre un vrai serveur Que des watts (`wrangler dev`), ignoré par défaut.
  *
  * Il ne tourne que si PIXELRIDE_IT_URL et PIXELRIDE_IT_TOKEN sont définies et qu'au moins un parcours
  * existe, sans sortie en cours. Il déroule une sortie complète avec le vrai client de l'appli :

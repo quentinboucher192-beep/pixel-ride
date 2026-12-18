@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
 private fun Root(nav: NavViewModel) {
     if (!nav.ready.value) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("PIXEL RIDE", style = PxText.TitleL.copy(color = Px.Yellow))
+            Text("QUE DES WATTS", style = PxText.TitleL.copy(color = Px.Yellow))
         }
         return
     }

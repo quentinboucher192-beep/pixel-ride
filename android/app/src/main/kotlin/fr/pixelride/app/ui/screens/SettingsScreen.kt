@@ -113,7 +113,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             }
             val shown = notifier.showFriendMessage(
                 sessionId = null,
-                message = ChatMessage(id = "test-$now", author = "PIXEL RIDE", text = body, createdAt = now),
+                message = ChatMessage(id = "test-$now", author = "Que des watts", text = body, createdAt = now),
             )
             mutableTest.value = if (shown) {
                 TestResult(
@@ -189,7 +189,7 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
                 Text("MESSAGES ET MONTRE", style = PxText.TitleS.copy(color = Px.Pink))
                 Text(
                     "Chaque message d'un ami devient une notification du canal « Messages des amis ». " +
-                        "Garmin Connect la relaie vers la montre si PIXEL RIDE est autorisée dans ses réglages de notifications.",
+                        "Garmin Connect la relaie vers la montre si Que des watts est autorisée dans ses réglages de notifications.",
                     style = PxText.BodyS,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -320,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
             // --- À propos ---
             PixelPanel(Modifier.fillMaxWidth()) {
                 Text("À PROPOS", style = PxText.TitleS)
-                Text("PIXEL RIDE ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = PxText.Body, modifier = Modifier.padding(top = 6.dp))
+                Text("Que des watts ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = PxText.Body, modifier = Modifier.padding(top = 6.dp))
                 Text("Cartes © contributeurs OpenStreetMap.", style = PxText.BodyS)
                 PixelButton(
                     "LICENCES",

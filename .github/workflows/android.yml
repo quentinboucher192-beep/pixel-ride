@@ -1,4 +1,4 @@
-# Application Android PIXEL RIDE : tests de la logique (:core), APK de debug, et APK de release
+# Application Android Que des watts : tests de la logique (:core), APK de debug, et APK de release
 # signée quand les secrets de signature sont configurés (Settings → Secrets and variables → Actions) :
 #   ANDROID_KEYSTORE_BASE64   keystore encodé en base64 (base64 -w0 release.jks)
 #   ANDROID_KEYSTORE_PASSWORD mot de passe du keystore

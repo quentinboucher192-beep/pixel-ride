@@ -1,7 +1,7 @@
 import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Application Android PIXEL RIDE (Compose). Ce module n'est inclus que si un SDK Android est présent.
+// Application Android Que des watts (Compose). Ce module n'est inclus que si un SDK Android est présent.
 plugins {
     // AGP est sur le classpath du projet racine (voir build.gradle.kts racine) : pas de version ici.
     id("com.android.application")

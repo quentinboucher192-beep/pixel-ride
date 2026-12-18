@@ -20,7 +20,7 @@ import fr.pixelride.core.messages.QuickReplies
 import fr.pixelride.core.model.ChatMessage
 
 /**
- * Notifications de PIXEL RIDE, sur trois canaux séparés :
+ * Notifications de Que des watts, sur trois canaux séparés :
  * - « Enregistrement » (importance faible) : uniquement la notification permanente du service ;
  * - « Messages des amis » (importance haute, vibration) : une notification par message,
  *   titre = pseudo, texte = message, relayée par Garmin Connect sur la montre ;

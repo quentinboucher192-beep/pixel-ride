@@ -1,4 +1,4 @@
-# PIXEL RIDE
+# QUE DES WATTS
 
 Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro.
 
@@ -20,6 +20,9 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Nouveau nom : QUE DES WATTS** partout où le nom s'affiche (logo, écran titre, onglet, partage,
+  fichiers GPX exportés, application Android). Le dépôt et les identifiants techniques gardent
+  « pixel-ride ». Sur téléphone, les boutons du haut passent sous le logo au lieu d'être tronqués.
 - **Écran titre** : un grimpeur en maillot à pois enchaîne les cols sans jamais redescendre ni
   rouler à plat (4 % au minimum, un mur à 21 % dans chaque col, en danseuse au-dessus de 18 %). Des
   bornes « sommet à N km » et un panneau COL avec l'altitude jalonnent la route, inclinés comme
@@ -68,7 +71,7 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 - **Kcal** : estimation de l'énergie dépensée (roulement, air, dénivelé) au poids cycliste + vélo
   réglé dans l'admin (Réglages → Énergie), dans le HUD, le récap et le STAGE CLEAR.
 - **Vitesse max** : moyenne sur au moins 3 s de trajet, juste même avec des points espacés.
-- **(ADMIN)** à côté de PIXEL RIDE quand on est connecté à l'administration.
+- **(ADMIN)** à côté de QUE DES WATTS quand on est connecté à l'administration.
 - **Musique** : morceau chiptune original joué par le navigateur (aucun fichier), bouton
   « MUSIQUE ON / OFF » sur l'accueil, en haut des pages et de l'écran du direct (séparé de « SON »).
   Coupée par défaut, le choix est retenu ; elle se met en pause quand l'onglet est caché.

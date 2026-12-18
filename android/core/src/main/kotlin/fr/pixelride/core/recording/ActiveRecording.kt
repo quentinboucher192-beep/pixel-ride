@@ -29,7 +29,7 @@ data class ActiveRecording(
 
 /** Textes de partage du lien du direct. */
 object ShareText {
-    fun subject(routeName: String): String = "PIXEL RIDE — $routeName en direct"
+    fun subject(routeName: String): String = "Que des watts — $routeName en direct"
 
     fun body(routeName: String, url: String): String =
         "Je roule en direct sur « $routeName » ! Suivez-moi et envoyez-moi des messages ici : $url"

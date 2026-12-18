@@ -3,7 +3,7 @@ package fr.pixelride.core.model
 import fr.pixelride.core.json.LenientLongSerializer
 import kotlinx.serialization.Serializable
 
-// Modèles de l'API PIXEL RIDE (voir docs/API.md et shared/src/types.ts).
+// Modèles de l'API Que des watts (voir docs/API.md et shared/src/types.ts).
 // Les heures sont en millisecondes depuis l'époque Unix, les distances en mètres,
 // les vitesses des statistiques en km/h (m/s dans les points GPS bruts).
 // Tous les champs non essentiels ont une valeur par défaut pour tolérer les évolutions du serveur.

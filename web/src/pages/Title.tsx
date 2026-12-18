@@ -268,9 +268,9 @@ export function TitleScreen() {
   return (
     <main class="title-screen">
       <h1 class="logo-big">
-        PIXEL
+        QUE DES
         <br />
-        RIDE
+        WATTS
       </h1>
       <TitleScene />
       <button class="press blink" onClick={start} autofocus>

@@ -1,4 +1,4 @@
-# Site et Worker PIXEL RIDE : vérification des types, tests unitaires (calculs partagés, Worker et
+# Site et Worker Que des watts : vérification des types, tests unitaires (calculs partagés, Worker et
 # Durable Object dans workerd), build du site, puis tests de bout en bout (Playwright + wrangler dev).
 name: CI
 

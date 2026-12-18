@@ -76,7 +76,7 @@ function Nav({ hash, mode, onLogout }: { hash: string; mode: Mode; onLogout: () 
   return (
     <nav class="admin-nav" aria-label="Administration">
       <a class="logo" href="/">
-        PIXEL RIDE
+        QUE DES WATTS
       </a>
       {tab('/', 'PARCOURS')}
       {tab('/sessions', 'SORTIES')}

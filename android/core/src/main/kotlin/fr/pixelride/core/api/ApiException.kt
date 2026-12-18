@@ -59,10 +59,10 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
         override val retryable: Boolean get() = true
     }
 
-    /** Réponse reçue mais illisible (ce n'est probablement pas un serveur PIXEL RIDE). */
+    /** Réponse reçue mais illisible (ce n'est probablement pas un serveur Que des watts). */
     class BadResponse(detail: String, cause: Throwable? = null) : ApiException(detail, cause) {
         override val userMessage: String
-            get() = "Réponse illisible : est-ce bien l'adresse d'un serveur PIXEL RIDE ?"
+            get() = "Réponse illisible : est-ce bien l'adresse d'un serveur Que des watts ?"
         override val retryable: Boolean get() = true
     }
 }

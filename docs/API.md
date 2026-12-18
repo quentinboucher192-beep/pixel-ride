@@ -1,4 +1,4 @@
-# API PIXEL RIDE
+# API Que des watts
 
 Toutes les réponses sont en JSON (UTF-8). Les erreurs ont la forme `{ "error": "message en français" }`
 avec un code HTTP explicite : 400 (données invalides), 401 (non authentifié), 403 (accès refusé),
@@ -122,7 +122,7 @@ En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/api/device/ping` | `{ ok: true, name: "PIXEL RIDE", time }` : test de connexion |
+| GET | `/api/device/ping` | `{ ok: true, name: "Que des watts", time }` : test de connexion |
 | GET | `/api/device/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/device/routes/:id` | `{ route, profile: CompactProfile, checkpoints, segments }` |
 | GET | `/api/device/session` | Session en cours : `{ session: SessionInfo \| null, shareUrl? }` (reprise après redémarrage) |

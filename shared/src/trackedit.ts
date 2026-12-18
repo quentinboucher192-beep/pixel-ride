@@ -151,7 +151,7 @@ function esc(s: string): string {
 export function buildRouteGpx(name: string, points: GpxPoint[], waypoints: GpxWaypoint[] = [], desc = ''): string {
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="PIXEL RIDE" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="Que des watts" xmlns="http://www.topografix.com/GPX/1/1">',
     `  <metadata><name>${esc(name)}</name>${desc ? `<desc>${esc(desc)}</desc>` : ''}</metadata>`,
   ];
   for (const w of waypoints) {

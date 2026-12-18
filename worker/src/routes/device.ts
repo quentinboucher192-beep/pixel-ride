@@ -31,7 +31,7 @@ async function liveSession(env: AppEnv['Bindings'], id: string): Promise<Session
   return s;
 }
 
-deviceRoutes.get('/ping', (c) => c.json({ ok: true, name: 'PIXEL RIDE', time: Date.now() }));
+deviceRoutes.get('/ping', (c) => c.json({ ok: true, name: 'Que des watts', time: Date.now() }));
 
 deviceRoutes.get('/routes', async (c) => {
   const routes = await listRoutes(c.env);

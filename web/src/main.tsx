@@ -83,7 +83,7 @@ function InvitationScreen({ onToken }: { onToken: () => void }) {
   return (
     <main class="title-screen">
       <h1 class="logo-big" style={{ fontSize: 'clamp(20px, 6vw, 40px)' }}>
-        PIXEL RIDE
+        QUE DES WATTS
       </h1>
       <div class="panel accent stack" style={{ maxWidth: '520px', width: '100%' }}>
         <h2 class="blink">UN LIVE EST EN COURS</h2>
@@ -138,7 +138,11 @@ function App() {
   if (!state) {
     return (
       <main class="title-screen">
-        <h1 class="logo-big">PIXEL RIDE</h1>
+        <h1 class="logo-big">
+          QUE DES
+          <br />
+          WATTS
+        </h1>
         {error ? (
           <>
             <div class="error-box">{error}</div>

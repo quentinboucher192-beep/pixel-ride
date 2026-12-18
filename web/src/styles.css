@@ -1,4 +1,4 @@
-/* PIXEL RIDE — habillage rétro. Palette maison de 16 couleurs. */
+/* Que des watts — habillage rétro. Palette maison de 16 couleurs. */
 :root {
   --night: #14142b;
   --deep: #25254a;
@@ -385,8 +385,9 @@ label > span.lbl {
 }
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 12px;
   background: var(--deep);
   border-bottom: var(--px) solid var(--night);
@@ -398,6 +399,17 @@ label > span.lbl {
   color: var(--sun);
   text-decoration: none;
   white-space: nowrap;
+}
+/* Boutons regroupés à droite : sur un petit écran ils passent sous le logo au lieu d'être tronqués. */
+.topbar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 8px;
+  margin-left: auto;
+}
+.topbar-tools .btn {
+  flex-shrink: 0;
 }
 .topbar .admin-tag {
   font-family: var(--font-title);

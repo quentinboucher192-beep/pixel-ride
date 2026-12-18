@@ -1,4 +1,4 @@
-// Musique de fond chiptune, composée pour PIXEL RIDE et jouée en WebAudio (aucun fichier).
+// Musique de fond chiptune, composée pour Que des watts et jouée en WebAudio (aucun fichier).
 // Coupée par défaut ; le bouton MUSIQUE la lance ou la coupe, le choix est retenu.
 // Les navigateurs n'autorisent le son qu'après un geste : si la musique était restée allumée,
 // elle reprend au premier clic ou à la première touche.

@@ -1,4 +1,4 @@
-// PIXEL RIDE — application Android.
+// Que des watts — application Android.
 // Le module :core (Kotlin/JVM pur) se compile et se teste sans SDK Android.
 // Le module :app n'est inclus que si un SDK Android est disponible
 // (local.properties → sdk.dir, ou variables ANDROID_HOME / ANDROID_SDK_ROOT).
@@ -55,5 +55,5 @@ val androidSdk = findAndroidSdk()
 if (androidSdk != null) {
     include(":app")
 } else {
-    logger.lifecycle("PIXEL RIDE : aucun SDK Android trouvé (sdk.dir, ANDROID_HOME, ANDROID_SDK_ROOT) — seul :core est inclus.")
+    logger.lifecycle("Que des watts : aucun SDK Android trouvé (sdk.dir, ANDROID_HOME, ANDROID_SDK_ROOT) — seul :core est inclus.")
 }

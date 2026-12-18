@@ -55,7 +55,7 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(caption).toBeHidden();
   });
 
-  test('connecté à l’admin : « (ADMIN) » à côté de PIXEL RIDE', async ({ page }) => {
+  test('connecté à l’admin : « (ADMIN) » à côté de QUE DES WATTS', async ({ page }) => {
     await openEditor(page);
     await page.goto('/niveaux');
     await expect(page.locator('.topbar .admin-tag')).toHaveText('(ADMIN)');

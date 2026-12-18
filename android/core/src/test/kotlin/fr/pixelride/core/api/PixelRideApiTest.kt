@@ -38,10 +38,10 @@ class PixelRideApiTest {
 
     @Test
     fun `ping envoie le jeton et lit la reponse`() = runBlocking {
-        server.enqueue(json(200, """{"ok":true,"name":"PIXEL RIDE","time":1781000000000}"""))
+        server.enqueue(json(200, """{"ok":true,"name":"Que des watts","time":1781000000000}"""))
         val r = api.ping()
         assertTrue(r.ok)
-        assertEquals("PIXEL RIDE", r.name)
+        assertEquals("Que des watts", r.name)
         val req = server.takeRequest()
         assertEquals("GET", req.method)
         assertEquals("/api/device/ping", req.path)

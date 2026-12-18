@@ -161,7 +161,7 @@ class RecordingService : LifecycleService() {
         tearDownSession()
         val api = container.api()
         if (api == null) {
-            container.notifier.alert("Enregistrement impossible", "Adresse du serveur ou jeton d'appareil manquant : ouvrez les réglages de PIXEL RIDE.")
+            container.notifier.alert("Enregistrement impossible", "Adresse du serveur ou jeton d'appareil manquant : ouvrez les réglages de Que des watts.")
             shutdown()
             return
         }
@@ -307,7 +307,7 @@ class RecordingService : LifecycleService() {
             SessionUploadWorker.enqueue(this, rec.sessionId, finish = rec.stopRequested)
             container.notifier.alert(
                 "Enregistrement suspendu",
-                "Android a empêché la reprise de l'enregistrement. Ouvrez PIXEL RIDE pour reprendre « ${rec.routeName} ».",
+                "Android a empêché la reprise de l'enregistrement. Ouvrez Que des watts pour reprendre « ${rec.routeName} ».",
             )
         }
         stopSelf()
