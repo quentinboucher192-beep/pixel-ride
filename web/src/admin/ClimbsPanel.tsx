@@ -15,6 +15,7 @@ import {
   type RouteProfile,
   type SegmentKind,
 } from '@pixel-ride/shared';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
 import { C, gradeColor } from '../lib/palette';
@@ -165,10 +166,24 @@ const reliefLabel = (c: FoundClimb) => (c.source === 'route' ? 'altitudes du tra
  * Fiche de la côte choisie. Côte empruntée par le parcours : chaque statistique est aussi donnée selon
  * les altitudes du tracé (GPX) ; montée du tracé : selon le relief de la côte trouvée qu'elle emprunte.
  */
-export function ClimbCard({ c, profile, onZoom, onClose }: { c: ListedClimb; profile: RouteProfile; onZoom: () => void; onClose: () => void }) {
+export function ClimbCard({
+  c,
+  profile,
+  onZoom,
+  onClose,
+  actions,
+}: {
+  c: ListedClimb;
+  /** Parcours (pour comparer) ; absent dans l'éditeur de tracé, où le parcours est en train de changer. */
+  profile?: RouteProfile;
+  onZoom: () => void;
+  onClose: () => void;
+  /** Boutons propres à l'écran (éditeur de tracé : passer par la côte). */
+  actions?: ComponentChildren;
+}) {
   const cmp = useMemo(() => {
     if (c.source === 'route') return c.match ? { label: c.match.preciseRelief ? 'IGN' : 'Terrarium', stats: c.match } : null;
-    return c.onRoute ? { label: 'tracé', stats: routeClimbStats(profile, c.onRoute.footM, c.onRoute.topM, c.maxGradeWindowM) } : null;
+    return c.onRoute && profile ? { label: 'tracé', stats: routeClimbStats(profile, c.onRoute.footM, c.onRoute.topM, c.maxGradeWindowM) } : null;
   }, [c, profile]);
   const r = cmp?.stats;
   // [libellé, valeur, même mesure de l'autre source]
@@ -183,7 +198,7 @@ export function ClimbCard({ c, profile, onZoom, onClose }: { c: ListedClimb; pro
   ];
   const road = c.source === 'route' ? c.match?.road : c.road;
   if (c.source !== 'route' || road) rows.push(['Route', road || 'sans nom ni numéro']);
-  rows.push(['Parcours', routeRelation(c)]);
+  if (profile) rows.push(['Parcours', routeRelation(c)]);
   if (c.footPlace) rows.push(['Pied', `près de ${c.footPlace}`]);
   if (c.topPlace) rows.push(['Sommet', `près de ${c.topPlace}`]);
   rows.push(['Relief', reliefLabel(c)]);
@@ -222,6 +237,7 @@ export function ClimbCard({ c, profile, onZoom, onClose }: { c: ListedClimb; pro
         ))}
       </dl>
       <ClimbProfile c={c} />
+      {actions}
     </div>
   );
 }

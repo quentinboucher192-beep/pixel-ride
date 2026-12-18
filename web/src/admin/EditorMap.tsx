@@ -1,11 +1,7 @@
 // Carte de l'éditeur : clic pour placer, glisser un drapeau le long du tracé, portion mise en évidence.
 import {
-  fmtDistance,
-  fmtGrade,
-  fmtMeters,
   profileAt,
   RouteMatcher,
-  SEGMENT_KIND_COLORS,
   type Checkpoint,
   type FoundClimb,
   type PrivacyZone,
@@ -20,7 +16,7 @@ import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from '../live
 import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { kmLabel, type ProfileHighlight } from './ProfileSelect';
 import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
-import { ClimbArrowsLayer, type ArrowPath } from './climbArrows';
+import { ClimbOverlay } from './climbOverlay';
 
 /** Commandes directes (sans nouveau rendu) : curseur du profil, zoom sur une portion. */
 export interface EditorMapApi {
@@ -57,10 +53,7 @@ export function EditorMap(props: EditorMapProps) {
   const map = useRef<L.Map | null>(null);
   const layers = useRef<L.LayerGroup | null>(null);
   const hlLayer = useRef<L.LayerGroup | null>(null);
-  const climbLayer = useRef<L.LayerGroup | null>(null);
-  const climbSelLayer = useRef<L.LayerGroup | null>(null);
-  const climbRenderer = useRef<L.Canvas | null>(null);
-  const climbArrows = useRef<ClimbArrowsLayer | null>(null);
+  const climbOverlay = useRef<ClimbOverlay | null>(null);
   const hoverMarker = useRef<L.CircleMarker | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -77,18 +70,7 @@ export function EditorMap(props: EditorMapProps) {
     m.setView([46.6, 2.4], 6);
     layers.current = L.layerGroup().addTo(m);
     hlLayer.current = L.layerGroup().addTo(m);
-    // Côtes au-dessus du tracé (elles peuvent l'emprunter), la côte choisie au-dessus des autres.
-    // Dessinées sur un canevas (des centaines de côtes restent fluides), clic toléré à quelques pixels du trait.
-    m.createPane('climbs').style.zIndex = '405';
-    m.createPane('climbSel').style.zIndex = '406';
-    // Flèches du sens de la montée, au-dessus des côtes, sans gêner les clics.
-    const arrowPane = m.createPane('climbArrows');
-    arrowPane.style.zIndex = '407';
-    arrowPane.style.pointerEvents = 'none';
-    climbArrows.current = new ClimbArrowsLayer('climbArrows').addTo(m);
-    climbRenderer.current = L.canvas({ pane: 'climbs', tolerance: 6 });
-    climbLayer.current = L.layerGroup().addTo(m);
-    climbSelLayer.current = L.layerGroup().addTo(m);
+    climbOverlay.current = new ClimbOverlay(m, (c) => propsRef.current.onSelectClimb?.(c));
     m.on('click', (e: L.LeafletMouseEvent) => propsRef.current.onClick?.(e.latlng.lat, e.latlng.lng));
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
@@ -122,7 +104,7 @@ export function EditorMap(props: EditorMapProps) {
         },
         fitPath(path) {
           // Marge horizontale assez large pour les étiquettes PIED et SOMMET, de part et d'autre.
-          if (path.length) m.fitBounds(L.latLngBounds(path), { padding: [120, 40], maxZoom: 15 });
+          climbOverlay.current?.fitPath(path);
         },
       };
     }
@@ -213,64 +195,10 @@ export function EditorMap(props: EditorMapProps) {
     }
   }, [profile, hl?.startM, hl?.endM, hl?.color, hl?.labels]);
 
-  // Côtes : contour sombre et couleur du type ; survol : nom et pente ; clic : la côte est choisie.
+  // Côtes : voir ClimbOverlay.
   const { climbs, selectedClimb, climbsInert } = props;
-  useEffect(() => {
-    const g = climbLayer.current;
-    const renderer = climbRenderer.current;
-    if (!g || !renderer) return;
-    g.clearLayers();
-    const interactive = !climbsInert;
-    for (const c of climbs ?? []) {
-      const fg = L.featureGroup([
-        L.polyline(c.path, { renderer, color: C.night, weight: 8, opacity: 0.9, interactive }),
-        // Montées du tracé lui-même : en pointillés, par-dessus le parcours.
-        L.polyline(c.path, { renderer, color: SEGMENT_KIND_COLORS[c.kind], weight: 4, interactive, dashArray: c.source === 'route' ? '7 6' : undefined }),
-      ]);
-      if (interactive) {
-        fg.bindTooltip(textEl(`${c.name} · ${fmtDistance(c.lengthM)} à ${fmtGrade(c.avgGrade)}`), { sticky: true });
-        fg.on('click', (e: L.LeafletMouseEvent) => {
-          L.DomEvent.stopPropagation(e);
-          propsRef.current.onSelectClimb?.(c);
-        });
-      }
-      fg.addTo(g);
-    }
-    if (el.current) el.current.dataset.climbs = String(climbs?.length ?? 0);
-  }, [climbs, climbsInert]);
-
-  useEffect(() => {
-    const g = climbSelLayer.current;
-    if (!g) return;
-    g.clearLayers();
-    const c = selectedClimb;
-    if (!c || c.path.length < 2) return;
-    const color = SEGMENT_KIND_COLORS[c.kind];
-    L.polyline(c.path, { pane: 'climbSel', color: C.snow, weight: 12, interactive: false }).addTo(g);
-    L.polyline(c.path, { pane: 'climbSel', color, weight: 6, interactive: false }).addTo(g);
-    const foot = c.path[0];
-    const top = c.path[c.path.length - 1];
-    // Étiquettes de part et d'autre, du côté opposé à l'autre bout : elles ne se chevauchent pas.
-    const footLeft = foot[1] <= top[1];
-    const ends: [[number, number], string, boolean, string][] = [
-      [foot, `PIED ${fmtMeters(c.footEle)}`, footLeft, C.snow],
-      [top, `SOMMET ${fmtMeters(c.topEle)}`, !footLeft, color],
-    ];
-    for (const [at, label, left, fill] of ends) {
-      L.circleMarker(at, { pane: 'climbSel', radius: 6, color: C.night, weight: 3, fillColor: fill, fillOpacity: 1, interactive: false, className: 'climb-end' })
-        .bindTooltip(textEl(label), { permanent: true, direction: left ? 'left' : 'right', offset: left ? [-8, 0] : [8, 0], pane: 'tooltipPane' })
-        .addTo(g);
-    }
-  }, [selectedClimb]);
-
-  // Flèches : du pied vers le sommet de chaque côte ; plus grandes sur la côte choisie.
-  useEffect(() => {
-    const layer = climbArrows.current;
-    if (!layer) return;
-    const paths: ArrowPath[] = (climbs ?? []).filter((c) => c.id !== selectedClimb?.id).map((c) => ({ path: c.path }));
-    if (selectedClimb) paths.push({ path: selectedClimb.path, selected: true });
-    layer.setPaths(paths);
-  }, [climbs, selectedClimb]);
+  useEffect(() => climbOverlay.current?.setClimbs(climbs ?? null, !climbsInert), [climbs, climbsInert]);
+  useEffect(() => climbOverlay.current?.setSelected(selectedClimb ?? null), [selectedClimb]);
 
   return <div ref={el} class="map" aria-label="Carte de l'éditeur" />;
 }

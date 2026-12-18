@@ -99,6 +99,23 @@ export function cachedClimbs(key: string): ClimbSearch | null {
   return memo.get(key) ?? null;
 }
 
+/** Dernière recherche gardée en mémoire pour ce parcours (avec ou sans les rues), s'il y en a une. */
+export function latestClimbs(routeId: string): ClimbSearch | null {
+  let hit: ClimbSearch | null = null;
+  for (const [k, v] of memo) if (k.startsWith(`${routeId}:`)) hit = v;
+  return hit;
+}
+
+/** Côtes enregistrées pour ce parcours (null s'il n'y en a pas). */
+export async function loadSavedClimbs(routeId: string, signal?: AbortSignal): Promise<{ savedAt: number; streets: boolean; stale: boolean; climbs: FoundClimb[] } | null> {
+  try {
+    return await adminApi(`/routes/${encodeURIComponent(routeId)}/climbs`, { signal });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
 function aborted(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Recherche annulée.', 'AbortError');
 }

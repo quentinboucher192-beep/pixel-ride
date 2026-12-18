@@ -302,6 +302,48 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(items).toHaveCount(3);
   });
 
+  test('modifier le tracé : les côtes restent sur la carte, fiche, prolonger l’arrivée par une côte', async ({ page, baseURL }) => {
+    const [name, value] = [cookie.slice(0, cookie.indexOf('=')), cookie.slice(cookie.indexOf('=') + 1)];
+    await page.context().addCookies([{ name, value, url: baseURL! }]);
+    await page.goto(`/admin/#/routes/${routeId}`);
+    await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
+    // Sans recherche ni enregistrement : recherche à la demande depuis l'éditeur de tracé.
+    await page.getByRole('button', { name: 'MODIFIER LE TRACÉ' }).click();
+    await expect(page.getByRole('heading', { name: 'TRACÉ · Éditeur e2e' })).toBeVisible();
+    const map = page.locator('.admin-map .map');
+    await page.getByRole('button', { name: 'CHERCHER LES CÔTES AUTOUR' }).click();
+    await expect(page.getByText('Côtes autour du parcours sur la carte · 2')).toBeVisible({ timeout: 20_000 });
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    await page.getByLabel(/Côtes autour du parcours sur la carte/).uncheck();
+    await expect(map).toHaveAttribute('data-climbs', '0');
+    await page.getByLabel(/Côtes autour du parcours sur la carte/).check();
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    await page.getByRole('button', { name: '◀ QUITTER' }).click();
+
+    // Côte choisie dans le panneau CÔTES : toujours visible et choisie dans l'éditeur de tracé.
+    await page.getByRole('button', { name: 'CÔTES' }).click();
+    const panel = page.locator('.climbs-panel');
+    await panel.locator('.climb-item', { hasText: 'Côte de Mont-Test (versant ouest)' }).click();
+    await page.getByRole('button', { name: 'MODIFIER LE TRACÉ' }).click();
+    await expect(map).toHaveAttribute('data-climbs', '2');
+    const card = page.locator('.climb-card');
+    await expect(card.getByRole('heading', { name: 'Côte de Mont-Test (versant ouest)' })).toBeVisible();
+    await expect(page.locator('.admin-map path.climb-end')).toHaveCount(2);
+    await expect(card).toContainText('REDESSINER CETTE PORTION');
+    // Prolonger l'arrivée par la côte : le tracé gagne la liaison jusqu'au pied puis la côte (1,9 km).
+    const summary = page.locator('p.muted', { hasText: 'Avant :' });
+    const before = await summary.textContent();
+    await page.getByRole('button', { name: 'PROLONGER L\'ARRIVÉE', exact: true }).click();
+    await card.getByRole('button', { name: 'PROLONGER L’ARRIVÉE PAR CETTE CÔTE' }).click();
+    await expect(summary).not.toHaveText(before!);
+    await expect(page.getByRole('button', { name: 'ENREGISTRER LE TRACÉ' })).toBeEnabled();
+    await page.getByRole('button', { name: 'ANNULER', exact: true }).click();
+    await expect(summary).toHaveText(before!);
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: '◀ QUITTER' }).click();
+    await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
+  });
+
   test('export GPX du parcours', async ({ page }) => {
     await openEditor(page);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'EXPORTER EN GPX' }).click()]);

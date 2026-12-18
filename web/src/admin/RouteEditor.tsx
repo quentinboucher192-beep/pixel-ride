@@ -129,6 +129,9 @@ export function RouteEditor({ id }: { id: string }) {
         route={route}
         profile={profile}
         checkpoints={checkpoints}
+        // Côtes du panneau CÔTES (filtres compris), sans les montées du tracé qui va changer.
+        climbs={climbsOpen ? shownClimbs?.filter((c) => c.source !== 'route') : null}
+        selectedClimb={climbsOpen && climb?.source !== 'route' ? climb : null}
         onClose={async (saved) => {
           setEditingTrack(false);
           setPinned(null);

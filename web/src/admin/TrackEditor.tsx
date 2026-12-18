@@ -19,6 +19,7 @@ import {
   toCompactPoints,
   type Checkpoint,
   type CompactTrackPoints,
+  type FoundClimb,
   type GpxPoint,
   type RouteProfile,
 } from '@pixel-ride/shared';
@@ -30,6 +31,9 @@ import { C, CHECKPOINT_COLORS } from '../lib/palette';
 import { flagIcon, rangeLatLngs, routeLatLngs, textEl, tileLayer } from '../live/RealMap';
 import { attachTwoFingerHint, isTouchOnly } from '../lib/touch';
 import type { RouteCard } from '../pages/Levels';
+import { ClimbCard } from './ClimbsPanel';
+import { climbsKey, latestClimbs, loadSavedClimbs, progressText, searchClimbs, type ClimbProgress } from './climbs';
+import { ClimbOverlay } from './climbOverlay';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { kmLabel, ProfileSelect } from './ProfileSelect';
 import { adminApi, useAction } from './ui';
@@ -50,11 +54,61 @@ export interface TrackEditorProps {
   route: RouteCard;
   profile: RouteProfile;
   checkpoints: Checkpoint[];
+  /** Côtes affichées dans l'éditeur du parcours (filtres compris), s'il y en a. */
+  climbs?: FoundClimb[] | null;
+  /** Côte choisie dans l'éditeur du parcours : reste choisie ici. */
+  selectedClimb?: FoundClimb | null;
   /** saved : message à afficher après enregistrement, null si on quitte sans enregistrer. */
   onClose: (saved: string | null) => void | Promise<void>;
 }
 
-export function TrackEditor({ route, profile: original, checkpoints, onClose }: TrackEditorProps) {
+/** D+ minimum des côtes montées ici quand elles ne viennent pas du panneau des côtes (même réglage par défaut). */
+const CLIMB_MIN_GAIN = 40;
+
+/**
+ * Côtes autour du parcours pour l'éditeur de tracé : celles du panneau CÔTES si elles sont affichées,
+ * sinon celles enregistrées, sinon la dernière recherche ; sinon une recherche à la demande.
+ */
+function useTrackClimbs(routeId: string, original: RouteProfile, given: FoundClimb[] | null | undefined) {
+  const [climbs, setClimbs] = useState<FoundClimb[] | null>(() => {
+    if (given?.length) return given;
+    const mem = latestClimbs(routeId);
+    return mem ? mem.climbs.filter((c) => c.gainM >= CLIMB_MIN_GAIN) : null;
+  });
+  const [checking, setChecking] = useState(climbs == null);
+  const [progress, setProgress] = useState<ClimbProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (climbs) return;
+    const ctl = new AbortController();
+    loadSavedClimbs(routeId, ctl.signal)
+      .then((r) => !ctl.signal.aborted && r && setClimbs(r.climbs.filter((c) => c.gainM >= CLIMB_MIN_GAIN)))
+      .catch(() => {})
+      .finally(() => !ctl.signal.aborted && setChecking(false));
+    return () => {
+      ctl.abort();
+      abort.current?.abort();
+    };
+  }, [routeId]);
+  const search = () => {
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setError(null);
+    setProgress({ step: 'routes', done: 0, total: 1 });
+    searchClimbs(climbsKey(routeId, original, false), original, false, setProgress, ctl.signal)
+      .then((r) => !ctl.signal.aborted && setClimbs(r.climbs.filter((c) => c.gainM >= CLIMB_MIN_GAIN)))
+      .catch((e: Error) => !ctl.signal.aborted && e.name !== 'AbortError' && setError(e.message))
+      .finally(() => !ctl.signal.aborted && setProgress(null));
+  };
+  const cancel = () => {
+    abort.current?.abort();
+    setProgress(null);
+  };
+  return { climbs, checking, progress, error, search, cancel };
+}
+
+export function TrackEditor({ route, profile: original, checkpoints, climbs: givenClimbs, selectedClimb, onClose }: TrackEditorProps) {
   const act = useAction();
   const [history, setHistory] = useState<{ stack: Version[]; index: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -62,6 +116,9 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
   const [selection, setSelection] = useState<{ startM: number; endM: number } | null>(null);
   const [via, setVia] = useState<{ lat: number; lon: number }[]>([]);
   const mapApi = useRef<TrackMapApi | null>(null);
+  const tc = useTrackClimbs(route.id, original, givenClimbs);
+  const [showClimbs, setShowClimbs] = useState(true);
+  const [climb, setClimb] = useState<FoundClimb | null>(selectedClimb ?? null);
 
   useEffect(() => {
     let alive = true;
@@ -190,6 +247,41 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
     else if (mode === 'redraw') setVia((v) => [...v, { lat, lon }]);
   };
 
+  // Côte choisie : son tracé exact (du pied au sommet) devient des points de passage ou un prolongement.
+  const climbVia = (c: FoundClimb) => c.path.map(([lat, lon]) => ({ lat, lon }));
+  const climbActions = (c: FoundClimb) => {
+    if (mode === 'redraw' && sel)
+      return (
+        <div class="row">
+          <button class="btn small go" onClick={() => setVia((v) => [...v, ...climbVia(c)])}>
+            PASSER PAR CETTE CÔTE
+          </button>
+          <span class="muted grow">Ajoute son tracé, du pied au sommet, aux points de passage (puis VALIDER).</span>
+        </div>
+      );
+    if (mode === 'extend-end' || mode === 'extend-start') {
+      const end = mode === 'extend-end';
+      return (
+        <div class="row">
+          <button
+            class="btn small go"
+            onClick={() => apply(end ? 'arrivée prolongée par une côte' : 'départ prolongé par une côte', (pts) => extend(pts, end ? climbVia(c) : climbVia(c).reverse(), end ? 'end' : 'start'))}
+          >
+            {end ? 'PROLONGER L’ARRIVÉE PAR CETTE CÔTE' : 'PROLONGER LE DÉPART PAR CETTE CÔTE'}
+          </button>
+          <span class="muted grow">
+            {end ? 'Relie l’arrivée au pied de la côte, puis la monte jusqu’au sommet.' : 'Part du pied de la côte, la monte, puis rejoint le départ actuel.'}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <p class="muted">
+        Pour passer par cette côte : choisissez une portion sur le profil puis REDESSINER CETTE PORTION, ou PROLONGER LE DÉPART / L’ARRIVÉE, et cliquez la côte.
+      </p>
+    );
+  };
+
   const setModeFresh = (m: Mode) => {
     setMode(mode === m ? 'move' : m);
     setVia([]);
@@ -199,7 +291,9 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
     move: 'Glissez une poignée (carré blanc) pour déplacer le tracé, ou un petit carré pour ajouter un virage. Glissez sur le profil pour choisir une portion.',
     'extend-start': 'Cliquez sur la carte : chaque clic ajoute un point avant le départ.',
     'extend-end': 'Cliquez sur la carte : chaque clic ajoute un point après l\'arrivée.',
-    redraw: sel ? `Cliquez dans l'ordre les points de passage entre km ${kmLabel(sel.startM)} et km ${kmLabel(sel.endM)}, puis VALIDER.` : 'Choisissez d\'abord une portion sur le profil.',
+    redraw: sel
+      ? `Cliquez dans l'ordre les points de passage entre km ${kmLabel(sel.startM)} et km ${kmLabel(sel.endM)}, puis VALIDER. Un clic sur une côte ouvre sa fiche : PASSER PAR CETTE CÔTE.`
+      : 'Choisissez d\'abord une portion sur le profil.',
   };
 
   return (
@@ -243,6 +337,35 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
           </button>
           <span class="tool-help">{help[mode]}</span>
         </div>
+        <div class="row climbs-track-row">
+          {tc.climbs ? (
+            <label class="check">
+              <input type="checkbox" checked={showClimbs} onChange={(e) => setShowClimbs((e.target as HTMLInputElement).checked)} />
+              <span>
+                Côtes autour du parcours sur la carte · {tc.climbs.length} (cliquez une côte pour sa fiche et pour passer par elle)
+              </span>
+            </label>
+          ) : tc.progress ? (
+            <>
+              <span class="blink grow" role="status">
+                {progressText(tc.progress)}
+              </span>
+              <button class="btn small secondary" onClick={tc.cancel}>
+                ANNULER
+              </button>
+            </>
+          ) : tc.checking ? (
+            <span class="muted">Lecture des côtes enregistrées…</span>
+          ) : (
+            <>
+              <button class="btn small" onClick={tc.search}>
+                CHERCHER LES CÔTES AUTOUR
+              </button>
+              <span class="muted grow">Côtes praticables à vélo à moins de 10 km du tracé d’origine, pour passer par elles.</span>
+            </>
+          )}
+          {tc.error && <div class="error-box">{tc.error}</div>}
+        </div>
         <div class="admin-map">
           <TrackMap
             original={original}
@@ -254,6 +377,9 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
             mode={mode}
             via={via}
             apiRef={mapApi}
+            climbs={showClimbs ? tc.climbs : null}
+            selectedClimb={showClimbs ? climb : null}
+            onSelectClimb={setClimb}
             onClick={onMapClick}
             onMove={(k, lat, lon, a, b) => apply('déplacement', (pts) => softMove(pts, k, lat, lon, a, b))}
             onInsert={(a, b, lat, lon) =>
@@ -279,6 +405,9 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
             }
           />
         </div>
+        {showClimbs && climb && (
+          <ClimbCard c={climb} onZoom={() => mapApi.current?.fitPath(climb.path)} onClose={() => setClimb(null)} actions={climbActions(climb)} />
+        )}
         <ProfileSelect profile={preview} selection={sel} onSelect={(startM, endM) => setSelection({ startM, endM })} onHover={(d) => mapApi.current?.setHover(d)} />
 
         {sel && selStats && mode !== 'redraw' && (
@@ -362,6 +491,7 @@ function profileDistOf(pts: GpxPoint[], i: number): number {
 
 interface TrackMapApi {
   setHover(distM: number | null): void;
+  fitPath(path: [number, number][]): void;
 }
 
 interface TrackMapProps {
@@ -374,6 +504,10 @@ interface TrackMapProps {
   mode: Mode;
   via: { lat: number; lon: number }[];
   apiRef: MutableRef<TrackMapApi | null>;
+  /** Côtes autour du parcours d'origine (cliquables) et côte choisie. */
+  climbs: FoundClimb[] | null;
+  selectedClimb: FoundClimb | null;
+  onSelectClimb: (c: FoundClimb) => void;
   onClick: (lat: number, lon: number) => void;
   /** Poignée k déplacée ; a et b : poignées voisines (le tracé entre elles suit en douceur). */
   onMove: (k: number, lat: number, lon: number, a: number, b: number) => void;
@@ -391,6 +525,7 @@ function TrackMap(props: TrackMapProps) {
   const overlay = useRef<L.LayerGroup | null>(null);
   const handles = useRef<L.LayerGroup | null>(null);
   const hover = useRef<L.CircleMarker | null>(null);
+  const climbOverlay = useRef<ClimbOverlay | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const [handleNote, setHandleNote] = useState<string | null>(null);
@@ -413,6 +548,7 @@ function TrackMap(props: TrackMapProps) {
     base.current = L.layerGroup().addTo(m);
     overlay.current = L.layerGroup().addTo(m);
     handles.current = L.layerGroup().addTo(m);
+    climbOverlay.current = new ClimbOverlay(m, (c) => propsRef.current.onSelectClimb(c));
     m.on('click', (e: L.LeafletMouseEvent) => propsRef.current.onClick(e.latlng.lat, e.latlng.lng));
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
@@ -430,6 +566,9 @@ function TrackMap(props: TrackMapProps) {
         } else hover.current.setLatLng([at.lat, at.lon]);
         hover.current.bringToFront();
       },
+      fitPath(path) {
+        climbOverlay.current?.fitPath(path);
+      },
     };
     return () => {
       ro.disconnect();
@@ -438,8 +577,12 @@ function TrackMap(props: TrackMapProps) {
       m.remove();
       map.current = null;
       hover.current = null;
+      climbOverlay.current = null;
     };
   }, []);
+
+  useEffect(() => climbOverlay.current?.setClimbs(props.climbs, true), [props.climbs]);
+  useEffect(() => climbOverlay.current?.setSelected(props.selectedClimb), [props.selectedClimb]);
 
   // Tracé d'origine (pointillés), tracé modifié, départ / arrivée, checkpoints actuels.
   useEffect(() => {

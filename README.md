@@ -45,6 +45,9 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   sa fiche donne, sous chaque valeur, la même mesure selon le relief IGN. Au survol du petit profil d'une
   côte (souris, doigt ou flèches du clavier) : pente exacte de la tranche pointée, distance depuis le pied
   et altitude.
+  Dans MODIFIER LE TRACÉ, les côtes restent sur la carte (celles du panneau, sinon enregistrées, sinon
+  recherche à la demande) : un clic ouvre la fiche, avec PASSER PAR CETTE CÔTE (portion redessinée) ou
+  PROLONGER LE DÉPART / L'ARRIVÉE PAR CETTE CÔTE, qui reprennent son tracé exact du pied au sommet.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue
   rétro ou le profil ; deux doigts déplacent et zooment la carte ou la vue (un rappel « deux doigts »
   s'affiche au besoin). Le profil se parcourt en glissant à l'horizontale. Vue moins haute sur téléphone
