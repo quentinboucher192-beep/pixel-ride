@@ -829,9 +829,9 @@ describe('météo du départ', () => {
     const r = await json(url, { headers: adminHeaders(cookie) });
     expect(r.status).toBe(200);
     const f = r.body as { times: number[]; points: { distM: number }[]; wind: number[][]; prob: (number | null)[][] };
-    // De l'heure en cours aux 72 h de départs, plus la sortie.
+    // De l'heure en cours aux 7 jours de départs, plus la sortie.
     expect(f.times[0]).toBe(Math.floor(Date.now() / 3_600_000) * 3_600_000);
-    expect(f.times.length).toBeGreaterThanOrEqual(76);
+    expect(f.times.length).toBeGreaterThanOrEqual(7 * 24 + 4);
     expect(f.points.length).toBeGreaterThanOrEqual(2);
     expect(f.points[0].distM).toBe(0);
     expect(f.wind).toHaveLength(f.points.length);
@@ -846,13 +846,13 @@ describe('météo du départ', () => {
   it('long parcours : points demandés par petits lots en parallèle, réunis dans l’ordre', async () => {
     const g = globalThis as unknown as { __forecastCalls?: number };
     const before = g.__forecastCalls ?? 0;
-    // ~300 km d'ouest en est : 38 points de prévision, 5 lots.
+    // ~300 km d'ouest en est : 38 points de prévision, 7 lots.
     const profile = buildProfile(Array.from({ length: 400 }, (_, k) => ({ lat: 46, lon: 1 + (k * 3.9) / 399, ele: 100 })));
     const result = await fetchRouteForecast(env as never, 'test/forecast-long', profile);
     if ('error' in result) throw new Error(result.error);
     const f = result.forecast;
     expect(f.points.length).toBe(38);
-    expect((g.__forecastCalls ?? 0) - before).toBe(5);
+    expect((g.__forecastCalls ?? 0) - before).toBe(7);
     expect(f.wind).toHaveLength(38);
     expect(f.temp.every((row) => row.length === f.times.length && row[0] === 12)).toBe(true);
     expect(f.points.at(-1)!.distM).toBe(Math.round(profile.totalDist));

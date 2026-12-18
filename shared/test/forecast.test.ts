@@ -5,6 +5,7 @@ import {
   departureVerdict,
   forecastHours,
   forecastPoints,
+  momentScore,
   openMeteoForecastUrl,
   parseOpenMeteoForecast,
 } from '../src/forecast';
@@ -55,11 +56,11 @@ describe('météo du départ', () => {
     expect(pts.at(-1)!.distM).toBe(Math.round(r.totalDist));
     const hours = forecastHours(r, T0 + 25 * 60_000);
     expect(hours.start).toBe(T0);
-    // 72 h de départs + la sortie à 15 km/h (47 km : 4 h) + marges.
-    expect((hours.end - hours.start) / H).toBe(72 + 1 + 4 + 1);
+    // 7 jours de départs + la sortie à 15 km/h (47 km : 4 h) + marges.
+    expect((hours.end - hours.start) / H).toBe(168 + 1 + 4 + 1);
     const url = openMeteoForecastUrl('http://meteo.test/', pts, hours);
     expect(url).toMatch(/^http:\/\/meteo\.test\/v1\/forecast\?latitude=45\.0000,/);
-    expect(url).toContain('&start_hour=2026-12-18T00:00&end_hour=2026-12-21T06:00');
+    expect(url).toContain('&start_hour=2026-12-18T00:00&end_hour=2026-12-25T06:00');
     expect(url).toContain('wind_gusts_10m');
     const f = parseOpenMeteoForecast(answer(pts), pts, T0)!;
     expect(f.times).toHaveLength(120);
@@ -128,6 +129,20 @@ describe('météo du départ', () => {
     const calm = departureForecast(parseOpenMeteoForecast(answer(lp), lp, T0)!, loop, T0 + 6 * H, 25);
     expect(departureVerdict(calm.score)).toBe('excellentes');
 
+    // La note est la moyenne, sur le temps passé, de la note de chaque instant : une sortie dont la moitié
+    // se passe sous la pluie est notée entre une sortie sèche et une sortie toute sous la pluie.
+    // (La pluie arrive entre la 59e et la 60e heure ; départ à 58 h 06, ~1 h 53 de route.)
+    const moitie = departureForecast(f, r, T0 + 58.1 * H, 25);
+    expect(moitie.wetShare).toBeGreaterThan(0.3);
+    expect(moitie.wetShare).toBeLessThan(0.7);
+    const sec = momentScore({ head: 20, cross: 0, wind: 20, gust: 30, rain: 0, prob: 90, temp: 15, feels: 13 });
+    const mouille = momentScore({ head: 20, cross: 0, wind: 20, gust: 30, rain: 3, prob: 90, temp: 15, feels: 13 });
+    expect(moitie.score).toBeGreaterThan(mouille + 5);
+    expect(moitie.score).toBeLessThan(sec - 5);
+    const parts = moitie.samples.filter((x) => x.score != null).map((x) => x.score!);
+    expect(Math.max(...parts)).toBeGreaterThanOrEqual(Math.round(sec) - 1);
+    expect(Math.min(...parts)).toBeLessThanOrEqual(Math.round(mouille) + 3);
+
     const tard = departureForecast(f, r, T0 + 119 * H, 25);
     expect(tard.complete).toBe(false);
 
@@ -137,5 +152,19 @@ describe('météo du départ', () => {
     expect(best.every((d) => d.departure < T0 + 48 * H)).toBe(true);
     for (let i = 0; i < best.length; i++)
       for (let j = i + 1; j < best.length; j++) expect(Math.abs(best[i].departure - best[j].departure)).toBeGreaterThanOrEqual(3 * H);
+  });
+});
+
+describe('note des conditions à un instant', () => {
+  const calme = { head: 0, cross: 0, wind: 5, gust: 10, rain: 0, prob: 0, temp: 18, feels: 18 };
+  it('idéale par temps calme, sec et doux ; chaque gêne la baisse', () => {
+    expect(momentScore(calme)).toBe(100);
+    expect(momentScore({ ...calme, head: 20, wind: 20 })).toBeLessThan(65);
+    expect(momentScore({ ...calme, head: -20, wind: 20 })).toBe(100);
+    expect(momentScore({ ...calme, gust: 60 })).toBeCloseTo(86, 5);
+    expect(momentScore({ ...calme, rain: 0.5 })).toBeCloseTo(66, 5);
+    expect(momentScore({ ...calme, temp: 2, feels: -2 })).toBeCloseTo(80, 5);
+    expect(momentScore({ ...calme, temp: 34, feels: 36 })).toBeCloseTo(88, 5);
+    expect(momentScore({ ...calme, head: 35, wind: 40, gust: 70, rain: 4, prob: 100, temp: 4, feels: 0 })).toBe(0);
   });
 });

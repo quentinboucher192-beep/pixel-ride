@@ -48,11 +48,12 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   Dans MODIFIER LE TRACÉ, les côtes restent sur la carte (celles du panneau, sinon enregistrées, sinon
   recherche à la demande) : un clic ouvre la fiche, avec PASSER PAR CETTE CÔTE (portion redessinée) ou
   PROLONGER LE DÉPART / L'ARRIVÉE PAR CETTE CÔTE, qui reprennent son tracé exact du pied au sommet.
-- **Météo du départ (bouton MÉTÉO de l'éditeur)** : prévisions heure par heure d'Open-Meteo sur les 3
+- **Météo du départ (bouton MÉTÉO de l'éditeur)** : prévisions heure par heure d'Open-Meteo sur les 7
   prochains jours, en quelques dizaines de points du parcours. Pour chaque heure de départ et la vitesse
   moyenne choisie, la page calcule ce que vous rencontrerez à l'heure où vous passerez à chaque endroit :
   vent de face ou de dos selon votre direction (le vent de dos ne compense qu'à moitié le vent de face),
-  rafales, pluie reçue en route, températures et ressenti, part du trajet de nuit. Chaque départ reçoit une note de 0 à 100 (grille
+  rafales, pluie reçue en route, températures et ressenti, part du trajet de nuit. Chaque départ reçoit une note de 0 à 100 :
+  la moyenne, sur tout le temps passé en selle, de la note des conditions à chaque instant (grille
   jours × heures en couleurs), les 3 meilleurs départs sont proposés, et le détail d'un départ donne les
   conditions kilomètre par kilomètre. Prévisions gardées 30 min en cache ; réservé à l'éditeur.
 - **Téléphone : la page défile enfin au doigt.** Un doigt fait défiler la page, même sur la carte, la vue

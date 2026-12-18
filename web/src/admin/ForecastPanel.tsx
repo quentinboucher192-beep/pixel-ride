@@ -1,6 +1,7 @@
-// Météo du départ : prévisions des 3 prochains jours le long du parcours. Pour chaque heure de départ,
+// Météo du départ : prévisions des 7 prochains jours le long du parcours. Pour chaque heure de départ,
 // ce que le cycliste rencontrera à l'heure où il passera à chaque endroit (vent de face ou de dos selon sa
-// direction, pluie reçue, températures), noté de 0 à 100 ; meilleurs départs et détail du départ choisi.
+// direction, pluie reçue, températures), noté de 0 à 100 en moyenne sur le temps passé en selle ; meilleurs
+// départs et détail du départ choisi.
 import {
   bestDepartures,
   DEPARTURE_WINDOW_H,
@@ -107,10 +108,11 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
 
   return (
     <section class="panel accent stack forecast-panel" aria-busy={!data && !error}>
-      <h3>MÉTÉO DU DÉPART · 3 PROCHAINS JOURS</h3>
+      <h3>MÉTÉO DU DÉPART · 7 PROCHAINS JOURS</h3>
       <p class="muted">
         Pour chaque heure de départ : le vent (de face ou de dos selon votre direction), la pluie et la température à l’heure où vous passerez à chaque
-        endroit du parcours, à votre vitesse moyenne. Notes de 0 (à éviter) à 100 (idéal).
+        endroit du parcours, à votre vitesse moyenne. La note (de 0, à éviter, à 100, idéal) est la moyenne, sur tout le temps passé en selle, de la
+        note des conditions à chaque instant.
       </p>
       {!data && !error && (
         <p class="blink" role="status">
@@ -166,7 +168,9 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
             </div>
           )}
 
-          <p class="muted fc-grid-help">Note des conditions selon le jour et l’heure de départ : cliquez une heure pour le détail.</p>
+          <p class="muted fc-grid-help">
+            Note des conditions selon le jour et l’heure de départ : cliquez une heure pour le détail. Les derniers jours sont les moins sûrs.
+          </p>
           <div class="fc-grid-wrap">
             <table class="fc-grid">
               <caption class="sr-only">Note des conditions selon le jour et l’heure de départ</caption>
@@ -221,20 +225,22 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                 DÉPART {fmtWhen(sel.departure).toUpperCase()} · ARRIVÉE VERS {fmtHour(sel.arrival).toUpperCase()}
               </h4>
               <p class={`fc-verdict ${sel.complete ? scoreClass(sel.score) : 'fc-none'}`}>
-                {sel.complete ? `Conditions ${departureVerdict(sel.score)} : ${sel.score} / 100` : 'Prévisions trop courtes pour toute la sortie : choisissez un départ plus tôt.'}
+                {sel.complete
+                  ? `Conditions ${departureVerdict(sel.score)} : ${sel.score} / 100 en moyenne sur la sortie`
+                  : 'Prévisions trop courtes pour toute la sortie : choisissez un départ plus tôt.'}
               </p>
               <dl class="climb-stats">
                 <div>
                   <dt>Vent</dt>
                   <dd>{windText(sel)}</dd>
                   <dd class="climb-track">
-                    face {pct(sel.share.face)} · dos {pct(sel.share.dos)} · côté {pct(sel.share.cote)}
+                    vent moyen {sel.windMean} km/h · face {pct(sel.share.face)} · dos {pct(sel.share.dos)} · côté {pct(sel.share.cote)}
                   </dd>
                 </div>
                 <div>
                   <dt>Rafales</dt>
-                  <dd>jusqu’à {sel.gustMax} km/h</dd>
-                  <dd class="climb-track">vent moyen max {sel.windMax} km/h</dd>
+                  <dd>{sel.gustMean} km/h en moyenne</dd>
+                  <dd class="climb-track">jusqu’à {sel.gustMax} km/h</dd>
                 </div>
                 <div>
                   <dt>Pluie</dt>
@@ -247,10 +253,10 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                 </div>
                 <div>
                   <dt>Température</dt>
-                  <dd>
-                    {fmtTemp(sel.tempMin)} → {fmtTemp(sel.tempMax)}
+                  <dd>{fmtTemp(sel.tempMean)} en moyenne</dd>
+                  <dd class="climb-track">
+                    {fmtTemp(sel.tempMin)} → {fmtTemp(sel.tempMax)} · ressenti {fmtTemp(sel.feelsMean)} en moyenne (min {fmtTemp(sel.feelsMin)})
                   </dd>
-                  <dd class="climb-track">ressenti min {fmtTemp(sel.feelsMin)}</dd>
                 </div>
                 {sel.sky && (
                   <div>
@@ -269,6 +275,7 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                   <thead>
                     <tr>
                       <th scope="col">Km</th>
+                      <th scope="col">Note</th>
                       <th scope="col">Passage</th>
                       <th scope="col">Temp.</th>
                       <th scope="col">Pluie</th>
@@ -280,7 +287,16 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
                       <tr key={s.distM}>
                         <td>{Math.round(s.distM / 1000)}</td>
                         <td>
-                          {fmtHour(s.t)}
+                          {s.score == null ? (
+                            '—'
+                          ) : (
+                            <span class={`fc-mini ${scoreClass(s.score)}`} title={`Conditions ${departureVerdict(s.score)} à ce moment`}>
+                              {s.score}
+                            </span>
+                          )}
+                        </td>
+                        <td class="fc-pass">
+                          <span class="fc-hour">{fmtHour(s.t)}</span>
                           {s.night && <span class="fc-night"> · nuit</span>}
                         </td>
                         <td>{fmtTemp(s.temp)}</td>
@@ -301,8 +317,8 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
             </div>
           )}
           <p class="muted small-print">
-            Prévisions Open-Meteo.com (CC BY 4.0), mises à jour toutes les heures, en {data.points.length} points du parcours. Au-delà de deux jours,
-            à prendre avec prudence.
+            Prévisions Open-Meteo.com (CC BY 4.0), mises à jour toutes les heures, en {data.points.length} points du parcours. Au-delà de deux ou
+            trois jours, à prendre avec prudence : elles changent encore d’un jour à l’autre.
           </p>
         </>
       )}

@@ -7,12 +7,12 @@ import { weatherLabel } from './weather';
 import { relativeWind, type WindLabel } from './wind';
 import { HOUR_MS, windUV } from './windfield';
 
-/** Fenêtre des départs proposés (h). */
-export const DEPARTURE_WINDOW_H = 72;
+/** Fenêtre des départs proposés (h) : les 7 prochains jours. */
+export const DEPARTURE_WINDOW_H = 7 * 24;
 /** Vitesse moyenne la plus basse proposée (km/h) : fixe la durée de sortie la plus longue à prévoir. */
 export const FORECAST_MIN_SPEED_KMH = 15;
 /** Points par demande à Open-Meteo (plusieurs petites demandes en parallèle plutôt qu'une lourde). */
-export const FORECAST_BATCH = 8;
+export const FORECAST_BATCH = 6;
 const MAX_POINTS = 40;
 const MIN_SPACING_M = 8000;
 
@@ -159,6 +159,8 @@ export interface ForecastSample {
   arrowDeg: number | null;
   /** Passage de nuit. */
   night: boolean | null;
+  /** Note des conditions à ce moment (0 à 100), null sans prévisions. */
+  score: number | null;
 }
 
 export interface DepartureForecast {
@@ -172,21 +174,30 @@ export interface DepartureForecast {
   crossKmh: number;
   /** Parts de la distance avec un vent de face, de dos, de côté, calme (0 à 1). */
   share: { face: number; dos: number; cote: number; calme: number };
+  /** Vent et rafales : moyennes sur le temps passé en selle, et maximums (km/h). */
+  windMean: number;
   windMax: number;
+  gustMean: number;
   gustMax: number;
   /** Pluie reçue en route (mm), part de la distance sous la pluie (≥ 0,2 mm/h), risque max (%) et où. */
   rainMm: number;
   wetShare: number;
   probMax: number;
   probMaxAtM: number;
+  /** Températures et ressenti : moyennes sur le temps passé en selle, extrêmes. */
+  tempMean: number;
   tempMin: number;
   tempMax: number;
+  feelsMean: number;
   feelsMin: number;
   /** Part de la distance parcourue de nuit (0 à 1). */
   nightShare: number;
   /** Temps le plus fréquent en route. */
   sky: string;
-  /** 0 (très mauvaises conditions) à 100 (idéales). */
+  /**
+   * 0 (très mauvaises conditions) à 100 (idéales) : moyenne, sur le temps passé en selle, de la note des
+   * conditions rencontrées à chaque instant.
+   */
   score: number;
   /** Un relevé tous les ~10 km, pour le détail. */
   samples: ForecastSample[];
@@ -252,6 +263,39 @@ function windAt(f: RouteForecast, distM: number, t: number): { kmh: number; dir:
 
 const STEP_M = 1000;
 
+/** Conditions à un instant de la sortie (null : inconnue). */
+export interface MomentConditions {
+  /** Composante de face (+) ou de dos (−), vent de côté, vent moyen, rafales (km/h). */
+  head: number | null;
+  cross: number | null;
+  wind: number | null;
+  gust: number | null;
+  /** mm/h et %. */
+  rain: number | null;
+  prob: number | null;
+  temp: number | null;
+  feels: number | null;
+}
+
+/**
+ * Note des conditions à un instant, de 0 à 100. Pénalités : vent de face (le vent de dos aide, à moitié et
+ * dans une limite), vent fort, vent de côté, rafales, pluie (dès qu'il pleut, puis selon l'intensité),
+ * risque de pluie, froid ressenti, chaleur.
+ */
+export function momentScore(m: MomentConditions): number {
+  let p = 0;
+  if (m.head != null) p += m.head > 0 ? Math.min(35, m.head) * 2 : Math.max(-15, m.head * 0.5);
+  if (m.wind != null) p += Math.max(0, m.wind - 15) * 0.6;
+  if (m.cross != null) p += Math.abs(m.cross) * 0.3;
+  if (m.gust != null) p += Math.max(0, m.gust - 40) * 0.7;
+  if (m.rain != null) p += (m.rain >= 0.2 ? 30 : 0) + Math.min(30, m.rain * 8);
+  if (m.prob != null) p += m.prob * 0.1;
+  const feels = m.feels ?? m.temp;
+  if (feels != null) p += Math.max(0, 8 - feels) * 2;
+  if (m.temp != null) p += Math.max(0, m.temp - 28) * 2;
+  return Math.max(0, Math.min(100, 100 - p));
+}
+
 /** Conditions d'une sortie partant à `departure`, à `speedKmh` de moyenne (pauses comprises). */
 export function departureForecast(f: RouteForecast, profile: RouteProfile, departure: number, speedKmh: number): DepartureForecast {
   const total = profile.totalDist;
@@ -259,9 +303,14 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
   const arrival = departure + (total / v) * 1000;
   const n = Math.max(1, Math.ceil(total / STEP_M));
   let head = 0;
-  // Vent de face compté en entier, vent de dos à moitié : sur une boucle, le vent coûte toujours du temps.
-  let headCost = 0;
   let windMean = 0;
+  let gustMean = 0;
+  let gustW = 0;
+  let tempMean = 0;
+  let feelsMean = 0;
+  let tempW = 0;
+  let scoreSum = 0;
+  let scoreW = 0;
   let cross = 0;
   let windW = 0;
   const share = { face: 0, dos: 0, cote: 0, calme: 0 };
@@ -271,8 +320,6 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
   let wet = 0;
   let probMax = 0;
   let probMaxAtM = 0;
-  let probSum = 0;
-  let probN = 0;
   let tempMin = Infinity;
   let tempMax = -Infinity;
   let feelsMin = Infinity;
@@ -301,7 +348,6 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     if (wd) {
       rel = relativeWind(wd.dir, wd.kmh, routeHeadingAt(profile, d));
       head += rel.headKmh * w;
-      headCost += (rel.headKmh > 0 ? rel.headKmh : rel.headKmh * 0.5) * w;
       windMean += wd.kmh * w;
       cross += Math.abs(rel.crossKmh) * w;
       windW += w;
@@ -309,15 +355,17 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
       share[key] += w;
       windMax = Math.max(windMax, wd.kmh);
     }
-    if (gust != null) gustMax = Math.max(gustMax, gust);
+    if (gust != null) {
+      gustMax = Math.max(gustMax, gust);
+      gustMean += gust * w;
+      gustW += w;
+    }
     if (rain != null) {
       // Pluie reçue sur ce kilomètre : intensité (mm/h) × temps passé.
       rainMm += rain * ((Math.min(seg, total) / v) / 3600);
       if (rain >= 0.2) wet += w;
     }
     if (prob != null) {
-      probSum += prob;
-      probN++;
       if (prob > probMax) {
         probMax = prob;
         probMaxAtM = d;
@@ -326,11 +374,23 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     if (temp != null) {
       tempMin = Math.min(tempMin, temp);
       tempMax = Math.max(tempMax, temp);
+      tempMean += temp * w;
+      feelsMean += (feels ?? temp) * w;
+      tempW += w;
     }
     if (feels != null) feelsMin = Math.min(feelsMin, feels);
     if (code != null) {
       const label = weatherLabel(Math.round(code));
       sky.set(label, (sky.get(label) ?? 0) + w);
+    }
+    // Note de cet instant, comptée selon le temps passé (vitesse constante : la distance).
+    const moment =
+      temp == null
+        ? null
+        : momentScore({ head: rel?.headKmh ?? null, cross: rel?.crossKmh ?? null, wind: wd?.kmh ?? null, gust, rain, prob, temp, feels });
+    if (moment != null) {
+      scoreSum += moment * w;
+      scoreW += w;
     }
     if (k % every === 0 || k === n) {
       samples.push({
@@ -348,30 +408,19 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
         label: rel ? rel.label : null,
         arrowDeg: rel ? rel.arrowDeg : null,
         night,
+        score: moment == null ? null : Math.round(moment),
       });
     }
   }
   const norm = windW > 0 ? 1 / windW : 0;
   head *= norm;
-  headCost *= norm;
   windMean *= norm;
   cross *= norm;
   for (const key of Object.keys(share) as (keyof typeof share)[]) share[key] *= norm;
   if (!Number.isFinite(tempMin)) tempMin = tempMax = feelsMin = NaN;
   if (!Number.isFinite(feelsMin)) feelsMin = tempMin;
-  const probMean = probN ? probSum / probN : 0;
-  // Pénalités : vent de face (bonus du vent de dos, limité), vent fort, vent de côté, rafales, pluie, froid, chaleur.
-  const penalty =
-    (headCost > 0 ? Math.min(35, headCost) * 2 : Math.max(-15, headCost)) +
-    Math.max(0, windMean - 15) * 0.6 +
-    cross * 0.3 +
-    Math.max(0, gustMax - 40) * 0.7 +
-    rainMm * 6 +
-    wet * 40 +
-    probMean * 0.1 +
-    (Number.isFinite(feelsMin) ? Math.max(0, 8 - feelsMin) * 2 : 0) +
-    (Number.isFinite(tempMax) ? Math.max(0, tempMax - 28) * 2 : 0);
-  const score = Math.round(Math.max(0, Math.min(100, 100 - penalty)));
+  const score = scoreW > 0 ? Math.round(scoreSum / scoreW) : 0;
+  const mean = (sum: number, weight: number) => (weight > 0 ? Math.round((sum / weight) * 10) / 10 : NaN);
   const skyTop = [...sky.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   return {
     departure,
@@ -380,14 +429,18 @@ export function departureForecast(f: RouteForecast, profile: RouteProfile, depar
     headKmh: Math.round(head * 10) / 10,
     crossKmh: Math.round(cross * 10) / 10,
     share,
+    windMean: Math.round(windMean),
     windMax: Math.round(windMax),
+    gustMean: Math.round(mean(gustMean, gustW)) || 0,
     gustMax: Math.round(gustMax),
     rainMm: Math.round(rainMm * 10) / 10,
     wetShare: wet,
     probMax: Math.round(probMax),
     probMaxAtM,
+    tempMean: mean(tempMean, tempW),
     tempMin,
     tempMax,
+    feelsMean: mean(feelsMean, tempW),
     feelsMin,
     nightShare: Math.min(1, nightShare),
     sky: skyTop,

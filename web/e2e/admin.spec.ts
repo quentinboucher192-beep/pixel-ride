@@ -352,12 +352,12 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(page.getByRole('heading', { name: 'Éditeur e2e' })).toBeVisible();
   });
 
-  test('météo du départ : notes des 72 prochaines heures, meilleurs départs, détail le long du parcours', async ({ page }) => {
+  test('météo du départ : notes des 7 prochains jours, meilleurs départs, détail le long du parcours', async ({ page }) => {
     await openEditor(page);
     await page.getByRole('button', { name: 'MÉTÉO', exact: true }).click();
     const panel = page.locator('.forecast-panel');
-    await expect(panel.getByRole('heading', { name: 'MÉTÉO DU DÉPART · 3 PROCHAINS JOURS' })).toBeVisible();
-    await expect(panel.locator('.fc-cell')).toHaveCount(72);
+    await expect(panel.getByRole('heading', { name: 'MÉTÉO DU DÉPART · 7 PROCHAINS JOURS' })).toBeVisible();
+    await expect(panel.locator('.fc-cell')).toHaveCount(168);
     // Le faux service : beau temps les 24 premières heures, pluie et fort vent ensuite.
     const best = panel.locator('.fc-best');
     await expect(best).toHaveCount(3);
@@ -366,11 +366,16 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(panel.locator('.fc-detail h4')).toContainText(/^DÉPART .+ · ARRIVÉE VERS /);
     await expect(panel.getByText('sec', { exact: true }).first()).toBeVisible();
 
-    const bad = panel.locator('.fc-cell.fc-s1').first();
+    // Une heure bien au milieu de la journée pluvieuse (sortie entière sous la pluie).
+    const bad = panel.locator('.fc-cell.fc-s1').nth(5);
     await expect(bad).toBeVisible();
     await bad.click();
     await expect(bad).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel.locator('.fc-verdict')).toContainText(/Conditions (difficiles|mauvaises)/);
+    await expect(panel.locator('.fc-verdict')).toContainText(/Conditions (difficiles|mauvaises) : \d+ \/ 100 en moyenne sur la sortie/);
+    // Moyennes sur la sortie, puis extrêmes ; note de chaque passage.
+    await expect(panel.locator('.fc-detail dl')).toContainText('60 km/h en moyenne');
+    await expect(panel.locator('.fc-detail dl')).toContainText('9 °C en moyenne');
+    await expect(panel.locator('.fc-table .fc-mini').first()).toBeVisible();
     await expect(panel.locator('.fc-detail')).toContainText('mm en route');
     await expect(panel.locator('.fc-detail')).toContainText('rafales 60');
     await expect(panel.locator('.fc-detail dl')).toContainText(/Nuit(tout de jour|tout de nuit|\d+ % du parcours de nuit)/);

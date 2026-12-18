@@ -1717,9 +1717,13 @@ table.admin th {
   overflow-wrap: normal;
   white-space: nowrap;
 }
+.fc-table table.admin td.fc-pass,
 .fc-table table.admin td.fc-rain,
 .fc-table table.admin td.fc-wind {
   white-space: normal;
+}
+.fc-hour {
+  white-space: nowrap;
 }
 .fc-arrow {
   display: inline-block;
@@ -1733,4 +1737,11 @@ table.admin th {
 }
 .fc-night {
   color: var(--mist);
+}
+.fc-mini {
+  display: inline-block;
+  min-width: 30px;
+  padding: 0 4px;
+  border: 2px solid var(--night);
+  text-align: center;
 }
