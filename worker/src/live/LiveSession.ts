@@ -171,7 +171,9 @@ export class LiveSession extends DurableObject<Env> {
   private st: LiveState = { ...DEFAULT_STATE };
   private weather: Weather | null = null;
   private lastPubHidden = false;
-  /** Sortie du cycliste virtuel (simulation), recalculée à l'identique après une éviction. */
+  /** Étape d'envoi sur Strava en cours (jamais deux à la fois). */
+  private stravaRunning = false;
+    /** Sortie du cycliste virtuel (simulation), recalculée à l'identique après une éviction. */
   private simPlan: TrackPoint[] | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -655,17 +657,26 @@ export class LiveSession extends DurableObject<Env> {
     return { ok: true };
   }
 
-  /** Une étape de l'envoi sur Strava, puis la suivante programmée par l'alarme. */
+  /** Une étape de l'envoi sur Strava, puis la suivante programmée par l'alarme (une seule à la fois). */
   private async runStrava(): Promise<void> {
+    if (this.stravaRunning) return; // l'étape en cours programmera la suivante
     const job = this.kvGet<StravaJob>('strava');
     if (!job) return;
-    const res = await runStravaJob(this.env, job);
-    if ('done' in res) {
-      this.sql.exec("DELETE FROM kv WHERE key = 'strava'");
-      return;
+    this.stravaRunning = true;
+    try {
+      const res = await runStravaJob(this.env, job);
+      // Une nouvelle demande (bouton) arrivée pendant l'étape remplace la suite de l'ancienne.
+      const current = this.kvGet<StravaJob>('strava');
+      if (current && JSON.stringify(current) !== JSON.stringify(job)) return;
+      if ('done' in res) {
+        this.sql.exec("DELETE FROM kv WHERE key = 'strava'");
+        return;
+      }
+      this.kvSet('strava', res.job);
+      await this.ctx.storage.setAlarm(Date.now() + res.retryInMs);
+    } finally {
+      this.stravaRunning = false;
     }
-    this.kvSet('strava', res.job);
-    await this.ctx.storage.setAlarm(Date.now() + res.retryInMs);
   }
 
   async postMessage(input: { author: string; text: string; ipHash: string; fromRider: boolean }): Promise<{ message: ChatMessage } | RpcError> {

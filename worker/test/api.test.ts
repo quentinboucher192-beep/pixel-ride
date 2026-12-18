@@ -1147,14 +1147,17 @@ describe('Strava', () => {
         const list = await json('/api/device/sessions', { headers: DEVICE });
         return list.body.sessions.find((x: Json) => x.id === id);
       };
-      const settle = async (id: string) => {
-        for (let i = 0; i < 12; i++) {
+      // L'alarme peut aussi partir d'elle-même : on la force et on attend l'état voulu.
+      const until = async (id: string, ok: (st: Json) => boolean) => {
+        for (let i = 0; i < 40; i++) {
           const st = (await stravaOf(id)).strava;
-          if (st.status && st.status !== 'queued' && st.status !== 'uploading') return st;
+          if (ok(st)) return st;
           await runDurableObjectAlarm(stub);
+          await new Promise((r) => setTimeout(r, 25));
         }
         return (await stravaOf(id)).strava;
       };
+      const settle = (id: string) => until(id, (st) => !!st.status && st.status !== 'queued' && st.status !== 'uploading');
       const done = await settle(sid);
       expect(done).toMatchObject({ status: 'done', activityId: '5555', url: 'https://www.strava.com/activities/5555', error: null });
       const up = g.__strava.uploads.at(-1);
@@ -1185,8 +1188,7 @@ describe('Strava', () => {
       await db.prepare('UPDATE sessions SET strava_status = NULL, strava_activity_id = NULL WHERE id = ?').bind(sid).run();
       g.__stravaFail = 503;
       expect((await json(`/api/admin/sessions/${sid}/strava`, { method: 'POST', headers: adminHeaders(cookie) })).status).toBe(202);
-      await runDurableObjectAlarm(stub);
-      const waiting = (await stravaOf(sid)).strava;
+      const waiting = await until(sid, (st) => String(st.error ?? '').includes('Nouvel essai'));
       expect(waiting.status).toBe('queued');
       expect(waiting.error).toContain('Nouvel essai');
       g.__stravaFail = 0;
