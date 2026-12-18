@@ -61,6 +61,9 @@ export const segmentSchema = z.object({
 
 export const segmentPatchSchema = segmentSchema.partial();
 
+/** Découpage complet d'un parcours : au plus 500 segments. */
+export const segmentsReplaceSchema = z.object({ segments: z.array(segmentSchema).max(500, 'Au plus 500 segments.') });
+
 export const messageSchema = z.object({
   author: z.string().min(1, 'Choisissez un pseudo.').max(24, 'Pseudo trop long (24 caractères max).'),
   text: z.string().min(1, 'Message vide.').max(140, 'Message trop long (140 caractères max).'),

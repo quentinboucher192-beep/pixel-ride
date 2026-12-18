@@ -1,8 +1,10 @@
-// Éditeur d'un parcours : infos, GPX, checkpoints (clic / glisser), segments (profil / 2 clics), montées proposées.
+// Éditeur d'un parcours : infos, GPX, checkpoints (clic / glisser), segments (profil / 2 clics / découpage
+// automatique), montées proposées.
 import {
   CHECKPOINT_KINDS,
   RouteMatcher,
   SEGMENT_KINDS,
+  SEGMENT_KIND_COLORS,
   decodeProfile,
   fmtDistance,
   fmtGrade,
@@ -12,6 +14,7 @@ import {
   segmentStats,
   type Checkpoint,
   type CheckpointKind,
+  type AutoSegment,
   type ClimbSuggestion,
   type CompactProfile,
   type Segment,
@@ -20,6 +23,7 @@ import {
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
+import { AutoSegmentsPanel } from './AutoSegments';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
@@ -35,7 +39,7 @@ interface EditorData {
   climbs: ClimbSuggestion[];
 }
 
-const SEGMENT_DEFAULT_COLORS: Record<SegmentKind, string> = { montee: '#ff9f1c', descente: '#2ec4b6', plat: '#9be564', boss: '#ff3864' };
+const SEGMENT_DEFAULT_COLORS: Record<SegmentKind, string> = SEGMENT_KIND_COLORS;
 
 type Tool = 'none' | 'checkpoint' | 'segment';
 
@@ -80,6 +84,8 @@ export function RouteEditor({ id }: { id: string }) {
   const [pinned, setPinned] = useState<Focus | null>(null);
   const [hovered, setHovered] = useState<Focus | null>(null);
   const [editingTrack, setEditingTrack] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoPreview, setAutoPreview] = useState<Segment[] | null>(null);
   const mapApi = useRef<EditorMapApi | null>(null);
   const profileApi = useRef<ProfileSelectApi | null>(null);
   const checkpoints = useMemo(() => (data ? [...data.checkpoints].sort((a, b) => a.distM - b.distM) : []), [data?.checkpoints]);
@@ -150,6 +156,30 @@ export function RouteEditor({ id }: { id: string }) {
     setSegForm((f) => ({ ...f, kind, color: SEGMENT_DEFAULT_COLORS[kind] }));
   };
 
+  const openAuto = () => {
+    setAutoOpen(true);
+    setTool('none');
+    setFirstClick(null);
+    setDraftCp(null);
+    setDraftSeg(null);
+  };
+  const closeAuto = () => {
+    setAutoOpen(false);
+    setAutoPreview(null);
+    if (pinned?.key.startsWith('auto-')) setPinned(null);
+    setHovered(null);
+  };
+  const saveAuto = async (segs: AutoSegment[]) => {
+    const ok = await act.run(
+      () => adminApi(`/routes/${route.id}/segments`, { method: 'PUT', body: { segments: segs.map((s) => ({ name: s.name, kind: s.kind, startM: s.startM, endM: s.endM })) } }),
+      `Découpage enregistré : ${segs.length} segments.`,
+    );
+    if (ok) {
+      closeAuto();
+      void reload();
+    }
+  };
+
   const saveCheckpoint = async (e: Event) => {
     e.preventDefault();
     if (!draftCp) return;
@@ -205,6 +235,14 @@ export function RouteEditor({ id }: { id: string }) {
             <button class={`btn small ${tool === 'segment' ? 'on' : 'secondary'}`} onClick={() => { setTool(tool === 'segment' ? 'none' : 'segment'); setDraftCp(null); setFirstClick(null); }} aria-pressed={tool === 'segment'}>
               + SEGMENT
             </button>
+            <button
+              class={`btn small ${autoOpen ? 'on' : 'secondary'}`}
+              onClick={() => (autoOpen ? closeAuto() : openAuto())}
+              aria-pressed={autoOpen}
+              title="Découpage automatique du parcours : plats, montées, grosses montées, raidards et descentes"
+            >
+              DÉTECTER
+            </button>
             <button class="btn small blue" onClick={() => setEditingTrack(true)}>
               MODIFIER LE TRACÉ
             </button>
@@ -219,7 +257,7 @@ export function RouteEditor({ id }: { id: string }) {
               profile={profile}
               color={route.color}
               checkpoints={checkpoints}
-              segments={data.segments}
+              segments={autoPreview ?? data.segments}
               draft={draftCp}
               draftRange={draftSeg}
               highlight={focus ? { startM: focus.startM, endM: focus.endM, color: focus.color, labels: pinned?.key === focus.key } : null}
@@ -234,7 +272,7 @@ export function RouteEditor({ id }: { id: string }) {
           <ProfileSelect
             profile={profile}
             checkpoints={checkpoints}
-            segments={data.segments}
+            segments={autoPreview ?? data.segments}
             selection={draftSeg}
             highlight={focus}
             onSelect={selectRange}
@@ -254,6 +292,21 @@ export function RouteEditor({ id }: { id: string }) {
                 </button>
               )}
             </div>
+          )}
+
+          {autoOpen && (
+            <AutoSegmentsPanel
+              profile={profile}
+              existing={data.segments.length}
+              busy={act.busy}
+              focusKey={focus?.key ?? null}
+              pinnedKey={pinned?.key ?? null}
+              focusHandlers={focusHandlers}
+              onPin={togglePin}
+              onPreview={setAutoPreview}
+              onSave={(segs) => void saveAuto(segs)}
+              onClose={closeAuto}
+            />
           )}
 
           {draftCp && (
@@ -417,8 +470,15 @@ export function RouteEditor({ id }: { id: string }) {
           </section>
 
           <section class="panel stack">
-            <h3>SEGMENTS ({data.segments.length})</h3>
-            {data.segments.length === 0 && <div class="muted">Glissez sur le profil, ou « + SEGMENT » et deux clics sur la carte.</div>}
+            <div class="row">
+              <h3 class="grow">SEGMENTS ({data.segments.length})</h3>
+              {!autoOpen && (
+                <button class="btn small secondary" onClick={openAuto} title="Découpage automatique : plats, montées, grosses montées, raidards et descentes">
+                  DÉTECTER
+                </button>
+              )}
+            </div>
+            {data.segments.length === 0 && <div class="muted">Glissez sur le profil, « + SEGMENT » et deux clics sur la carte, ou « DÉTECTER » pour tout découper.</div>}
             <div class="list">
               {[...data.segments]
                 .sort((a, b) => a.startM - b.startM)

@@ -117,6 +117,44 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     expect((await start()) + (await span())).toBeGreaterThanOrEqual(endM);
   });
 
+  test('DÉTECTER : découpage automatique en plats, grosse montée, descente ; réglages ; enregistrement', async ({ page, request, baseURL }) => {
+    await openEditor(page);
+    await page.getByRole('button', { name: 'DÉTECTER' }).first().click();
+    const panel = page.locator('.auto-seg');
+    await expect(panel).toBeVisible();
+    // Boucle e2e : 3 km de plat, 3 km à 7 % (210 m), 3 km de descente, 3 km de plat.
+    await expect(panel).toHaveAttribute('data-count', '4');
+    await expect(panel.getByRole('heading')).toHaveText('DÉCOUPAGE AUTOMATIQUE · 4 SEGMENTS');
+    const names = panel.locator('.auto-list strong');
+    await expect(names).toHaveText([/^Plat 1 \(km 0,0\)$/, /^Grosse montée 1 \(km [23],\d\)$/, /^Descente 1 \(km [56],\d\)$/, /^Plat 2 \(km [89],\d\)$/]);
+    // Types à garder : sans les plats, il reste 2 segments.
+    const plats = panel.getByRole('button', { name: /^Plat · 2$/ });
+    await plats.click();
+    await expect(plats).toHaveAttribute('aria-pressed', 'false');
+    await expect(panel).toHaveAttribute('data-count', '2');
+    await plats.click();
+    await expect(panel).toHaveAttribute('data-count', '4');
+    // Réglage : avec un seuil de 300 m, la montée de 210 m n'est plus une grosse montée.
+    const big = panel.getByLabel('Grosse montée dès (m de D+)');
+    await big.fill('300');
+    await expect(panel.getByRole('button', { name: /^Grosse montée · 0$/ })).toBeVisible();
+    await expect(panel.getByRole('button', { name: /^Montée · 1$/ })).toBeVisible();
+    await big.fill('100');
+    await expect(panel.getByRole('button', { name: /^Grosse montée · 1$/ })).toBeVisible();
+    // VOIR une ligne : le profil s'étire dessus.
+    await panel.getByRole('button', { name: 'VOIR' }).nth(1).click();
+    await expect.poll(async () => Number(await page.locator('.profile-overview').getAttribute('data-span'))).toBeLessThan(6000);
+    await panel.getByRole('button', { name: 'ENREGISTRER LE DÉCOUPAGE' }).click();
+    await expect(page.locator('.ok-box')).toHaveText('Découpage enregistré : 4 segments.');
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'SEGMENTS (4)' })).toBeVisible();
+    const pub = await (await request.get('/api/routes/editeur-e2e')).json();
+    expect(pub.segments.map((x: { kind: string }) => x.kind)).toEqual(['plat', 'grosse_montee', 'descente', 'plat']);
+    // Remise à zéro pour les tests suivants.
+    const clear = await request.put(`/api/admin/routes/${routeId}/segments`, { data: { segments: [] }, headers: { Origin: baseURL!, Cookie: cookie } });
+    expect(clear.status()).toBe(200);
+  });
+
   test('connecté à l’admin : « (ADMIN) » à côté de QUE DES WATTS', async ({ page }) => {
     await openEditor(page);
     // L'admin a aussi son bouton SON (sons d'interface).

@@ -70,7 +70,7 @@ data class Checkpoint(
 data class Segment(
     val id: String,
     val name: String,
-    /** montee, descente, plat, boss */
+    /** montee, grosse_montee, raidard, descente, plat, boss */
     val kind: String = "montee",
     val color: String = "",
     val startM: Double,

@@ -20,6 +20,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Découpage automatique (bouton DÉTECTER)** dans l'éditeur : tout le parcours est découpé bout à bout en
+  **plats**, **montées**, **grosses montées** (D+ ≥ 100 m), **raidards** (montée de 1,2 km au plus à 6 % ou
+  plus) et **descentes**. Aperçu coloré sur le profil et la carte, seuils réglables, types à garder au choix,
+  « VOIR » pour étirer le profil sur un segment ; l'enregistrement remplace les segments du parcours. Les
+  bornes tombent au pied et au sommet ; les replats et petites bosses sont absorbés.
 - **Zoom étiré du profil** dans l'éditeur : molette (autour du curseur), double-clic, pincement à deux
   doigts, boutons − / + / TOUT, touches + − 0 ; le mini-profil du parcours entier encadre la portion
   affichée (la glisser pour se déplacer, ou Maj + glisser sur le profil). « VOIR » une montée étire

@@ -183,9 +183,11 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
 | PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |
 | DELETE | `/api/admin/checkpoints/:id` | |
-| POST | `/api/admin/routes/:id/segments` | `{ name, kind, color?, startM, endM }` |
+| POST | `/api/admin/routes/:id/segments` | `{ name, kind, color?, startM, endM }` ; `kind` : `plat`, `montee`, `grosse_montee`, `raidard`, `descente` ou `boss` |
+| PUT | `/api/admin/routes/:id/segments` | `{ segments: [{ name, kind, color?, startM, endM }] }` (≤ 500) : remplace tous les segments (découpage automatique) ; D+ et pentes recalculés par le serveur |
 | PATCH | `/api/admin/segments/:id` | `{ name?, kind?, color?, startM?, endM? }` |
 | DELETE | `/api/admin/segments/:id` | |
+
 | GET | `/api/admin/sessions` | `{ sessions: (SessionInfo & { shareToken, summary })[] }` |
 | POST | `/api/admin/sessions/:id/stop` | Force l'arrêt |
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |

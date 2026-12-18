@@ -23,6 +23,8 @@ object Labels {
 
     fun segmentKind(kind: String): String = when (kind) {
         "montee" -> "Montée"
+        "grosse_montee" -> "Grosse montée"
+        "raidard" -> "Raidard"
         "descente" -> "Descente"
         "plat" -> "Plat"
         "boss" -> "BOSS"

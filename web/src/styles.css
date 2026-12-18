@@ -1337,6 +1337,43 @@ table.scores th.num {
   text-align: center;
   pointer-events: none;
 }
+.row > .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Découpage automatique : types à garder (bascules avec leur couleur), liste qui défile. */
+.auto-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.auto-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-family: var(--font-title);
+  font-size: 11px;
+  color: var(--mist);
+  background: var(--night);
+  border: 2px solid var(--ink);
+  cursor: pointer;
+  text-decoration: line-through;
+}
+.auto-kind.on {
+  color: var(--snow);
+  border-color: var(--snow);
+  text-decoration: none;
+}
+.auto-kind:focus-visible {
+  outline: 3px dashed var(--cyan);
+  outline-offset: 2px;
+}
+.auto-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));

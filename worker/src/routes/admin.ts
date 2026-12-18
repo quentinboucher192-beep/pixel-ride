@@ -7,6 +7,7 @@ import {
   miniProfile,
   profileAt,
   RouteMatcher,
+  SEGMENT_KIND_COLORS,
   segmentStats,
   toCompactPoints,
   type CompactTrack,
@@ -58,6 +59,7 @@ import {
   routePatchSchema,
   segmentPatchSchema,
   segmentSchema,
+  segmentsReplaceSchema,
   settingsSchema,
   simulationSchema,
 } from '../lib/schemas';
@@ -67,7 +69,7 @@ import { liveStub } from './public';
 
 export const adminRoutes = new Hono<AppEnv>();
 
-const SEGMENT_COLORS: Record<string, string> = { montee: '#ff9f1c', descente: '#2ec4b6', plat: '#9be564', boss: '#ff3864' };
+const SEGMENT_COLORS: Record<string, string> = SEGMENT_KIND_COLORS;
 
 // ---------- Connexion (mode mot de passe) ----------
 
@@ -347,6 +349,25 @@ adminRoutes.post('/routes/:id/segments', async (c) => {
   await notifyLiveRoute(c.env, route.id);
   const seg = (await listSegments(c.env, route.id)).find((x) => x.id === id);
   return c.json({ segment: seg }, 201);
+});
+
+/** Remplace tous les segments du parcours (découpage automatique), en une seule écriture. */
+adminRoutes.put('/routes/:id/segments', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, segmentsReplaceSchema);
+  const profile = await loadProfile(c.env, route.profile_key);
+  const rows = body.segments.map((s) => ({ ...s, r: segmentRange(profile, s.startM, s.endM) }));
+  const stmts: D1PreparedStatement[] = [c.env.DB.prepare('DELETE FROM segments WHERE route_id = ?').bind(route.id)];
+  for (const s of rows) {
+    stmts.push(
+      c.env.DB.prepare(
+        'INSERT INTO segments (id, route_id, name, kind, color, start_m, end_m, gain_m, avg_grade, max_grade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(newId('g'), route.id, s.name, s.kind, s.color ?? SEGMENT_COLORS[s.kind] ?? '#ff9f1c', s.r.startM, s.r.endM, s.r.stats.gainM, s.r.stats.avgGrade, s.r.stats.maxGrade),
+    );
+  }
+  await c.env.DB.batch(stmts);
+  await notifyLiveRoute(c.env, route.id);
+  return c.json({ segments: await listSegments(c.env, route.id) });
 });
 
 adminRoutes.patch('/segments/:id', async (c) => {

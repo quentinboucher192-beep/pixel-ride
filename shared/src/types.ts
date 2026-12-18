@@ -62,8 +62,25 @@ export interface Checkpoint {
   note: string;
 }
 
-export type SegmentKind = 'montee' | 'descente' | 'plat' | 'boss';
-export const SEGMENT_KINDS: SegmentKind[] = ['montee', 'descente', 'plat', 'boss'];
+export type SegmentKind = 'montee' | 'grosse_montee' | 'raidard' | 'descente' | 'plat' | 'boss';
+export const SEGMENT_KINDS: SegmentKind[] = ['montee', 'grosse_montee', 'raidard', 'descente', 'plat', 'boss'];
+export const SEGMENT_KIND_LABELS: Record<SegmentKind, string> = {
+  montee: 'Montée',
+  grosse_montee: 'Grosse montée',
+  raidard: 'Raidard',
+  descente: 'Descente',
+  plat: 'Plat',
+  boss: 'BOSS',
+};
+/** Couleur par défaut de chaque type (de la plus douce à la plus dure). */
+export const SEGMENT_KIND_COLORS: Record<SegmentKind, string> = {
+  plat: '#9be564',
+  montee: '#ff9f1c',
+  grosse_montee: '#e5484d',
+  raidard: '#b15cff',
+  descente: '#2ec4b6',
+  boss: '#ff3864',
+};
 
 export interface Segment {
   id: string;

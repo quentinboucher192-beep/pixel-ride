@@ -1,5 +1,5 @@
 import { bearing, haversine, interpAt, lowerIndex, EARTH_RADIUS_M, toRad } from './geo';
-import type { ClimbSuggestion, GpxPoint, RouteProfile, SegmentStats } from './types';
+import { SEGMENT_KIND_LABELS, type ClimbSuggestion, type GpxPoint, type RouteProfile, type SegmentKind, type SegmentStats } from './types';
 
 export interface BuildProfileOptions {
   /** Pas de rééchantillonnage (m). */
@@ -326,6 +326,145 @@ export function detectClimbs(
   });
   if (best >= 0) climbs[best].kind = 'boss';
   return climbs;
+}
+
+/** Réglages du découpage automatique (valeurs par défaut adaptées aux routes vallonnées). */
+export interface AutoSegmentOptions {
+  /** En dessous de cette pente (%), en plus ou en moins, c'est du plat. */
+  flatGrade: number;
+  /** Une montée qui gagne au moins autant de mètres est une grosse montée. */
+  bigClimbGain: number;
+  /** Une montée courte (au plus steepMaxLength m) au moins aussi raide (%) est un raidard. */
+  steepGrade: number;
+  steepMaxLength: number;
+}
+
+export const AUTO_SEGMENT_DEFAULTS: AutoSegmentOptions = { flatGrade: 2, bigClimbGain: 100, steepGrade: 6, steepMaxLength: 1200 };
+
+/** Morceau de parcours proposé par le découpage automatique. */
+export interface AutoSegment extends SegmentStats {
+  name: string;
+  kind: SegmentKind;
+  startM: number;
+  endM: number;
+}
+
+/**
+ * Découpe tout le parcours, bout à bout, en plats, montées, grosses montées, raidards et descentes.
+ * 1. pente sur 200 m en chaque point → montée / plat / descente ;
+ * 2. les morceaux trop courts rejoignent un voisin (un court passage raide reste à part) ;
+ * 3. un court replat ou une petite contre-pente (≤ 10 m) au milieu d'une montée (ou d'une descente) est englobé ;
+ * 4. une bosse ou un creux de moins de 20 m compte comme du plat ;
+ * 5. chaque limite est recalée sur le pied ou le sommet le plus proche (± 100 m) ;
+ * 6. les montées sont classées : raidard (courte et raide), grosse montée (D+), sinon montée.
+ */
+export function autoSegments(profile: RouteProfile, options: Partial<AutoSegmentOptions> = {}): AutoSegment[] {
+  const o = { ...AUTO_SEGMENT_DEFAULTS, ...options };
+  const { dist, ele } = profile;
+  const n = dist.length;
+  if (n < 2) return [];
+  const half = Math.max(1, Math.round(100 / profile.step));
+  type Run = { a: number; b: number; c: number };
+  let runs: Run[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = Math.max(0, i - half);
+    const b = Math.min(n - 1, i + half);
+    const g = dist[b] > dist[a] ? ((ele[b] - ele[a]) / (dist[b] - dist[a])) * 100 : 0;
+    const c = g >= o.flatGrade ? 1 : g <= -o.flatGrade ? -1 : 0;
+    const last = runs[runs.length - 1];
+    if (last && last.c === c) last.b = i + 1;
+    else runs.push({ a: i, b: i + 1, c });
+  }
+  const len = (r: Run) => dist[r.b] - dist[r.a];
+  const rise = (r: Run) => ele[r.b] - ele[r.a];
+  const steep = (r: Run) => r.c > 0 && len(r) <= o.steepMaxLength && (rise(r) / Math.max(1, len(r))) * 100 >= o.steepGrade;
+  const coalesce = () => {
+    const out: Run[] = [];
+    for (const r of runs) {
+      const last = out[out.length - 1];
+      if (last && last.c === r.c) last.b = r.b;
+      else out.push({ ...r });
+    }
+    runs = out;
+  };
+  /** Le plus court morceau qui vérifie `small` rejoint le voisin qui lui ressemble le plus ; jusqu'à épuisement. */
+  const absorb = (small: (r: Run) => boolean) => {
+    for (let guard = 0; guard < 100000 && runs.length > 1; guard++) {
+      let k = -1;
+      for (let i = 0; i < runs.length; i++) if (small(runs[i]) && (k < 0 || len(runs[i]) < len(runs[k]))) k = i;
+      if (k < 0) return;
+      const r = runs[k];
+      const L = runs[k - 1];
+      const R = runs[k + 1];
+      let target: Run;
+      if (!L) target = R;
+      else if (!R) target = L;
+      else if (L.c === R.c) target = L;
+      else {
+        const g = (rise(r) / Math.max(1, len(r))) * 100;
+        const c = g >= o.flatGrade ? 1 : g <= -o.flatGrade ? -1 : 0;
+        target = L.c === c ? L : R.c === c ? R : len(L) >= len(R) ? L : R;
+      }
+      r.c = target.c;
+      coalesce();
+    }
+  };
+  // 2. Morceaux de moins de 400 m (sauf un passage raide d'au moins 150 m et 15 m de dénivelé).
+  absorb((r) => len(r) < 400 && !(r.c !== 0 && Math.abs(rise(r)) >= 15 && len(r) >= 150));
+  // 3. Replat ou contre-pente courte entre deux montées (ou deux descentes).
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let k = 1; k < runs.length - 1; k++) {
+      const L = runs[k - 1];
+      const M = runs[k];
+      const R = runs[k + 1];
+      if (L.c === 0 || L.c !== R.c || M.c === L.c || len(M) > 800) continue;
+      let reverse = 0;
+      for (let i = M.a; i <= M.b; i++) reverse = Math.max(reverse, L.c * (ele[M.a] - ele[i]));
+      if (reverse <= 10) {
+        M.c = L.c;
+        coalesce();
+        changed = true;
+        break;
+      }
+    }
+  }
+  // 4. Petites bosses et petits creux : du plat (sauf un raidard).
+  for (const r of runs) if (r.c !== 0 && Math.abs(rise(r)) < 20 && !steep(r)) r.c = 0;
+  coalesce();
+  // 5. Limites recalées : sommet (fin de montée, début de descente) ou pied (l'inverse).
+  for (let k = 0; k < runs.length - 1; k++) {
+    const X = runs[k];
+    const Y = runs[k + 1];
+    const top = X.c > 0 || Y.c < 0;
+    const lo = Math.max(X.a + 1, X.b - half);
+    const hi = Math.min(Y.b - 1, X.b + half);
+    let best = X.b;
+    for (let i = lo; i <= hi; i++) if (top ? ele[i] > ele[best] : ele[i] < ele[best]) best = i;
+    X.b = best;
+    Y.a = best;
+  }
+  // Un bout devenu minuscule (< 150 m) rejoint son voisin.
+  absorb((r) => len(r) < 150);
+  // 6. Types et noms (numérotés par type, avec le km du début).
+  const counts: Partial<Record<SegmentKind, number>> = {};
+  return runs.map((r) => {
+    const startM = Math.round(dist[r.a]);
+    const endM = Math.round(dist[r.b]);
+    const net = rise(r);
+    const avg = (net / Math.max(1, len(r))) * 100;
+    let kind: SegmentKind = 'plat';
+    if (r.c > 0 && avg >= o.flatGrade / 2) kind = steep(r) ? 'raidard' : net >= o.bigClimbGain ? 'grosse_montee' : 'montee';
+    else if (r.c < 0 && avg <= -o.flatGrade / 2) kind = 'descente';
+    const k = (counts[kind] = (counts[kind] ?? 0) + 1);
+    return {
+      ...segmentStats(profile, startM, endM),
+      name: `${SEGMENT_KIND_LABELS[kind]} ${k} (km ${(startM / 1000).toFixed(1).replace('.', ',')})`,
+      kind,
+      startM,
+      endM,
+    };
+  });
 }
 
 /** Difficulté de 1 à 5 étoiles (« km-effort » : 100 m de D+ ≈ 1 km). */

@@ -34,6 +34,13 @@ async function adminCookie(): Promise<string> {
   return r.headers.get('Set-Cookie')!.split(';')[0];
 }
 
+// Une seule connexion pour les tests de l'éditeur : la connexion est limitée à 10 essais par minute.
+let editorCookie: Promise<string> | null = null;
+function editorAdminCookie(): Promise<string> {
+  editorCookie ??= adminCookie();
+  return editorCookie;
+}
+
 function adminHeaders(cookie: string) {
   return { Cookie: cookie, Origin: BASE };
 }
@@ -220,8 +227,43 @@ describe('parcours (admin)', () => {
     expect(t.body.track.ele.every((e: unknown) => typeof e === 'number')).toBe(true);
   });
 
+  it('découpage automatique : remplace tous les segments d\'un coup, valeurs recalculées par le serveur', async () => {
+    const cookie = await editorAdminCookie();
+    const { route } = (await createRoute(cookie, 'Découpage')).body;
+    const h = adminHeaders(cookie);
+    await json(`/api/admin/routes/${route.id}/segments`, { method: 'POST', headers: h, json: { name: 'Ancien', kind: 'montee', startM: 3000, endM: 6000 } });
+    const cut = [
+      { name: 'Plat 1 (km 0,0)', kind: 'plat', startM: 0, endM: 3000 },
+      // D+ et pentes envoyés faux : le serveur les recalcule.
+      { name: 'Grosse montée 1 (km 3,0)', kind: 'grosse_montee', startM: 3000, endM: 6000, gainM: 9999, avgGrade: 50 },
+      { name: 'Plat 2 (km 6,0)', kind: 'plat', startM: 6000, endM: 10000 },
+    ];
+    const put = await json(`/api/admin/routes/${route.id}/segments`, { method: 'PUT', headers: h, json: { segments: cut } });
+    expect(put.status).toBe(200);
+    expect(put.body.segments.map((s: Json) => s.name)).toEqual(cut.map((s) => s.name));
+    const big = put.body.segments[1];
+    expect(big).toMatchObject({ kind: 'grosse_montee', startM: 3000, endM: 6000, color: '#e5484d' });
+    expect(big.gainM).toBeGreaterThan(165);
+    expect(big.gainM).toBeLessThan(200);
+    // L'ancien segment a disparu, la page publique voit le nouveau découpage.
+    const pub = await json(`/api/routes/${route.slug}`);
+    expect(pub.body.segments.map((s: Json) => s.kind)).toEqual(['plat', 'grosse_montee', 'plat']);
+
+    // Refus : type inconnu, segment trop court, trop de segments, sans être admin ; rien n'est changé.
+    const bad = [
+      { segments: [{ name: 'X', kind: 'mur', startM: 0, endM: 1000 }] },
+      { segments: [{ name: 'X', kind: 'plat', startM: 0, endM: 10 }] },
+      { segments: Array.from({ length: 501 }, (_, i) => ({ name: `S${i}`, kind: 'plat', startM: i * 10, endM: i * 10 + 60 })) },
+    ];
+    for (const b of bad) expect((await json(`/api/admin/routes/${route.id}/segments`, { method: 'PUT', headers: h, json: b })).status).toBe(400);
+    expect((await json(`/api/admin/routes/${route.id}/segments`, { method: 'PUT', headers: { Origin: BASE }, json: { segments: [] } })).status).toBe(401);
+    expect((await json(`/api/routes/${route.slug}`)).body.segments).toHaveLength(3);
+    // Liste vide : plus aucun segment.
+    expect((await json(`/api/admin/routes/${route.id}/segments`, { method: 'PUT', headers: h, json: { segments: [] } })).body.segments).toEqual([]);
+  });
+
   it('modifie le tracé dans l\'éditeur, recale checkpoints et segments, et exporte en GPX', async () => {
-    const cookie = await adminCookie();
+    const cookie = await editorAdminCookie();
     const { route } = (await createRoute(cookie, 'Éditeur')).body;
     const h = adminHeaders(cookie);
     await json(`/api/admin/routes/${route.id}/checkpoints`, { method: 'POST', headers: h, json: { name: 'Pied', kind: 'ville', distM: 3000, note: 'Fontaine' } });

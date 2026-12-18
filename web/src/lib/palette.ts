@@ -1,5 +1,5 @@
 // Palette maison (miroir des variables CSS) pour les dessins sur Canvas.
-import { CHECKPOINT_LABELS as SHARED_CHECKPOINT_LABELS } from '@pixel-ride/shared';
+import { CHECKPOINT_LABELS as SHARED_CHECKPOINT_LABELS, SEGMENT_KIND_LABELS } from '@pixel-ride/shared';
 export const C = {
   night: '#14142b',
   deep: '#25254a',
@@ -42,12 +42,7 @@ export const CHECKPOINT_COLORS: Record<string, string> = {
 
 export const CHECKPOINT_LABELS: Record<string, string> = SHARED_CHECKPOINT_LABELS;
 
-export const SEGMENT_LABELS: Record<string, string> = {
-  montee: 'Montée',
-  descente: 'Descente',
-  plat: 'Plat',
-  boss: 'BOSS',
-};
+export const SEGMENT_LABELS: Record<string, string> = SEGMENT_KIND_LABELS;
 
 /** Trace colorée selon le vent (classes de routeWindClasses) : dos fort, dos, côté, face, face forte. */
 export const WIND_TRACE_COLORS = ['#2f6fe0', '#8fbfff', '#d8d2c2', '#ff9a8a', '#e5484d'] as const;
