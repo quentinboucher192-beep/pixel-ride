@@ -9,7 +9,7 @@ type P2 = { x: number; y: number };
 
 /** Longueur d'un col (distance entre deux sommets). */
 export const COL_LEN = 280;
-/** Position du panneau de sommet dans le col (le replat l'entoure). */
+/** Position du panneau COL dans le col (la route continue de monter après). */
 export const SUMMIT_U = COL_LEN - 24;
 /** Mètres affichés par pixel de dénivelé, et altitude de départ (vallée). */
 export const M_PER_PX = 10;
@@ -21,7 +21,9 @@ const PCT_PER_SLOPE = 30;
 /** Espacement des bornes « sommet à N km » avant chaque col. */
 const BORNE_STEP = 68;
 
-const FLAT_PCT = 1;
+/** Raccord entre deux cols et pente minimale : la route ne s'aplatit jamais. */
+const JOIN_PCT = 6;
+const MIN_PCT = 4;
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 /** Bosse douce : 1 au centre, 0 au-delà de ±1. */
 const bump = (x: number) => (Math.abs(x) >= 1 ? 0 : (1 - x * x) ** 2);
@@ -33,7 +35,7 @@ function basePct(i: number, u: number): number {
   return 7.5 + 2.5 * Math.sin(u / 17 + a) + 1.2 * Math.sin(u / 7.3 + b);
 }
 
-/** Pente (en %, jamais négative) du col i à la position u : rampe, deux murs dont un à 21 %, replat au sommet. */
+/** Pente (en %, jamais moins de 4 %) du col i à la position u : deux murs dont un à 21 %, aucun replat. */
 function rawPct(i: number, u: number): number {
   const c1 = 50 + hash2(i, 13) * 70;
   const c2 = c1 + 55 + hash2(i, 14) * 45;
@@ -44,8 +46,8 @@ function rawPct(i: number, u: number): number {
   pct += (MAX_PCT - basePct(i, c1)) * bump((u - c1) / w1);
   pct += Math.max(0, peak2 - basePct(i, c2)) * bump((u - c2) / w2);
   pct = Math.min(MAX_PCT, pct);
-  const k = Math.min(smooth(u / 24), 1 - smooth((u - (COL_LEN - 48)) / 10));
-  return FLAT_PCT + (pct - FLAT_PCT) * k;
+  const k = Math.min(smooth(u / 24), 1 - smooth((u - (COL_LEN - 30)) / 30));
+  return Math.max(MIN_PCT, JOIN_PCT + (pct - JOIN_PCT) * k);
 }
 
 /** Profil cumulé (en pixels de hauteur) de chaque col. */
@@ -74,7 +76,7 @@ function colBase(i: number): number {
 
 /** Altitude (pixels) à la distance d : ne décroît jamais. */
 export function altitudeAt(d: number): number {
-  if (d < 0) return (d * FLAT_PCT) / PCT_PER_SLOPE;
+  if (d < 0) return (d * JOIN_PCT) / PCT_PER_SLOPE;
   const i = Math.floor(d / COL_LEN);
   const u = d - i * COL_LEN;
   const p = profile(i);
@@ -85,7 +87,7 @@ export function altitudeAt(d: number): number {
 
 /** Pente locale (pixels de hauteur par pixel parcouru), toujours ≥ 0. */
 export function slopeAt(d: number): number {
-  if (d < 0) return FLAT_PCT / PCT_PER_SLOPE;
+  if (d < 0) return JOIN_PCT / PCT_PER_SLOPE;
   const i = Math.floor(d / COL_LEN);
   const u0 = Math.min(COL_LEN - 1, Math.floor(d - i * COL_LEN));
   const p = profile(i);

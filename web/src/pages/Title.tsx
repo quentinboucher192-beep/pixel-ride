@@ -28,32 +28,77 @@ function tag(ctx: Ctx, text: string, x: number, y: number, color: string) {
   pixelText(ctx, text, x, y, color);
 }
 
-/** Panneau de sommet : « COL » et l'altitude, sur un poteau planté au bord de la route. */
-function summitSign(ctx: Ctx, x: number, y: number, altM: number) {
-  const alt = `${altM}M`;
-  const w = Math.max(pixelTextWidth('COL'), pixelTextWidth(alt)) + 4;
-  const left = Math.round(x - w / 2);
-  const top = Math.round(y) - 20;
-  ctx.fillStyle = C.mist;
-  ctx.fillRect(Math.round(x), top + 15, 1, 5);
-  ctx.fillStyle = C.night;
-  ctx.fillRect(left - 1, top - 1, w + 2, 17);
-  ctx.fillStyle = C.brown;
-  ctx.fillRect(left, top, w, 15);
-  pixelText(ctx, 'COL', left + Math.round((w - pixelTextWidth('COL')) / 2), top + 2, C.snow);
-  pixelText(ctx, alt, left + Math.round((w - pixelTextWidth(alt)) / 2), top + 8, C.sun);
+/** Petits dessins des panneaux, faits une fois puis réutilisés. */
+interface Sprite {
+  c: HTMLCanvasElement;
+  /** Colonne du pied (posé sur la route). */
+  ax: number;
+}
+const sprites = new Map<string, Sprite>();
+function sprite(key: string, w: number, h: number, ax: number, draw: (ctx: Ctx) => void): Sprite {
+  let s = sprites.get(key);
+  if (!s) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    draw(c.getContext('2d')!);
+    s = { c, ax };
+    sprites.set(key, s);
+    if (sprites.size > 40) sprites.delete(sprites.keys().next().value!);
+  }
+  return s;
 }
 
-/** Borne de col « sommet à N km » : chapeau jaune, corps blanc, chiffre sombre. */
-function borne(ctx: Ctx, x: number, y: number, km: number) {
-  x = Math.round(x);
-  y = Math.round(y);
-  ctx.fillStyle = C.sun;
-  ctx.fillRect(x - 1, y - 9, 3, 1);
-  ctx.fillRect(x - 2, y - 8, 5, 1);
-  ctx.fillStyle = C.snow;
-  ctx.fillRect(x - 2, y - 7, 5, 7);
-  pixelText(ctx, String(km), x - 1, y - 6, C.night);
+/** Colle un panneau incliné comme la route : chaque colonne est décalée selon la pente, le pied reste au sol. */
+function blitTilted(ctx: Ctx, s: Sprite, x: number, ground: number, slope: number) {
+  const left = Math.round(x) - s.ax;
+  const h = s.c.height;
+  for (let cx = 0; cx < s.c.width; cx++) {
+    const dy = Math.round((cx - s.ax) * slope);
+    ctx.drawImage(s.c, cx, 0, 1, h, left + cx, Math.round(ground) - h - dy, 1, h);
+  }
+}
+
+/** Texte posé sur un panneau incliné : chaque lettre suit la pente, sans être déformée. */
+function tiltedText(ctx: Ctx, str: string, left: number, top: number, cx: number, ty: number, ax: number, slope: number, color: string) {
+  for (const ch of str) {
+    const dy = Math.round((cx + 1 - ax) * slope);
+    pixelText(ctx, ch, left + cx, top + ty - dy, color);
+    cx += 4;
+  }
+}
+
+/** Panneau du col : « COL » et l'altitude, sur un poteau planté au bord de la route, incliné comme elle. */
+function summitSign(ctx: Ctx, x: number, ground: number, slope: number, altM: number) {
+  const alt = `${altM}M`;
+  const w = Math.max(pixelTextWidth('COL'), pixelTextWidth(alt)) + 4;
+  const ax = Math.round(w / 2) + 1;
+  const s = sprite(`col:${w}`, w + 2, 21, ax, (g) => {
+    g.fillStyle = C.night;
+    g.fillRect(0, 0, w + 2, 17);
+    g.fillStyle = C.brown;
+    g.fillRect(1, 1, w, 15);
+    g.fillStyle = C.mist;
+    g.fillRect(ax, 17, 1, 4);
+  });
+  blitTilted(ctx, s, x, ground, slope);
+  const left = Math.round(x) - ax;
+  const top = Math.round(ground) - 21;
+  tiltedText(ctx, 'COL', left, top, 1 + Math.round((w - pixelTextWidth('COL')) / 2), 3, ax, slope, C.snow);
+  tiltedText(ctx, alt, left, top, 1 + Math.round((w - pixelTextWidth(alt)) / 2), 9, ax, slope, C.sun);
+}
+
+/** Borne de col « sommet à N km » : chapeau jaune, corps blanc, chiffre sombre ; inclinée comme la route. */
+function borne(ctx: Ctx, x: number, ground: number, slope: number, km: number) {
+  const s = sprite('borne', 5, 9, 2, (g) => {
+    g.fillStyle = C.sun;
+    g.fillRect(1, 0, 3, 1);
+    g.fillRect(0, 1, 5, 1);
+    g.fillStyle = C.snow;
+    g.fillRect(0, 2, 5, 7);
+  });
+  blitTilted(ctx, s, x, ground, slope);
+  tiltedText(ctx, String(km), Math.round(x) - 2, Math.round(ground) - 9, 1, 3, 2, slope, C.night);
 }
 
 /** Sapin (sous la limite des arbres). */
@@ -167,13 +212,13 @@ function TitleScene() {
 
       // Bornes « sommet à N km » et panneau de chaque col.
       const marks = landmarks(dr - rx - 20, dr + (W - rx) + 20);
-      for (const b of marks.bornes) borne(ctx, rx + (b.d - dr) + 3, roadY(b.d), b.km);
-      for (const m of marks.summits) summitSign(ctx, rx + (m.d - dr) + 4, roadY(m.d), m.altM);
+      for (const b of marks.bornes) borne(ctx, rx + (b.d - dr), roadY(b.d), slopeAt(b.d), b.km);
+      for (const m of marks.summits) summitSign(ctx, rx + (m.d - dr), roadY(m.d), slopeAt(m.d), m.altM);
 
-      // Le grimpeur : moins vite et en danseuse quand ça monte fort.
+      // Le grimpeur : moins vite quand ça monte fort, en danseuse au-dessus de 18 %.
       const slope = slopeAt(dr);
       const pct = gradePct(slope);
-      const standing = pct >= 10;
+      const standing = pct > 18;
       const sweatT = pct >= 8 ? (frameNo % 22) / 6 : -1;
       drawClimber(ctx, rx, roadY(dr) - 1, phase, slope, standing, sweatT);
 
