@@ -4,7 +4,7 @@ import { mercator, type Checkpoint, type RouteProfile, type Segment, type TrackP
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'preact/hooks';
-import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS } from '../lib/palette';
+import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS, WIND_TRACE_COLORS } from '../lib/palette';
 import { drawFlag, drawRiderTop } from '../lib/pixels';
 import type { ZoomControls } from './canvas';
 import type { WindViewSource } from './WindFlow';
@@ -108,8 +108,10 @@ export interface RealMapProps {
   retro: boolean;
   controls: { current: ZoomControls | null };
   onFollowChange?: (follow: boolean) => void;
-  /** Rempli par la carte : position et zoom, pour le calque des flèches de vent. */
+  /** Rempli par la carte : position et zoom, pour le calque des flux de vent. */
   windView?: WindViewSource;
+  /** Classe de vent (dos → face) de chaque point du profil : la trace est alors colorée selon le vent. */
+  windClasses?: Uint8Array | null;
 }
 
 export default function RealMap(props: RealMapProps) {
@@ -125,6 +127,8 @@ export default function RealMap(props: RealMapProps) {
     follow: boolean;
     trackCount: number;
     heading: number | null;
+    wind: L.LayerGroup;
+    windClasses: Uint8Array | null;
   } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -161,7 +165,8 @@ export default function RealMap(props: RealMapProps) {
     const showZoom = () => el.current?.setAttribute('data-zoom', String(map.getZoom()));
     map.on('zoomend', showZoom);
     showZoom();
-    const st = { map, base, layerId: p.layer, track, done, rider, flags, follow: true, trackCount: 0, heading: p.heading };
+    const wind = L.layerGroup().addTo(map);
+    const st = { map, base, layerId: p.layer, track, done, rider, flags, follow: true, trackCount: 0, heading: p.heading, wind, windClasses: null as Uint8Array | null };
     state.current = st;
     const stopFollow = () => {
       if (st.follow) {
@@ -205,6 +210,30 @@ export default function RealMap(props: RealMapProps) {
       st.base.remove();
       st.base = tileLayer(p.layer).addTo(st.map);
       st.layerId = p.layer;
+    }
+    // Trace colorée selon le vent (au-dessus du chemin et des segments, sous la trace réelle).
+    const wc = p.windClasses && p.windClasses.length === p.profile.lat.length ? p.windClasses : null;
+    if (st.windClasses !== wc) {
+      st.wind.clearLayers();
+      st.windClasses = wc;
+      let runs = 0;
+      if (wc) {
+        const n = wc.length;
+        let start = 0;
+        for (let i = 1; i <= n; i++) {
+          if (i === n || wc[i] !== wc[start]) {
+            const pts: [number, number][] = [];
+            for (let k = start; k <= Math.min(n - 1, i); k++) pts.push([p.profile.lat[k], p.profile.lon[k]]);
+            L.polyline(pts, { color: WIND_TRACE_COLORS[wc[start]], weight: 5, opacity: 1, interactive: false }).addTo(st.wind);
+            runs++;
+            start = i;
+          }
+        }
+        st.done.bringToFront();
+        st.track.bringToFront();
+      }
+      el.current?.setAttribute('data-wind-runs', String(runs));
+      st.done.setStyle({ opacity: wc ? 0 : 1 });
     }
     // Trace réelle jusqu'à l'instant affiché.
     if (st.trackCount !== p.count) {

@@ -1,5 +1,5 @@
 // Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
-import { fmtAgo, fmtDate, fmtDuration, nearestHour, uniformField, type WindField } from '@pixel-ride/shared';
+import { fmtAgo, fmtDate, fmtDuration, nearestHour, routeWindClasses, uniformField, type WindField } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
@@ -20,6 +20,7 @@ import { PassesTable, SegmentsTable, SummaryTable } from './StageClear';
 import { Timeline } from './Timeline';
 import { WindFlow, type WindViewSource } from './WindFlow';
 import { loadWindField } from '../lib/windfield';
+import { WIND_TRACE_COLORS } from '../lib/palette';
 
 export interface PlayerScreenProps {
   sessionId: string;
@@ -187,21 +188,6 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   const distOnRoute = stats?.distOnRouteM ?? 0;
   const moving = !!stats && !stats.paused && stats.speedKmh > 1 && (player.playing || (live && liveRun && !player.signalLost));
 
-  const commonViewProps = {
-    profile: player.profile,
-    checkpoints: player.checkpoints,
-    segments: player.segments,
-    routeColor: player.route.color,
-    points: player.points,
-    count: view.count,
-    pos: view.pos,
-    heading,
-    distOnRouteM: distOnRoute,
-    passed,
-    controls: stageControls,
-    onFollowChange: setFollow,
-    windView,
-  };
   // Vent réel autour du parcours à l'heure affichée (direct, simulation, aperçu ou replay) ;
   // à défaut, la mesure faite à la position du cycliste, appliquée partout.
   const weather = view.weather;
@@ -225,9 +211,30 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   );
   const windField = gridField ?? pointField;
   const windOn = prefs.wind && !!windField;
+  // Trace colorée selon le vent : de dos (bleu), de côté (gris) ou de face (rouge), au vent réel de l'heure affichée.
+  const windClasses = useMemo(
+    () => (windOn && windField ? routeWindClasses(player.profile.lat, player.profile.lon, player.profile.step, windField) : null),
+    [windOn, windField, player.profile],
+  );
   const windTitle = gridField
-    ? 'Flux de vent réels (prévisions Open-Meteo) : couleur selon la force, du blanc au rouge (V)'
-    : 'Flux de vent mesuré au cycliste (Open-Meteo) : couleur selon la force (V)';
+    ? 'Flux de vent réels (prévisions Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)'
+    : 'Vent mesuré au cycliste (Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)';
+  const commonViewProps = {
+    profile: player.profile,
+    checkpoints: player.checkpoints,
+    segments: player.segments,
+    routeColor: player.route.color,
+    points: player.points,
+    count: view.count,
+    pos: view.pos,
+    heading,
+    distOnRouteM: distOnRoute,
+    passed,
+    controls: stageControls,
+    onFollowChange: setFollow,
+    windView,
+    windClasses,
+  };
 
   return (
     <div class="live-screen">
@@ -302,9 +309,25 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             {windOn && (prefs.view !== 'map' || RealMap) && (
               <>
                 <WindFlow field={windField!} source={windView} halo={prefs.view === 'map'} />
-                <a class="wind-credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
-                  Vent : Open-Meteo
-                </a>
+                <div class="wind-legend">
+                  <span class="wind-keys" aria-label="Trace : vent de dos en bleu, de côté en gris, de face en rouge">
+                    <span>
+                      <i style={{ background: WIND_TRACE_COLORS[0] }} />
+                      DOS
+                    </span>
+                    <span>
+                      <i style={{ background: WIND_TRACE_COLORS[2] }} />
+                      CÔTÉ
+                    </span>
+                    <span>
+                      <i style={{ background: WIND_TRACE_COLORS[4] }} />
+                      FACE
+                    </span>
+                  </span>
+                  <a class="wind-credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+                    Vent : Open-Meteo
+                  </a>
+                </div>
               </>
             )}
             <div class="overlay-tools">

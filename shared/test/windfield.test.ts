@@ -3,6 +3,8 @@ import {
   buildWindField,
   gridPoints,
   nearestHour,
+  routeWindClasses,
+  windClass,
   openMeteoWindUrl,
   parseOpenMeteoWind,
   sampleWind,
@@ -66,5 +68,24 @@ describe('champ de vent', () => {
     const url = openMeteoWindUrl('https://api.open-meteo.com/', [{ lat: 45, lon: 5 }], hour);
     expect(url).toContain('start_hour=2026-06-01T10:00');
     expect(url).toContain('latitude=45.0000');
+  });
+
+  it('trace : vent de dos, de côté ou de face selon le sens de la marche', () => {
+    expect(windClass(20)).toBe(0);
+    expect(windClass(6)).toBe(1);
+    expect(windClass(0)).toBe(2);
+    expect(windClass(-6)).toBe(3);
+    expect(windClass(-20)).toBe(4);
+    // Vent d'ouest à 20 km/h ; aller vers l'est puis retour vers l'ouest, puis vers le nord.
+    const field = uniformField(0, 20, 270);
+    const lat: number[] = [];
+    const lon: number[] = [];
+    for (let i = 0; i <= 100; i++) (lat.push(45), lon.push(5 + i * 0.0003));
+    for (let i = 1; i <= 100; i++) (lat.push(45), lon.push(5.03 - i * 0.0003));
+    for (let i = 1; i <= 100; i++) (lat.push(45 + i * 0.0002), lon.push(5));
+    const cls = routeWindClasses(lat, lon, 25, field);
+    expect(cls[50]).toBe(0);
+    expect(cls[150]).toBe(4);
+    expect(cls[260]).toBe(2);
   });
 });

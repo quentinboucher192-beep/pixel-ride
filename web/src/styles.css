@@ -675,28 +675,51 @@ label > span.lbl {
   /* Au-dessus des tuiles et du tracé, sous les marqueurs (600) et les outils (500). */
   z-index: 450;
 }
-.wind-credit {
+.wind-legend {
   position: absolute;
   left: 6px;
   bottom: 4px;
   z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   font-size: 14px;
   line-height: 1;
-  padding: 1px 4px;
+  pointer-events: none;
+}
+.wind-legend > * {
+  padding: 2px 4px;
   color: var(--snow);
-  background: rgba(20, 20, 43, 0.7);
-  text-decoration: none;
+  background: rgba(20, 20, 43, 0.75);
   white-space: nowrap;
+}
+.wind-keys {
+  display: flex;
+  gap: 8px;
+}
+.wind-keys i {
+  display: inline-block;
+  width: 10px;
+  height: 6px;
+  margin-right: 3px;
+  vertical-align: middle;
+  border: 1px solid var(--night);
+}
+.wind-credit {
+  pointer-events: auto;
+  text-decoration: none;
 }
 .wind-credit:hover,
 .wind-credit:focus-visible {
   text-decoration: underline;
 }
-/* Sur la vraie carte, le coin bas gauche porte le choix du fond : le crédit passe au-dessus de l'attribution. */
-.stage[data-view='map'] .wind-credit {
+/* Sur la vraie carte, le coin bas gauche porte le choix du fond : la légende passe à droite, au-dessus de l'attribution. */
+.stage[data-view='map'] .wind-legend {
   left: auto;
   right: 6px;
   bottom: 22px;
+  align-items: flex-end;
 }
 .overlay-tools .wind-btn svg {
   display: block;

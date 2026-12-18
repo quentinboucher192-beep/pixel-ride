@@ -48,3 +48,6 @@ export const SEGMENT_LABELS: Record<string, string> = {
   plat: 'Plat',
   boss: 'BOSS',
 };
+
+/** Trace colorée selon le vent (classes de routeWindClasses) : dos fort, dos, côté, face, face forte. */
+export const WIND_TRACE_COLORS = ['#2f6fe0', '#8fbfff', '#d8d2c2', '#ff9a8a', '#e5484d'] as const;

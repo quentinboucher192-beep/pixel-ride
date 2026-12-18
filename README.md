@@ -32,9 +32,13 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   donné à l'heure affichée : en direct, en simulation diffusée, en aperçu local et en replay, dans
   les 90 derniers jours. Le serveur garde les grilles en cache : 30 minutes pour l'heure en cours,
   une semaine pour une heure passée. Les flux suivent la carte, et leur nombre suit la taille de la
-  vue. Si la grille manque, c'est le vent mesuré au cycliste qui est utilisé. Le bouton sous ⌖ (ou
-  la touche V) les affiche ou les masque, et ce choix est retenu. Si le système demande moins
-  d'animations, des lignes de courant fixes remplacent les particules.
+  vue. Si la grille manque, c'est le vent mesuré au cycliste qui est utilisé. Si le système demande
+  moins d'animations, des lignes de courant fixes remplacent les particules.
+- **Trace colorée selon le vent** (avec les flux) : en chaque point, le vent réel est projeté sur le
+  sens de la marche, calculé sur environ 300 m. La trace est bleue de dos (foncé au-delà de
+  12 km/h), grise de côté ou par vent calme, et rouge de face (foncé au-delà de 12 km/h). Une petite
+  légende s'affiche sur la vue. Le bouton sous ⌖ (ou la touche V) affiche ou masque les flux et la
+  trace colorée ; masqués, on retrouve le chemin et les couleurs des segments. Ce choix est retenu.
 - **Profil de l'éditeur** : au survol (ou flèches du clavier), km, altitude et pente sous le curseur,
   avec le point correspondant sur la carte. « VOIR » sur une montée proposée ou un segment la repère
   sur le profil et la carte (début et fin) et zoome dessus.

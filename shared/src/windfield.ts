@@ -152,3 +152,40 @@ export function buildWindField(hourT: number, specs: WindGridSpec[], values: { k
   });
   return { t: hourT, grids };
 }
+
+/** Classes de vent le long d'un parcours : 0 dos fort, 1 dos, 2 côté (ou calme), 3 face, 4 face forte. */
+export const WIND_CLASS_LABELS = ['dos fort', 'dos', 'côté', 'face', 'face forte'] as const;
+
+/** Composante du vent dans le sens de la marche (km/h) au-delà de laquelle il aide ou freine nettement. */
+export const WIND_TAIL_STRONG = 12;
+export const WIND_TAIL_LIGHT = 4;
+
+/** Classe d'une composante de vent (positive = de dos). */
+export function windClass(tailKmh: number): number {
+  if (tailKmh >= WIND_TAIL_STRONG) return 0;
+  if (tailKmh >= WIND_TAIL_LIGHT) return 1;
+  if (tailKmh > -WIND_TAIL_LIGHT) return 2;
+  if (tailKmh > -WIND_TAIL_STRONG) return 3;
+  return 4;
+}
+
+/**
+ * Vent de dos (positif) ou de face (négatif) en chaque point d'un parcours, selon le cap calculé sur
+ * ~300 m autour du point (les petits zigzags ne changent pas la couleur), puis classe de chaque point.
+ */
+export function routeWindClasses(lat: ArrayLike<number>, lon: ArrayLike<number>, step: number, field: WindField): Uint8Array {
+  const n = lat.length;
+  const out = new Uint8Array(n);
+  const k = Math.max(1, Math.round(150 / Math.max(1, step)));
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - k);
+    const b = Math.min(n - 1, i + k);
+    const cos = Math.cos((lat[i] * Math.PI) / 180);
+    const ex = (lon[b] - lon[a]) * cos;
+    const ny = lat[b] - lat[a];
+    const len = Math.hypot(ex, ny);
+    const w = sampleWind(field, lat[i], lon[i]);
+    out[i] = !w || len === 0 ? 2 : windClass((w.u * ex + w.v * ny) / len);
+  }
+  return out;
+}

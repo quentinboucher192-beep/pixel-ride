@@ -121,6 +121,10 @@ test.describe.serial('direct', () => {
     const btn = page.getByRole('button', { name: 'Flux de vent' });
     await expect(btn).toHaveAttribute('title', /prévisions Open-Meteo/);
     await expect(page.locator('.wind-credit')).toHaveAttribute('href', 'https://open-meteo.com/');
+    // Trace colorée selon le vent : sur cette boucle, une partie de dos et une partie de face.
+    await expect(page.locator('.wind-keys')).toContainText('DOS');
+    const retro = page.locator('.stage canvas[role=img]');
+    await expect(retro).toHaveAttribute('data-wind-trace', /dos:[1-9]\d*,côté:\d+,face:[1-9]/);
     // Les traînées sont bien dessinées (pixels non transparents).
     await expect
       .poll(() =>
@@ -141,6 +145,7 @@ test.describe.serial('direct', () => {
     await expect(btn).toHaveAttribute('aria-pressed', 'true');
     await btn.click();
     await expect(layer).toHaveCount(0);
+    await expect(retro).not.toHaveAttribute('data-wind-trace', /.*/);
     await page.reload();
     await expect(page.locator('[data-hud=speed]')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Flux de vent' })).toHaveAttribute('aria-pressed', 'false');
@@ -151,6 +156,7 @@ test.describe.serial('direct', () => {
     await page.keyboard.press('m');
     await expect(page.locator('.leaflet-container')).toBeVisible();
     await expect.poll(particles).toBeGreaterThan(100);
+    await expect.poll(async () => Number(await page.locator('.map').getAttribute('data-wind-runs'))).toBeGreaterThan(1);
   });
 
   test('rembobinage puis retour au direct', async ({ page }) => {

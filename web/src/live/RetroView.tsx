@@ -1,7 +1,7 @@
 // Vue rétro « vue de dessus » : parcours en pixel art sur un fond de tuiles.
 import { mercator, type Checkpoint, type RouteProfile, type Segment, type TrackPoint } from '@pixel-ride/shared';
 import { useEffect, useRef } from 'preact/hooks';
-import { C, CHECKPOINT_COLORS } from '../lib/palette';
+import { C, CHECKPOINT_COLORS, WIND_TRACE_COLORS } from '../lib/palette';
 import { drawFlag, drawRiderTop, line, pixelText, pixelTextWidth } from '../lib/pixels';
 import { PIX, PixelSurface, attachGestures, hash2, type ZoomControls } from './canvas';
 import type { WindViewSource } from './WindFlow';
@@ -19,8 +19,10 @@ export interface RetroViewProps {
   passed: Set<string>;
   controls: { current: ZoomControls | null };
   onFollowChange?: (follow: boolean) => void;
-  /** Rempli par la vue : position et zoom, pour le calque des flèches de vent. */
+  /** Rempli par la vue : position et zoom, pour le calque des flux de vent. */
   windView?: WindViewSource;
+  /** Classe de vent (dos → face) de chaque point du profil : la trace est alors colorée selon le vent. */
+  windClasses?: Uint8Array | null;
 }
 
 interface Camera {
@@ -123,10 +125,19 @@ export function RetroView(props: RetroViewProps) {
   return (
     <canvas
       ref={canvasRef}
+      data-wind-trace={windTraceSummary(props.windClasses)}
       role="img"
       aria-label="Vue rétro du parcours, vue de dessus. Glisser pour déplacer, molette ou pincement pour zoomer."
     />
   );
+}
+
+/** Part de la trace dans chaque classe de vent (« dos:…,côté:…,face:… »), pour les tests et le débogage. */
+function windTraceSummary(wc: Uint8Array | null | undefined): string | undefined {
+  if (!wc) return undefined;
+  const c = [0, 0, 0];
+  for (const k of wc) c[k < 2 ? 0 : k === 2 ? 1 : 2]++;
+  return `dos:${c[0]},côté:${c[1]},face:${c[2]}`;
 }
 
 function routePoint(profile: RouteProfile, d: number) {
@@ -203,12 +214,24 @@ function render(surface: PixelSurface, p: RetroViewProps, cam: Camera) {
   };
   const idx = (d: number) => Math.max(0, Math.min(n - 1, Math.round(d / prof.step)));
 
-  // Chemin de terre avec bordure, segments colorés, partie parcourue.
+  // Chemin de terre avec bordure, segments colorés, partie parcourue ;
+  // ou, quand le vent est affiché, trace colorée selon le vent (dos bleu → face rouge).
   pathRange(0, n - 1, C.night, 5);
-  pathRange(0, n - 1, C.brown, 3);
-  for (const s of p.segments) pathRange(idx(s.startM), idx(s.endM), s.color, 3);
-  pathRange(0, n - 1, '#b07a4f', 1);
-  if (p.distOnRouteM > 0) pathRange(0, idx(p.distOnRouteM), p.routeColor, 1);
+  const wc = p.windClasses && p.windClasses.length === n ? p.windClasses : null;
+  if (wc) {
+    let start = 0;
+    for (let i = 1; i <= n; i++) {
+      if (i === n || wc[i] !== wc[start]) {
+        pathRange(start, Math.min(n - 1, i), WIND_TRACE_COLORS[wc[start]], 3);
+        start = i;
+      }
+    }
+  } else {
+    pathRange(0, n - 1, C.brown, 3);
+    for (const s of p.segments) pathRange(idx(s.startM), idx(s.endM), s.color, 3);
+    pathRange(0, n - 1, '#b07a4f', 1);
+    if (p.distOnRouteM > 0) pathRange(0, idx(p.distOnRouteM), p.routeColor, 1);
+  }
 
   // Trace réelle (utile hors piste).
   ctx.globalAlpha = 0.9;
