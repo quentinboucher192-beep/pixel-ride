@@ -1036,3 +1036,40 @@ describe('terrain autour du parcours (côtes de l’éditeur)', () => {
     }
   });
 });
+
+describe('nombre de replays sur la sélection du niveau', () => {
+  it('sorties terminées et simulations ; vraies sorties cachées si le direct n’est pas public', async () => {
+    const cookie = await editorAdminCookie();
+    const created = await createRoute(cookie, 'Parcours des replays');
+    expect(created.status).toBe(201);
+    const id = (created.body.route as { id: string }).id;
+    const db = (env as unknown as { DB: D1Database }).DB;
+    const now = Date.now();
+    const add = (sid: string, status: string, sim: number | null) =>
+      db
+        .prepare('INSERT INTO sessions (id, route_id, status, share_token, started_at, sim_factor) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(sid, id, status, `tok-${sid}`, now, sim)
+        .run();
+    await add(`rp-a-${id}`, 'finished', null);
+    await add(`rp-b-${id}`, 'finished', null);
+    await add(`rp-c-${id}`, 'finished', 60);
+    await add(`rp-d-${id}`, 'active', null);
+
+    const settings = (await json('/api/admin/settings', { headers: adminHeaders(cookie) })).body as Record<string, unknown>;
+    const counts = async (headers: Record<string, string> = {}) => {
+      const r = await json('/api/routes', { headers });
+      expect(r.status).toBe(200);
+      return (r.body.routes as { id: string; replays: unknown }[]).find((x) => x.id === id)!.replays;
+    };
+    try {
+      await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { ...settings, visibility: 'secret' } });
+      expect(await counts()).toEqual({ rides: 0, sims: 1 });
+      expect(await counts(adminHeaders(cookie))).toEqual({ rides: 2, sims: 1 });
+      await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { ...settings, visibility: 'public' } });
+      expect(await counts()).toEqual({ rides: 2, sims: 1 });
+    } finally {
+      await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: settings });
+      await json(`/api/admin/routes/${id}`, { method: 'DELETE', headers: adminHeaders(cookie) });
+    }
+  });
+});

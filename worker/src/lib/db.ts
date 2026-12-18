@@ -86,6 +86,17 @@ export async function listRoutes(env: Env): Promise<RouteRow[]> {
   return results;
 }
 
+/** Replays par parcours (sorties terminées) : vraies sorties et simulations. */
+export async function replayCounts(env: Env): Promise<Map<string, { rides: number; sims: number }>> {
+  const { results } = await env.DB.prepare(
+    `SELECT route_id,
+       SUM(CASE WHEN sim_factor IS NULL THEN 1 ELSE 0 END) AS rides,
+       SUM(CASE WHEN sim_factor IS NULL THEN 0 ELSE 1 END) AS sims
+     FROM sessions WHERE status = 'finished' GROUP BY route_id`,
+  ).all<{ route_id: string; rides: number; sims: number }>();
+  return new Map(results.map((r) => [r.route_id, { rides: Number(r.rides) || 0, sims: Number(r.sims) || 0 }]));
+}
+
 export async function getRoute(env: Env, idOrSlug: string): Promise<RouteRow | null> {
   return env.DB.prepare('SELECT * FROM routes WHERE id = ?1 OR slug = ?1').bind(idOrSlug).first<RouteRow>();
 }

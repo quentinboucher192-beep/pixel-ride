@@ -496,6 +496,13 @@ label > span.lbl {
   height: 64px;
   background: var(--night);
 }
+.card .card-replays {
+  color: var(--cyan);
+  overflow-wrap: anywhere;
+}
+.card .card-replays.muted {
+  color: var(--mist);
+}
 .kv {
   display: flex;
   flex-wrap: wrap;

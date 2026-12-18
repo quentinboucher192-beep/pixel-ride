@@ -39,6 +39,8 @@ test.describe.serial('direct', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/niveaux$/);
     await expect(page.locator('.card')).toContainText('Boucle e2e');
+    // Nombre de replays de chaque parcours (sorties, simulations).
+    await expect(page.locator('.card', { hasText: 'Boucle e2e' }).locator('.card-replays')).toHaveText(/^(Aucun replay pour l’instant|▶ .*(sortie|simulation|replay).*)$/);
     // Visiteur sans compte : pas de mention (ADMIN).
     await expect(page.locator('.topbar .admin-tag')).toHaveCount(0);
   });

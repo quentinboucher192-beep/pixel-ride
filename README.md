@@ -117,6 +117,8 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   rectangle sur la carte : tous les points du tracé dedans sont supprimés, chaque trou relié en ligne
   droite, Suppr au clavier), inverser le sens, annuler / rétablir (Ctrl+Z / Ctrl+Y). À l'enregistrement, l'altitude des portions modifiées
   est complétée et checkpoints et segments sont recalés.
+- **Sélection du niveau** : chaque carte indique le nombre de replays du parcours (vraies sorties,
+  comptées seulement si le direct est public, et simulations).
 - **Exporter en GPX** : trace et checkpoints (bouton dans l'éditeur et la liste des parcours).
 - **Aperçu local** : `/simulation/<slug>` (bouton « ▶ APERÇU LOCAL » sur la page d'un parcours) :
   un cycliste virtuel roule le parcours en temps accéléré dans le vrai lecteur du direct (HUD,

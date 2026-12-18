@@ -24,6 +24,7 @@ import {
   listSegments,
   listSessions,
   loadCompactProfile,
+  replayCounts,
   routeSummary,
   sessionInfo,
   sessionSummary,
@@ -98,8 +99,16 @@ publicRoutes.get('/state', async (c) => {
 });
 
 publicRoutes.get('/routes', async (c) => {
-  const routes = await listRoutes(c.env);
-  return c.json({ routes: routes.map(routeSummary) });
+  const [routes, counts, settings, admin] = await Promise.all([listRoutes(c.env), replayCounts(c.env), getSettings(c.env), identifyAdmin(c)]);
+  // Nombre de replays de chaque parcours, comptés comme sur sa page : les vraies sorties seulement si le
+  // direct est public (ou pour l'admin), les simulations toujours.
+  const showReal = settings.visibility === 'public' || !!admin;
+  return c.json({
+    routes: routes.map((r) => {
+      const n = counts.get(r.id);
+      return { ...routeSummary(r), replays: { rides: showReal ? (n?.rides ?? 0) : 0, sims: n?.sims ?? 0 } };
+    }),
+  });
 });
 
 publicRoutes.get('/routes/:slug', async (c) => {

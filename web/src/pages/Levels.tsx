@@ -9,6 +9,18 @@ import { Footer, TopBar } from './Layout';
 
 export interface RouteCard extends RouteInfo {
   mini: number[];
+  /** Replays visibles sur la page du parcours : vraies sorties et simulations (liste publique). */
+  replays?: { rides: number; sims: number };
+}
+
+const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
+
+/** « ▶ 5 replays : 2 sorties · 3 simulations », ou « Aucun replay pour l'instant ». */
+export function replaysText(r: { rides: number; sims: number }): string {
+  if (r.rides + r.sims === 0) return 'Aucun replay pour l’instant';
+  if (!r.sims) return `▶ ${plural(r.rides, 'sortie')} en replay`;
+  if (!r.rides) return `▶ ${plural(r.sims, 'simulation')} en replay`;
+  return `▶ ${plural(r.rides + r.sims, 'replay')} : ${plural(r.rides, 'sortie')} · ${plural(r.sims, 'simulation')}`;
 }
 
 export function Stars({ n }: { n: number }) {
@@ -83,6 +95,7 @@ export function LevelsPage() {
                   <span>D+ {fmtMeters(r.gainM)}</span>
                   <Stars n={r.stars} />
                 </span>
+                {r.replays && <span class={`card-replays ${r.replays.rides + r.replays.sims ? '' : 'muted'}`}>{replaysText(r.replays)}</span>}
               </a>
             ))}
           </div>
