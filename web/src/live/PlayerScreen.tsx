@@ -6,6 +6,7 @@ import { ApiError, errorText } from '../lib/api';
 import { useNow, usePrefs, useSubscribe } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { sfx } from '../lib/sound';
+import { MusicButton } from '../pages/Layout';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
 import { Hud } from './Hud';
@@ -234,6 +235,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           >
             SON {prefs.sound ? 'ON' : 'OFF'}
           </button>
+          <MusicButton />
           <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
             CRT
           </button>

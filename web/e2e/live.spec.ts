@@ -27,6 +27,35 @@ test.describe.serial('direct', () => {
     await expect(page.locator('.card')).toContainText('Boucle e2e');
   });
 
+  test('musique : se met et se coupe en un clic, choix retenu', async ({ page }) => {
+    // Compte les notes jouées (oscillateurs créés) pour vérifier que la musique tourne vraiment.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __notes: number };
+      w.__notes = 0;
+      const orig = AudioContext.prototype.createOscillator;
+      AudioContext.prototype.createOscillator = function (this: AudioContext) {
+        w.__notes++;
+        return orig.call(this);
+      };
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/');
+    const btn = page.locator('.music-btn');
+    await expect(btn).toHaveText('MUSIQUE OFF');
+    await btn.click();
+    await expect(btn).toHaveText('MUSIQUE ON');
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __notes: number }).__notes)).toBeGreaterThan(8);
+    expect(errors).toEqual([]);
+    // Le clic sur MUSIQUE ne lance pas la partie.
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto('/niveaux');
+    await expect(page.locator('.topbar .music-btn')).toHaveText('MUSIQUE ON');
+    await page.locator('.topbar .music-btn').click();
+    await expect(page.locator('.topbar .music-btn')).toHaveText('MUSIQUE OFF');
+  });
+
   test('prise de focus au début du direct et HUD rempli', async ({ page, request, browser }) => {
     await page.goto('/niveaux');
     const res = await request.post('/api/device/sessions', { headers: DEVICE, data: { routeId } });

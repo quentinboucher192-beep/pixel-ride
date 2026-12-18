@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PlayerScreen } from './live/PlayerScreen';
 import { StageClear } from './live/StageClear';
 import { api, errorText } from './lib/api';
+import { initMusic } from './lib/music';
 import { applyCrt } from './lib/prefs';
 import { navigate, usePath } from './lib/router';
 import { captureLiveToken, getLiveToken, setLiveToken, shareLink } from './lib/token';
@@ -216,4 +217,5 @@ function App() {
 loadFonts();
 captureLiveToken();
 applyCrt();
+initMusic();
 render(<App />, document.getElementById('app')!);

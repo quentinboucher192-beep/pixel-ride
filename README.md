@@ -40,6 +40,9 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   parcours (ou la page Sorties de l'administration).
 - **Altitude sur le profil du direct** : échelle d'altitude à gauche et altitude du cycliste au-dessus
   de lui.
+- **Musique** : morceau chiptune original joué par le navigateur (aucun fichier), bouton
+  « MUSIQUE ON / OFF » sur l'accueil, en haut des pages et de l'écran du direct (séparé de « SON »).
+  Coupée par défaut, le choix est retenu ; elle se met en pause quand l'onglet est caché.
 - **Domaine** : https://quedeswatts.com (www. affiche le même site ; l'adresse workers.dev reste
   valable pour l'application Android).
 

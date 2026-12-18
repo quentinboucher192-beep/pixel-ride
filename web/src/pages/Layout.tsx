@@ -3,6 +3,21 @@ import { setPrefs } from '../lib/prefs';
 import { linkProps } from '../lib/router';
 import { sfx } from '../lib/sound';
 
+/** Bouton MUSIQUE ON / OFF (la musique est coupée par défaut, le choix est retenu). */
+export function MusicButton() {
+  const prefs = usePrefs();
+  return (
+    <button
+      class={`btn small music-btn ${prefs.music ? 'on' : 'secondary'}`}
+      onClick={() => setPrefs({ music: !prefs.music })}
+      aria-pressed={prefs.music}
+      title={prefs.music ? 'Couper la musique' : 'Mettre la musique'}
+    >
+      MUSIQUE {prefs.music ? 'ON' : 'OFF'}
+    </button>
+  );
+}
+
 export function TopBar() {
   const prefs = usePrefs();
   return (
@@ -25,6 +40,7 @@ export function TopBar() {
       >
         SON {prefs.sound ? 'ON' : 'OFF'}
       </button>
+      <MusicButton />
       <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
         CRT
       </button>

@@ -2,6 +2,8 @@
 
 export interface Prefs {
   sound: boolean;
+  /** Musique de fond chiptune (coupée par défaut). */
+  music: boolean;
   crt: boolean;
   view: 'retro' | 'map';
   layer: 'osm' | 'cyclosm' | 'topo';
@@ -10,7 +12,7 @@ export interface Prefs {
 }
 
 const KEY = 'pixelride.prefs';
-const DEFAULTS: Prefs = { sound: false, crt: true, view: 'retro', layer: 'cyclosm', retroMap: false, pseudo: '' };
+const DEFAULTS: Prefs = { sound: false, music: false, crt: true, view: 'retro', layer: 'cyclosm', retroMap: false, pseudo: '' };
 
 let current: Prefs = load();
 const listeners = new Set<() => void>();

@@ -5,6 +5,7 @@ import { C } from '../lib/palette';
 import { drawCloud, drawFlag, drawRiderSide } from '../lib/pixels';
 import { navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
+import { MusicButton } from './Layout';
 
 function TitleScene() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -62,6 +63,8 @@ export function TitleScreen() {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Entrée / espace sur un autre bouton (MUSIQUE) : c'est ce bouton qui répond.
+      if ((e.target as HTMLElement | null)?.closest?.('button:not(.press)')) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         start();
@@ -82,6 +85,7 @@ export function TitleScreen() {
         PRESS START
       </button>
       <p class="muted">Aucun direct en cours. Choisissez un niveau pour voir les parcours et les replays.</p>
+      <MusicButton />
     </main>
   );
 }
