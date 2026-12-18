@@ -1,0 +1,752 @@
+import { DurableObject } from 'cloudflare:workers';
+import {
+  encodeTrack,
+  haversine,
+  inPrivacyZone,
+  isValidLatLon,
+  LiveEngine,
+  type ChatMessage,
+  type Checkpoint,
+  type ControlAction,
+  type ControlEvent,
+  type DeviceEvent,
+  type EngineEvent,
+  type LiveStats,
+  type RouteProfile,
+  type Segment,
+  type SessionInfo,
+  type SessionStatus,
+  type SessionSummary,
+  type Settings,
+  type TrackPoint,
+  type TrackResponse,
+  type ViewerEvent,
+  type Weather,
+} from '@pixel-ride/shared';
+import type { Env } from '../env';
+import { loadProfile, recentMessages, undeliveredMessages } from '../lib/db';
+import { fetchWeather } from '../lib/openmeteo';
+import { newId } from '../lib/util';
+
+export interface LiveMeta {
+  id: string;
+  routeId: string;
+  routeSlug: string;
+  routeName: string;
+  profileKey: string;
+  startedAt: number;
+  status: SessionStatus;
+}
+
+export interface LiveConfig {
+  settings: Settings;
+  checkpoints: Checkpoint[];
+  segments: Segment[];
+}
+
+interface LiveState {
+  lastT: number;
+  lastControlT: number;
+  /** Heure (serveur) de réception de la dernière commande. */
+  lastControlRecv: number;
+  releasedPointT: number;
+  releasedCtlT: number;
+  lastReceivedAt: number | null;
+  signalLost: boolean;
+  lastWeatherAt: number;
+  lastWeatherDist: number;
+  syncedPasses: number;
+  syncedResults: number;
+}
+
+const DEFAULT_STATE: LiveState = {
+  lastT: 0,
+  lastControlT: 0,
+  lastControlRecv: 0,
+  releasedPointT: 0,
+  releasedCtlT: 0,
+  lastReceivedAt: null,
+  signalLost: false,
+  lastWeatherAt: 0,
+  lastWeatherDist: -Infinity,
+  syncedPasses: 0,
+  syncedResults: 0,
+};
+
+export interface RpcError {
+  error: string;
+  status: 400 | 404 | 409 | 410;
+}
+
+export interface PointsResult {
+  ack: number;
+  accepted: number;
+  rejected: number;
+  stats: LiveStats | null;
+  messages: ChatMessage[];
+}
+
+type PointRow = {
+  t: number;
+  lat: number;
+  lon: number;
+  ele: number | null;
+  spd: number | null;
+  acc: number | null;
+  brg: number | null;
+  bat: number | null;
+  hidden: number;
+  recv: number;
+};
+
+const ALARM_MS = 20_000;
+const SIGNAL_LOST_MS = 60_000;
+const WEATHER_MS = 5 * 60_000;
+const WEATHER_DIST = 3000;
+const AUTO_STOP_MS = 12 * 3600_000;
+const MAX_SPEED_MS = 120 / 3.6;
+
+const NOT_LIVE: RpcError = { error: "Cette session n'est pas (ou plus) en direct.", status: 410 };
+
+function rowToPoint(r: PointRow): TrackPoint {
+  return { t: r.t, lat: r.lat, lon: r.lon, ele: r.ele, spd: r.spd, acc: r.acc, brg: r.brg, bat: r.bat };
+}
+
+/** Valide un point reçu de l'appareil (null si refusé). */
+export function sanitizePoint(raw: unknown, now: number): TrackPoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const t = Number(o.t);
+  const lat = Number(o.lat);
+  const lon = Number(o.lon);
+  if (!Number.isFinite(t) || !isValidLatLon(lat, lon)) return null;
+  if (t > now + 60_000 || t < now - 7 * 86_400_000) return null;
+  const opt = (v: unknown, min: number, max: number): number | null => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  };
+  const acc = opt(o.acc, 0, 100_000);
+  if (acc !== null && acc > 100) return null;
+  const spd = opt(o.spd, 0, 1000);
+  if (spd !== null && spd > MAX_SPEED_MS) return null;
+  return {
+    t: Math.round(t),
+    lat,
+    lon,
+    ele: opt(o.ele, -500, 9000),
+    spd,
+    acc,
+    brg: opt(o.brg, 0, 360),
+    bat: opt(o.bat, 0, 100),
+  };
+}
+
+/**
+ * Un Durable Object par enregistrement : source de vérité du direct.
+ * Stocke les points (SQLite), calcule les statistiques, diffuse aux spectateurs (WebSocket hibernation),
+ * relaie les messages vers l'appareil et rafraîchit la météo par alarme.
+ */
+export class LiveSession extends DurableObject<Env> {
+  private sql: SqlStorage;
+  private loading: Promise<boolean> | null = null;
+  private meta: LiveMeta | null = null;
+  private config!: LiveConfig;
+  private profile!: RouteProfile;
+  private engine!: LiveEngine;
+  private pub!: LiveEngine;
+  private st: LiveState = { ...DEFAULT_STATE };
+  private weather: Weather | null = null;
+  private lastPubHidden = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.createTables();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  private createTables() {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS points (t INTEGER PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL, ele REAL, spd REAL, acc REAL, brg REAL, bat REAL, hidden INTEGER NOT NULL DEFAULT 0, recv INTEGER NOT NULL)',
+    );
+    this.sql.exec('CREATE TABLE IF NOT EXISTS controls (t INTEGER NOT NULL, action TEXT NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS weather (t INTEGER PRIMARY KEY, json TEXT NOT NULL)');
+  }
+
+  private kvGet<T>(key: string): T | null {
+    const rows = this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key).toArray();
+    return rows.length ? (JSON.parse(rows[0].value) as T) : null;
+  }
+
+  private kvSet(key: string, value: unknown) {
+    this.sql.exec(
+      'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      key,
+      JSON.stringify(value),
+    );
+  }
+
+  private saveState() {
+    this.kvSet('state', this.st);
+  }
+
+  private ensureLoaded(): Promise<boolean> {
+    if (this.meta) return Promise.resolve(true);
+    if (!this.loading) this.loading = this.load().finally(() => (this.loading = null));
+    return this.loading;
+  }
+
+  private async load(): Promise<boolean> {
+    const meta = this.kvGet<LiveMeta>('meta');
+    if (!meta) return false;
+    this.config = this.kvGet<LiveConfig>('config')!;
+    this.st = { ...DEFAULT_STATE, ...(this.kvGet<LiveState>('state') ?? {}) };
+    this.profile = await loadProfile(this.env, meta.profileKey);
+    this.engine = this.buildEngine(Infinity, Infinity);
+    this.pub = this.buildEngine(this.st.releasedPointT, this.st.releasedCtlT);
+    const w = this.sql.exec<{ json: string }>('SELECT json FROM weather ORDER BY t DESC LIMIT 1').toArray();
+    this.weather = w.length ? (JSON.parse(w[0].json) as Weather) : null;
+    const lastPub = this.sql
+      .exec<{ hidden: number }>('SELECT hidden FROM points WHERE t <= ? ORDER BY t DESC LIMIT 1', this.st.releasedPointT)
+      .toArray();
+    this.lastPubHidden = lastPub.length ? !!lastPub[0].hidden : false;
+    this.meta = meta;
+    return true;
+  }
+
+  private engineSettings() {
+    return { pauseSpeedKmh: this.config.settings.pauseSpeedKmh, pauseDelayS: this.config.settings.pauseDelayS };
+  }
+
+  /** Rejoue le stockage dans l'ordre chronologique (points jusqu'à maxPointT, commandes jusqu'à maxCtlT). */
+  private buildEngine(maxPointT: number, maxCtlT: number): LiveEngine {
+    const e = new LiveEngine(this.profile, this.config.checkpoints, this.config.segments, this.engineSettings());
+    const pts = this.sql
+      .exec<PointRow>('SELECT * FROM points WHERE t <= ? ORDER BY t', Number.isFinite(maxPointT) ? maxPointT : Number.MAX_SAFE_INTEGER)
+      .toArray();
+    const ctls = this.sql
+      .exec<{ t: number; action: string }>(
+        'SELECT t, action FROM controls WHERE t <= ? ORDER BY t, rowid',
+        Number.isFinite(maxCtlT) ? maxCtlT : Number.MAX_SAFE_INTEGER,
+      )
+      .toArray();
+    let i = 0;
+    let j = 0;
+    while (i < pts.length || j < ctls.length) {
+      if (j < ctls.length && (i >= pts.length || ctls[j].t < pts[i].t)) {
+        if (e.hasData) e.control(ctls[j].t, ctls[j].action as ControlAction);
+        j++;
+      } else {
+        e.push(rowToPoint(pts[i]));
+        i++;
+      }
+    }
+    return e;
+  }
+
+  private info(): SessionInfo {
+    const m = this.meta!;
+    return {
+      id: m.id,
+      routeId: m.routeId,
+      routeSlug: m.routeSlug,
+      routeName: m.routeName,
+      status: m.status,
+      startedAt: m.startedAt,
+      endedAt: null,
+    };
+  }
+
+  private viewers(): number {
+    return this.ctx.getWebSockets('viewer').length;
+  }
+
+  private broadcast(ev: ViewerEvent) {
+    const msg = JSON.stringify(ev);
+    for (const ws of this.ctx.getWebSockets('viewer')) {
+      try {
+        ws.send(msg);
+      } catch {
+        /* socket fermée */
+      }
+    }
+  }
+
+  private toDevice(ev: DeviceEvent) {
+    const msg = JSON.stringify(ev);
+    for (const ws of this.ctx.getWebSockets('device')) {
+      try {
+        ws.send(msg);
+      } catch {
+        /* socket fermée */
+      }
+    }
+  }
+
+  private pubStats(): LiveStats | null {
+    return this.pub.stats({ hidden: this.lastPubHidden });
+  }
+
+  private broadcastStats() {
+    const stats = this.pubStats();
+    if (stats) this.broadcast({ type: 'stats', stats, viewers: this.viewers(), receivedAt: this.st.lastReceivedAt ?? 0 });
+  }
+
+  private broadcastEngineEvents(events: EngineEvent[]) {
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'checkpoint':
+          this.broadcast({ type: 'checkpoint', pass: ev.pass });
+          break;
+        case 'segment_start':
+          this.broadcast({ type: 'segment', event: 'start', segmentId: ev.segmentId, name: ev.name });
+          break;
+        case 'segment_end':
+          this.broadcast({ type: 'segment', event: 'end', segmentId: ev.result.segmentId, name: ev.result.name, result: ev.result });
+          break;
+        case 'pause':
+          this.broadcast({ type: 'pause', t: ev.t, manual: ev.manual });
+          break;
+        case 'resume':
+          this.broadcast({ type: 'resume', t: ev.t, pauseS: ev.pauseS });
+          break;
+        case 'off_route':
+          this.broadcast({ type: 'off_route', on: ev.on, distM: ev.distM });
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** Diffuse aux spectateurs ce qui est devenu public (délai de diffusion éventuel). */
+  private release(now: number) {
+    const delayMs = Math.max(0, this.config.settings.broadcastDelayMin) * 60_000;
+    const cutoff = now === Infinity ? Number.MAX_SAFE_INTEGER : now - delayMs;
+    const pts = this.sql
+      .exec<PointRow>('SELECT * FROM points WHERE t > ? AND t <= ? ORDER BY t', this.st.releasedPointT, cutoff)
+      .toArray();
+    const ctls = this.sql
+      .exec<{ t: number; action: string }>(
+        'SELECT t, action FROM controls WHERE t > ? AND t <= ? ORDER BY t, rowid',
+        this.st.releasedCtlT,
+        cutoff,
+      )
+      .toArray();
+    if (!pts.length && !ctls.length) return;
+    const rebuild = pts.length > 0 && pts[0].t < this.st.releasedCtlT;
+    const events: EngineEvent[] = [];
+    const visible: TrackPoint[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < pts.length || j < ctls.length) {
+      if (j < ctls.length && (i >= pts.length || ctls[j].t < pts[i].t)) {
+        const c = ctls[j++];
+        if (this.pub.hasData) events.push(...this.pub.control(c.t, c.action as ControlAction));
+        this.broadcast({ type: 'control', t: c.t, action: c.action as ControlAction });
+        this.st.releasedCtlT = Math.max(this.st.releasedCtlT, c.t);
+      } else {
+        const r = pts[i++];
+        const p = rowToPoint(r);
+        events.push(...this.pub.push(p));
+        this.lastPubHidden = !!r.hidden;
+        if (!r.hidden) visible.push(p);
+        this.st.releasedPointT = r.t;
+      }
+    }
+    if (rebuild) this.pub = this.buildEngine(this.st.releasedPointT, this.st.releasedCtlT);
+    if (visible.length) this.broadcast({ type: 'point', track: encodeTrack(visible) });
+    if (!rebuild) this.broadcastEngineEvents(events);
+    this.broadcastStats();
+  }
+
+  private async syncProgress(all: boolean) {
+    const id = this.meta!.id;
+    const passes = all ? this.engine.passes : this.engine.passes.slice(this.st.syncedPasses);
+    const results = all ? this.engine.results : this.engine.results.slice(this.st.syncedResults);
+    if (!passes.length && !results.length) return;
+    const stmts: D1PreparedStatement[] = [];
+    for (const p of passes) {
+      stmts.push(
+        this.env.DB.prepare(
+          'INSERT OR IGNORE INTO checkpoint_passes (session_id, checkpoint_id, name, passed_at, elapsed_s) VALUES (?, ?, ?, ?, ?)',
+        ).bind(id, p.checkpointId, p.name, p.t, p.elapsedS),
+      );
+    }
+    for (const r of results) {
+      stmts.push(
+        this.env.DB.prepare(
+          'INSERT OR REPLACE INTO segment_results (session_id, segment_id, name, kind, started_at, ended_at, duration_s, avg_speed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ).bind(id, r.segmentId, r.name, r.kind, r.startedAt, r.endedAt, r.durationS, r.avgSpeedKmh),
+      );
+    }
+    await this.env.DB.batch(stmts);
+    this.st.syncedPasses = this.engine.passes.length;
+    this.st.syncedResults = this.engine.results.length;
+  }
+
+  private async ensureAlarm() {
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+  }
+
+  private async refreshWeather(now: number) {
+    const last = this.engine.lastPoint;
+    if (!last) return;
+    const dist = this.engine.distanceDone;
+    if (now - this.st.lastWeatherAt < WEATHER_MS && dist - this.st.lastWeatherDist < WEATHER_DIST) return;
+    this.st.lastWeatherAt = now;
+    this.st.lastWeatherDist = dist;
+    const w = await fetchWeather(this.env, last.lat, last.lon, last.t);
+    if (!w || !this.meta) {
+      // Nouvel essai dans une minute environ.
+      this.st.lastWeatherAt = now - WEATHER_MS + 60_000;
+      this.saveState();
+      return;
+    }
+    this.sql.exec('INSERT OR REPLACE INTO weather (t, json) VALUES (?, ?)', w.t, JSON.stringify(w));
+    this.weather = w;
+    this.saveState();
+    this.broadcast({ type: 'weather', weather: w });
+  }
+
+  // ---------------- RPC ----------------
+
+  async init(meta: LiveMeta, config: LiveConfig): Promise<{ ok: true }> {
+    if (!this.kvGet<LiveMeta>('meta')) {
+      this.kvSet('meta', meta);
+      this.kvSet('config', config);
+      this.kvSet('state', DEFAULT_STATE);
+    }
+    await this.ensureLoaded();
+    await this.ensureAlarm();
+    return { ok: true };
+  }
+
+  async points(batch: unknown[]): Promise<PointsResult | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const now = Date.now();
+    let accepted = 0;
+    let rejected = 0;
+    let prev = this.engine.lastPoint;
+    let rebuild = false;
+    const zones = this.config.settings.privacyZones;
+    for (const raw of batch) {
+      const p = sanitizePoint(raw, now);
+      if (!p) {
+        rejected++;
+        continue;
+      }
+      if (p.t <= this.st.lastT) continue; // déjà reçu : envoi idempotent
+      if (prev) {
+        const dt = (p.t - prev.t) / 1000;
+        if (dt > 0 && dt < 300 && haversine(prev.lat, prev.lon, p.lat, p.lon) / dt > MAX_SPEED_MS) {
+          rejected++;
+          continue;
+        }
+      }
+      const hidden = inPrivacyZone(p.lat, p.lon, zones) ? 1 : 0;
+      this.sql.exec(
+        'INSERT OR IGNORE INTO points (t, lat, lon, ele, spd, acc, brg, bat, hidden, recv) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        p.t,
+        p.lat,
+        p.lon,
+        p.ele ?? null,
+        p.spd ?? null,
+        p.acc ?? null,
+        p.brg ?? null,
+        p.bat ?? null,
+        hidden,
+        now,
+      );
+      if (p.t < this.st.lastControlT) rebuild = true;
+      else this.engine.push(p);
+      this.st.lastT = p.t;
+      prev = p;
+      accepted++;
+    }
+    if (rebuild) this.engine = this.buildEngine(Infinity, Infinity);
+    if (accepted) {
+      const wasLost = this.st.signalLost;
+      this.st.lastReceivedAt = now;
+      this.st.signalLost = false;
+      if (wasLost) this.broadcast({ type: 'signal_lost', lost: false, since: null });
+    }
+    await this.syncProgress(rebuild);
+    this.release(now);
+    this.saveState();
+    await this.ensureAlarm();
+    this.ctx.waitUntil(this.refreshWeather(now));
+    const messages = await undeliveredMessages(this.env, this.meta.id);
+    return { ack: this.st.lastT, accepted, rejected, stats: this.engine.stats(), messages };
+  }
+
+  async control(action: ControlAction, tReq?: number | null): Promise<{ ok: true; status: SessionStatus } | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const now = Date.now();
+    const already = action === 'pause' ? this.engine.isManualPause : !this.engine.isManualPause;
+    if (already) return { ok: true, status: this.meta.status };
+    let t = typeof tReq === 'number' && Number.isFinite(tReq) ? Math.min(tReq, now + 60_000) : now;
+    t = Math.max(t, this.st.lastT, this.st.lastControlT);
+    this.sql.exec('INSERT INTO controls (t, action) VALUES (?, ?)', t, action);
+    this.st.lastControlT = t;
+    this.st.lastControlRecv = now;
+    if (this.engine.hasData) this.engine.control(t, action);
+    this.meta.status = action === 'pause' ? 'paused' : 'live';
+    this.kvSet('meta', this.meta);
+    await this.env.DB.prepare('UPDATE sessions SET status = ? WHERE id = ?').bind(this.meta.status, this.meta.id).run();
+    this.release(now);
+    this.saveState();
+    return { ok: true, status: this.meta.status };
+  }
+
+  async stop(status: 'finished' | 'aborted' = 'finished'): Promise<{ ok: true; status: SessionStatus; summary: SessionSummary } | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const summary = await this.finish(status);
+    return { ok: true, status, summary };
+  }
+
+  private async summary(): Promise<SessionSummary> {
+    const s = this.engine.stats();
+    const count = await this.env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE session_id = ? AND hidden = 0')
+      .bind(this.meta!.id)
+      .first<{ n: number }>();
+    return {
+      distM: s?.distDoneM ?? 0,
+      elapsedS: s?.elapsedS ?? 0,
+      movingS: s?.movingS ?? 0,
+      pauseS: s?.pauseS ?? 0,
+      pauseCount: s?.pauseCount ?? 0,
+      avgMovingKmh: s?.avgMovingKmh ?? 0,
+      avgTotalKmh: s?.avgTotalKmh ?? 0,
+      maxSpeedKmh: s?.maxSpeedKmh ?? 0,
+      gainDoneM: s?.gainDoneM ?? 0,
+      arrived: s?.arrived ?? false,
+      passes: [...this.engine.passes],
+      segments: [...this.engine.results],
+      messagesCount: count?.n ?? 0,
+    };
+  }
+
+  private async finish(status: 'finished' | 'aborted'): Promise<SessionSummary> {
+    const meta = this.meta!;
+    const now = Date.now();
+    this.release(Infinity);
+    const summary = await this.summary();
+    const rows = this.sql.exec<PointRow>('SELECT * FROM points ORDER BY t').toArray();
+    const controls: ControlEvent[] = this.sql
+      .exec<{ t: number; action: string }>('SELECT t, action FROM controls ORDER BY t, rowid')
+      .toArray()
+      .map((c) => ({ t: c.t, action: c.action as ControlAction }));
+    const weather = this.sql
+      .exec<{ json: string }>('SELECT json FROM weather ORDER BY t')
+      .toArray()
+      .map((w) => JSON.parse(w.json) as Weather);
+    const key = `sessions/${meta.id}/`;
+    const opts = { httpMetadata: { contentType: 'application/json' } };
+    const full = { track: encodeTrack(rows.map(rowToPoint)), controls, weather };
+    const pub = { track: encodeTrack(rows.filter((r) => !r.hidden).map(rowToPoint)), controls, weather };
+    await this.env.BUCKET.put(`${key}full.json`, JSON.stringify(full), opts);
+    await this.env.BUCKET.put(`${key}public.json`, JSON.stringify(pub), opts);
+    await this.syncProgress(true);
+    await this.env.DB.prepare('UPDATE sessions SET status = ?, ended_at = ?, summary_json = ?, track_key = ? WHERE id = ?')
+      .bind(status, now, JSON.stringify(summary), key, meta.id)
+      .run();
+    this.broadcast({ type: 'finished', summary, status });
+    this.toDevice({ type: 'stopped' });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1000, 'Fin du direct');
+      } catch {
+        /* déjà fermée */
+      }
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.createTables();
+    this.meta = null;
+    this.st = { ...DEFAULT_STATE };
+    return summary;
+  }
+
+  async postMessage(input: { author: string; text: string; ipHash: string; fromRider: boolean }): Promise<{ message: ChatMessage } | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const now = Date.now();
+    const message: ChatMessage = {
+      id: newId('m'),
+      author: input.author,
+      text: input.text,
+      fromRider: input.fromRider,
+      createdAt: now,
+      deliveredAt: input.fromRider ? now : null,
+    };
+    await this.env.DB.prepare(
+      'INSERT INTO messages (id, session_id, author, text, from_rider, created_at, delivered_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+      .bind(message.id, this.meta.id, message.author, message.text, input.fromRider ? 1 : 0, now, message.deliveredAt, input.ipHash)
+      .run();
+    this.broadcast({ type: 'message', message });
+    if (!input.fromRider) this.toDevice({ type: 'message', message });
+    return { message };
+  }
+
+  /** Accusé de réception d'un message par l'appareil. */
+  async ack(messageId: string): Promise<{ ok: boolean; deliveredAt: number | null }> {
+    const loaded = await this.ensureLoaded();
+    const now = Date.now();
+    const res = await this.env.DB.prepare(
+      'UPDATE messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL AND from_rider = 0',
+    )
+      .bind(now, messageId)
+      .run();
+    if (res.meta.changes > 0) {
+      if (loaded) this.broadcast({ type: 'message_delivered', id: messageId, deliveredAt: now });
+      return { ok: true, deliveredAt: now };
+    }
+    const row = await this.env.DB.prepare('SELECT delivered_at FROM messages WHERE id = ?').bind(messageId).first<{ delivered_at: number | null }>();
+    return { ok: !!row, deliveredAt: row?.delivered_at ?? null };
+  }
+
+  async hideMessage(messageId: string): Promise<void> {
+    if (await this.ensureLoaded()) this.broadcast({ type: 'message_hidden', id: messageId });
+  }
+
+  async track(from: number, role: 'viewer' | 'admin'): Promise<Omit<TrackResponse, 'session'> | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const isAdmin = role === 'admin';
+    const maxT = isAdmin ? Number.MAX_SAFE_INTEGER : this.st.releasedPointT;
+    const maxCtl = isAdmin ? Number.MAX_SAFE_INTEGER : this.st.releasedCtlT;
+    const rows = this.sql
+      .exec<PointRow>(
+        `SELECT * FROM points WHERE t > ? AND t <= ? ${isAdmin ? '' : 'AND hidden = 0'} ORDER BY t`,
+        Math.max(0, from),
+        maxT,
+      )
+      .toArray();
+    const controls = this.sql
+      .exec<{ t: number; action: string }>('SELECT t, action FROM controls WHERE t <= ? ORDER BY t, rowid', maxCtl)
+      .toArray()
+      .map((c) => ({ t: c.t, action: c.action as ControlAction }));
+    const weather = this.sql
+      .exec<{ json: string }>('SELECT json FROM weather ORDER BY t')
+      .toArray()
+      .map((w) => JSON.parse(w.json) as Weather);
+    return { track: encodeTrack(rows.map(rowToPoint)), controls, weather };
+  }
+
+  async updateSettings(settings: Settings): Promise<void> {
+    if (!(await this.ensureLoaded()) || !this.meta) return;
+    const old = this.config.settings;
+    this.config.settings = settings;
+    this.kvSet('config', this.config);
+    if (old.pauseSpeedKmh !== settings.pauseSpeedKmh || old.pauseDelayS !== settings.pauseDelayS) {
+      this.engine = this.buildEngine(Infinity, Infinity);
+      this.pub = this.buildEngine(this.st.releasedPointT, this.st.releasedCtlT);
+    }
+    this.release(Date.now());
+    this.saveState();
+  }
+
+  async reloadRoute(checkpoints: Checkpoint[], segments: Segment[]): Promise<void> {
+    if (!(await this.ensureLoaded()) || !this.meta) return;
+    this.config.checkpoints = checkpoints;
+    this.config.segments = segments;
+    this.kvSet('config', this.config);
+    this.engine = this.buildEngine(Infinity, Infinity);
+    this.pub = this.buildEngine(this.st.releasedPointT, this.st.releasedCtlT);
+    await this.syncProgress(true);
+    this.saveState();
+    this.broadcastStats();
+  }
+
+  async status(): Promise<{ live: boolean; stats: LiveStats | null; viewers: number }> {
+    const loaded = await this.ensureLoaded();
+    return { live: loaded && !!this.meta, stats: loaded && this.meta ? this.engine.stats() : null, viewers: this.viewers() };
+  }
+
+  // ---------------- WebSocket ----------------
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname !== '/ws') return new Response('Introuvable', { status: 404 });
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('WebSocket attendu', { status: 426 });
+    }
+    if (!(await this.ensureLoaded()) || !this.meta) return new Response('Direct terminé', { status: 410 });
+    const role = request.headers.get('X-Role') === 'device' ? 'device' : 'viewer';
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, [role]);
+    if (role === 'viewer') {
+      const messages = await recentMessages(this.env, this.meta.id, 50);
+      const snapshot: ViewerEvent = {
+        type: 'snapshot',
+        session: this.info(),
+        stats: this.pubStats(),
+        weather: this.weather,
+        messages,
+        lastT: this.st.releasedPointT,
+        signalLost: this.st.signalLost,
+        lastReceivedAt: this.st.lastReceivedAt,
+        viewers: this.viewers(),
+        delayMin: this.config.settings.broadcastDelayMin,
+      };
+      server.send(JSON.stringify(snapshot));
+    } else {
+      server.send(JSON.stringify({ type: 'hello', sessionId: this.meta.id } satisfies DeviceEvent));
+      for (const message of await undeliveredMessages(this.env, this.meta.id)) {
+        server.send(JSON.stringify({ type: 'message', message } satisfies DeviceEvent));
+      }
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== 'string') return;
+    if (!this.ctx.getTags(ws).includes('device')) return;
+    try {
+      const cmd = JSON.parse(message) as { type?: string; id?: unknown };
+      if (cmd.type === 'ack' && typeof cmd.id === 'string' && cmd.id.length < 100) await this.ack(cmd.id);
+    } catch {
+      /* message ignoré */
+    }
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code, 'Au revoir');
+    } catch {
+      /* déjà fermée */
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    if (!(await this.ensureLoaded()) || !this.meta) return;
+    const now = Date.now();
+    this.release(now);
+    const delayMs = this.config.settings.broadcastDelayMin * 60_000;
+    if (this.engine.isManualPause) {
+      // La pause dure : on avance l'horloge du moteur depuis l'heure de la commande.
+      const pausedFor = now - this.st.lastControlRecv;
+      this.engine.tick(this.st.lastControlT + pausedFor);
+      if (this.pub.isManualPause) {
+        this.pub.tick(this.st.lastControlT + Math.max(0, pausedFor - delayMs));
+        this.broadcastStats();
+      }
+    }
+    const last = this.st.lastReceivedAt;
+    if (!this.engine.isManualPause && last !== null && now - last > SIGNAL_LOST_MS && !this.st.signalLost) {
+      this.st.signalLost = true;
+      this.broadcast({ type: 'signal_lost', lost: true, since: last });
+    }
+    await this.refreshWeather(now);
+    if (now - (last ?? this.meta.startedAt) > AUTO_STOP_MS) {
+      await this.finish(last === null ? 'aborted' : 'finished');
+      return;
+    }
+    this.saveState();
+    await this.ctx.storage.setAlarm(now + ALARM_MS);
+  }
+}
+

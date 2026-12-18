@@ -1,0 +1,20 @@
+{
+  "name": "pixel-ride",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Suivi en direct d'un parcours vélo GPX, style jeu vidéo rétro (Cloudflare Workers + APK Android)",
+  "workspaces": ["shared", "worker", "web", "tools/simulate"],
+  "scripts": {
+    "dev": "npm run build -w web && npm run dev -w worker",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w worker && npm run typecheck -w web",
+    "test": "npm run test -w shared && npm run test -w worker",
+    "test:e2e": "npm run e2e -w web",
+    "deploy": "npm run build -w web && npm run deploy -w worker",
+    "db:migrate": "npm run db:migrate -w worker",
+    "db:migrate:local": "npm run db:migrate:local -w worker",
+    "simulate": "npm run simulate -w tools/simulate --"
+  },
+  "engines": { "node": ">=22" }
+}

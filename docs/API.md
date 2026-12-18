@@ -1,0 +1,177 @@
+# API PIXEL RIDE
+
+Toutes les réponses sont en JSON (UTF-8). Les erreurs ont la forme `{ "error": "message en français" }`
+avec un code HTTP explicite : 400 (données invalides), 401 (non authentifié), 403 (accès refusé),
+404 (introuvable), 409 (conflit), 413 (trop gros), 429 (trop de requêtes), 503 (fonction non configurée).
+
+Les heures sont en **millisecondes depuis l'époque Unix (UTC)**, les distances en mètres, les vitesses
+en km/h dans les statistiques (m/s dans les points GPS bruts).
+
+Les types cités (`LiveStats`, `ChatMessage`, `Checkpoint`, `Segment`, `CompactProfile`, `CompactTrack`,
+`SessionInfo`, `SessionSummary`, `Weather`…) sont définis dans `shared/src/types.ts` et
+`shared/src/profile.ts`.
+
+## Objets communs
+
+### RouteSummary
+
+```json
+{
+  "id": "r_8f3a…", "slug": "col-de-la-croix", "name": "Col de la Croix",
+  "description": "", "color": "#ffcc00",
+  "distanceM": 84210, "gainM": 1420, "lossM": 1415, "stars": 4,
+  "bbox": [45.1, 5.6, 45.4, 5.9], "updatedAt": 1781000000000
+}
+```
+
+### CompactProfile (parcours rééchantillonné tous les ~10 m)
+
+Colonnes encodées en **deltas entiers** : on additionne les valeurs successives puis on divise par l'échelle.
+
+| clé | contenu | échelle |
+|-----|---------|---------|
+| `d` | distance cumulée | ÷ 10 → m |
+| `la`, `lo` | latitude, longitude | ÷ 100 000 → degrés |
+| `e` | altitude lissée | ÷ 10 → m |
+| `s` | indices du tracé simplifié (valeurs absolues, pas des deltas) | — |
+
+### CompactTrack (points enregistrés)
+
+`t0` + colonnes de même longueur : `dt` (delta de temps en ms, le premier est 0), `la`/`lo` (deltas ×1e5),
+`e` (altitude en dm, absolue, `null` possible), `s` (vitesse en 0,1 km/h, `null` possible),
+`b` (batterie %, `null` possible).
+
+### ChatMessage
+
+```json
+{ "id": "m_…", "author": "Julie", "text": "ALLEZ !", "fromRider": false,
+  "createdAt": 1781000000000, "deliveredAt": null }
+```
+
+---
+
+## Public (sans compte)
+
+Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live-Token`
+(ou le paramètre `k` pour les WebSockets). L'admin connecté n'en a pas besoin.
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/api/state` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session?, needsToken, messagesEnabled, turnstileSiteKey, isAdmin, delayMin }` |
+| GET | `/api/routes` | `{ routes: RouteSummary[] }` |
+| GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[] }` |
+| GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS } }` |
+| GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
+| GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
+| POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
+
+### Flux WebSocket des spectateurs
+
+À la connexion, le serveur envoie un `snapshot`, puis des événements :
+
+| `type` | contenu |
+|---|---|
+| `snapshot` | `session, stats, weather, messages (50 derniers), lastT, signalLost, lastReceivedAt, viewers, delayMin` |
+| `point` | `track: CompactTrack` (nouveaux points diffusables) |
+| `stats` | `stats: LiveStats, viewers, receivedAt` |
+| `weather` | `weather: Weather` |
+| `checkpoint` | `pass: CheckpointPass` |
+| `segment` | `event: "start" \| "end", segmentId, name, result?` |
+| `pause` / `resume` | `t, manual` / `t, pauseS` |
+| `control` | `t, action` (pause/reprise manuelle, pour le moteur de replay) |
+| `off_route` | `on, distM` |
+| `signal_lost` | `lost, since` |
+| `message` | `message: ChatMessage` |
+| `message_delivered` | `id, deliveredAt` |
+| `message_hidden` | `id` |
+| `finished` | `summary: SessionSummary, status` |
+
+Le client peut envoyer le texte `ping` (réponse `pong`).
+
+### Messages et anti-spam
+
+- Texte brut uniquement, 140 caractères maximum, pseudo de 24 caractères maximum.
+- Si Turnstile est configuré, le premier message exige `turnstileToken`. La réponse contient un `pass`
+  (jeton signé valable 24 h) à renvoyer avec les messages suivants.
+- Limitation de débit par adresse IP (hachée) : 6 messages par minute.
+
+---
+
+## Appareil (APK)
+
+En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/api/device/ping` | `{ ok: true, name: "PIXEL RIDE", time }` : test de connexion |
+| GET | `/api/device/routes` | `{ routes: RouteSummary[] }` |
+| GET | `/api/device/routes/:id` | `{ route, profile: CompactProfile, checkpoints, segments }` |
+| GET | `/api/device/session` | Session en cours : `{ session: SessionInfo \| null, shareUrl? }` (reprise après redémarrage) |
+| POST | `/api/device/sessions` | `{ routeId }` → `{ session, shareUrl, shareToken }` (201). Si une session est déjà en cours sur ce parcours, elle est renvoyée (200). Sur un autre parcours : 409 `{ error, session }`. |
+| POST | `/api/device/sessions/:id/points` | `{ points: TrackPoint[] }` (1 à 1 000, heures croissantes) → `{ ack, accepted, rejected, stats, messages }` |
+| POST | `/api/device/sessions/:id/pause` | `{ t? }` → `{ ok, status }` |
+| POST | `/api/device/sessions/:id/resume` | `{ t? }` → `{ ok, status }` |
+| POST | `/api/device/sessions/:id/stop` | → `{ ok, status: "finished", summary }` |
+| POST | `/api/device/sessions/:id/messages` | `{ text }` (réponse du cycliste) → `{ message }` |
+| POST | `/api/device/messages/:mid/ack` | Accusé de réception → `{ ok, deliveredAt }` |
+| GET (WS) | `/api/device/sessions/:id/ws` | Messages en temps réel (en-tête `Authorization` ou paramètre `token`) |
+
+### TrackPoint
+
+```json
+{ "t": 1781000000000, "lat": 45.12345, "lon": 5.67891, "ele": 412.3,
+  "spd": 6.9, "acc": 4.0, "brg": 182.0, "bat": 76 }
+```
+
+`spd` en m/s, `acc` = précision horizontale (m), `brg` = cap (degrés), `bat` = batterie (%).
+`ele`, `spd`, `acc`, `brg` et `bat` sont facultatifs (`null` accepté).
+
+Règles côté serveur : latitude/longitude valides, heure au plus 60 s dans le futur et au plus 7 jours dans
+le passé, heures strictement croissantes (les points déjà reçus sont ignorés : l'envoi est **idempotent**,
+`ack` donne l'heure du dernier point accepté), vitesse > 120 km/h rejetée, précision > 100 m rejetée.
+
+La réponse contient les messages non encore acquittés (`messages`), ce qui sert de secours au WebSocket.
+
+### WebSocket de l'appareil
+
+Serveur → appareil : `{ "type": "hello", "sessionId" }`, `{ "type": "message", "message": ChatMessage }`,
+`{ "type": "stopped" }`. Appareil → serveur : `{ "type": "ack", "id": "m_…" }` ; le texte `ping` reçoit `pong`.
+
+---
+
+## Admin
+
+Protégé par Cloudflare Access (JWT `Cf-Access-Jwt-Assertion` ou cookie `CF_Authorization`, vérifiés par
+le Worker) ou, à défaut, par le mot de passe `ADMIN_PASSWORD` (cookie de session signé). Les requêtes
+de modification doivent venir du même site (en-tête `Origin` vérifié).
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/api/admin/me` | `{ ok, method: "access" \| "password", email? }` |
+| POST | `/api/admin/login` | `{ password }` (mode mot de passe) |
+| POST | `/api/admin/logout` | |
+| GET | `/api/admin/routes` | `{ routes: RouteSummary[] }` |
+| POST | `/api/admin/routes` | multipart : `file` (GPX ≤ 15 Mo), `name`, `description?`, `color?` → `{ route }` |
+| GET | `/api/admin/routes/:id` | `{ route, profile, checkpoints, segments, climbs: ClimbSuggestion[] }` |
+| PATCH | `/api/admin/routes/:id` | `{ name?, description?, color? }` |
+| PUT | `/api/admin/routes/:id/gpx` | multipart `file` : remplace le tracé (checkpoints et segments recalés par distance) |
+| DELETE | `/api/admin/routes/:id` | Supprime (refusé si un direct l'utilise) |
+| POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
+| PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |
+| DELETE | `/api/admin/checkpoints/:id` | |
+| POST | `/api/admin/routes/:id/segments` | `{ name, kind, color?, startM, endM }` |
+| PATCH | `/api/admin/segments/:id` | `{ name?, kind?, color?, startM?, endM? }` |
+| DELETE | `/api/admin/segments/:id` | |
+| GET | `/api/admin/sessions` | `{ sessions: (SessionInfo & { shareToken, summary })[] }` |
+| POST | `/api/admin/sessions/:id/stop` | Force l'arrêt |
+| POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
+| GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète |
+| DELETE | `/api/admin/sessions/:id` | Supprime la sortie, sa trace et ses messages |
+| GET | `/api/admin/messages?session=<id>` | `{ messages: (ChatMessage & { sessionId, hidden, ipHash })[] }` |
+| PATCH | `/api/admin/messages/:id` | `{ hidden }` |
+| DELETE | `/api/admin/messages/:id` | |
+| GET | `/api/admin/bans` | `{ bans: { id, kind: "pseudo" \| "ip", value, createdAt }[] }` |
+| POST | `/api/admin/bans` | `{ kind, value }` (pour une IP : son empreinte `ipHash`) |
+| DELETE | `/api/admin/bans/:id` | |
+| GET | `/api/admin/settings` | `Settings` |
+| PUT | `/api/admin/settings` | `Settings` (partiel accepté) |

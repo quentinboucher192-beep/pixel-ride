@@ -1,0 +1,42 @@
+import type { LiveSession } from './live/LiveSession';
+
+export interface Env {
+  DB: D1Database;
+  BUCKET: R2Bucket;
+  LIVE: DurableObjectNamespace<LiveSession>;
+  ASSETS: Fetcher;
+  MSG_LIMITER?: RateLimit;
+  LOGIN_LIMITER?: RateLimit;
+
+  /** Jeton de l'appareil (secret). */
+  DEVICE_TOKEN?: string;
+  /** Mot de passe admin (secret) — utilisé seulement si Cloudflare Access n'est pas configuré. */
+  ADMIN_PASSWORD?: string;
+  /** Ex. « monequipe.cloudflareaccess.com ». */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** Audience (AUD) de l'application Access. */
+  ACCESS_AUD?: string;
+  /** Adresses e-mail admin autorisées (séparées par des virgules), facultatif avec Access. */
+  ADMIN_EMAILS?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  /** Sel pour le hachage des adresses IP (secret). */
+  IP_SALT?: string;
+  /** URL publique du site (ex. https://velo.exemple.fr) pour les liens de partage. */
+  PUBLIC_URL?: string;
+  /** Base de l'API Open-Meteo (modifiable pour les tests). */
+  OPEN_METEO_BASE?: string;
+}
+
+export type AppEnv = {
+  Bindings: Env;
+  Variables: {
+    admin: AdminIdentity | null;
+    ipHash: string;
+  };
+};
+
+export interface AdminIdentity {
+  method: 'access' | 'password';
+  email?: string;
+}

@@ -1,0 +1,482 @@
+import { decodeTrack, type TrackPoint } from '@pixel-ride/shared';
+import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { line, ride, toGpx } from '../../shared/test/helpers';
+
+const BASE = 'https://velo.test';
+const DEVICE = { Authorization: 'Bearer jeton-appareil-de-test' };
+const climbEle = (d: number) => (d < 3000 ? 100 : d < 6000 ? 100 + (d - 3000) * 0.06 : 280);
+const ROUTE = line(45, 5, 0, 10000, 25, climbEle);
+const GPX = toGpx(ROUTE, { name: 'Col de test' });
+
+type Json = Record<string, any>;
+
+async function api(path: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  let body = init.body;
+  if (init.json !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    body = JSON.stringify(init.json);
+  }
+  return (exports as any).default.fetch(new Request(BASE + path, { ...init, headers, body }));
+}
+
+async function json(path: string, init: RequestInit & { json?: unknown } = {}): Promise<{ status: number; body: Json }> {
+  const r = await api(path, init);
+  const text = await r.text();
+  return { status: r.status, body: text ? JSON.parse(text) : {} };
+}
+
+async function adminCookie(): Promise<string> {
+  const r = await api('/api/admin/login', { method: 'POST', json: { password: 'mot-de-passe-admin' }, headers: { Origin: BASE } });
+  expect(r.status).toBe(200);
+  return r.headers.get('Set-Cookie')!.split(';')[0];
+}
+
+function adminHeaders(cookie: string) {
+  return { Cookie: cookie, Origin: BASE };
+}
+
+async function createRoute(cookie: string, name = 'Col de test', gpx = GPX) {
+  const fd = new FormData();
+  fd.append('name', name);
+  fd.append('file', new File([gpx], 'parcours.gpx', { type: 'application/gpx+xml' }));
+  return json('/api/admin/routes', { method: 'POST', body: fd, headers: adminHeaders(cookie) });
+}
+
+async function openWs(path: string, headers: Record<string, string> = {}) {
+  const res = await api(path, { headers: { Upgrade: 'websocket', ...headers } });
+  expect(res.status).toBe(101);
+  const ws = res.webSocket!;
+  ws.accept();
+  const msgs: Json[] = [];
+  ws.addEventListener('message', (e) => {
+    try {
+      msgs.push(JSON.parse(e.data as string));
+    } catch {
+      msgs.push({ raw: e.data });
+    }
+  });
+  return {
+    ws,
+    msgs,
+    async waitFor(pred: (m: Json) => boolean, timeout = 5000): Promise<Json> {
+      const t0 = Date.now();
+      while (Date.now() - t0 < timeout) {
+        const m = msgs.find(pred);
+        if (m) return m;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error(`Message attendu non reçu. Reçus : ${msgs.map((m) => m.type).join(', ')}`);
+    },
+  };
+}
+
+async function sendPoints(sessionId: string, points: TrackPoint[]) {
+  let last: Json = {};
+  for (let i = 0; i < points.length; i += 400) {
+    const r = await json(`/api/device/sessions/${sessionId}/points`, {
+      method: 'POST',
+      headers: DEVICE,
+      json: { points: points.slice(i, i + 400) },
+    });
+    expect(r.status).toBe(200);
+    last = r.body;
+  }
+  return last;
+}
+
+describe('accès', () => {
+  it('protège l\'API appareil et l\'admin', async () => {
+    expect((await api('/api/device/ping')).status).toBe(401);
+    expect((await api('/api/device/ping', { headers: { Authorization: 'Bearer faux' } })).status).toBe(401);
+    expect((await json('/api/device/ping', { headers: DEVICE })).body.ok).toBe(true);
+    expect((await api('/api/admin/routes')).status).toBe(401);
+    const bad = await json('/api/admin/login', { method: 'POST', json: { password: 'non' }, headers: { Origin: BASE } });
+    expect(bad.status).toBe(401);
+    expect(bad.body.error).toMatch(/Mot de passe/);
+    const cookie = await adminCookie();
+    expect((await json('/api/admin/me', { headers: { Cookie: cookie } })).body.method).toBe('password');
+    // Requête de modification venant d'un autre site.
+    const cross = await api('/api/admin/settings', { method: 'PUT', json: {}, headers: { Cookie: cookie, Origin: 'https://evil.test' } });
+    expect(cross.status).toBe(403);
+  });
+
+  it('répond en JSON aux routes inconnues', async () => {
+    const r = await json('/api/nexiste-pas');
+    expect(r.status).toBe(404);
+    expect(r.body.error).toBeTruthy();
+  });
+});
+
+describe('parcours (admin)', () => {
+  it('importe un GPX, calcule le profil et gère checkpoints et segments', async () => {
+    const cookie = await adminCookie();
+    const created = await createRoute(cookie);
+    expect(created.status).toBe(201);
+    const route = created.body.route;
+    expect(route.slug).toBe('col-de-test');
+    expect(route.distanceM).toBeGreaterThan(9900);
+    expect(route.gainM).toBeGreaterThan(170);
+    expect(route.gainM).toBeLessThan(190);
+
+    // Deuxième parcours du même nom : identifiant d'URL unique.
+    expect((await createRoute(cookie)).body.route.slug).toBe('col-de-test-2');
+
+    // GPX invalide.
+    const fd = new FormData();
+    fd.append('name', 'Cassé');
+    fd.append('file', new File(['<html/>'], 'x.gpx'));
+    const bad = await json('/api/admin/routes', { method: 'POST', body: fd, headers: adminHeaders(cookie) });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/GPX/);
+
+    // Nom obligatoire.
+    const fd2 = new FormData();
+    fd2.append('name', '  ');
+    fd2.append('file', new File([GPX], 'x.gpx'));
+    expect((await json('/api/admin/routes', { method: 'POST', body: fd2, headers: adminHeaders(cookie) })).status).toBe(400);
+
+    // Checkpoint posé à côté du tracé : recalé à ~3 km.
+    const cp = await json(`/api/admin/routes/${route.id}/checkpoints`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Pied du col', kind: 'ville', lat: ROUTE[120].lat, lon: ROUTE[120].lon + 0.0003 },
+    });
+    expect(cp.status).toBe(201);
+    expect(cp.body.checkpoint.distM).toBeGreaterThan(2950);
+    expect(cp.body.checkpoint.distM).toBeLessThan(3050);
+    const moved = await json(`/api/admin/checkpoints/${cp.body.checkpoint.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders(cookie),
+      json: { distM: 3100, name: 'Pied' },
+    });
+    expect(moved.body.checkpoint).toMatchObject({ distM: 3100, name: 'Pied' });
+
+    const seg = await json(`/api/admin/routes/${route.id}/segments`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Le col', kind: 'boss', startM: 6000, endM: 3000 },
+    });
+    expect(seg.status).toBe(201);
+    expect(seg.body.segment).toMatchObject({ startM: 3000, endM: 6000, color: '#ff3864' });
+    expect(seg.body.segment.gainM).toBeGreaterThan(165);
+    const tooShort = await json(`/api/admin/routes/${route.id}/segments`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Mini', kind: 'plat', startM: 100, endM: 120 },
+    });
+    expect(tooShort.status).toBe(400);
+
+    const detail = await json(`/api/admin/routes/${route.id}`, { headers: { Cookie: cookie } });
+    expect(detail.body.climbs).toHaveLength(1);
+    expect(detail.body.climbs[0].kind).toBe('boss');
+
+    const pub = await json('/api/routes/col-de-test');
+    expect(pub.body.checkpoints).toHaveLength(1);
+    expect(pub.body.segments).toHaveLength(1);
+    expect(pub.body.profile.d.length).toBeGreaterThan(900);
+
+    const renamed = await json(`/api/admin/routes/${route.id}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { name: 'Col Renommé' } });
+    expect(renamed.body.route.slug).toBe('col-renomme');
+
+    // Remplacement du tracé : la moitié de la longueur, checkpoints et segments recalés.
+    const fd3 = new FormData();
+    fd3.append('file', new File([toGpx(line(45, 5, 0, 5000, 25, climbEle))], 'court.gpx'));
+    const rep = await json(`/api/admin/routes/${route.id}/gpx`, { method: 'PUT', body: fd3, headers: adminHeaders(cookie) });
+    expect(rep.status).toBe(200);
+    expect(rep.body.route.distanceM).toBeLessThan(5100);
+    const after = await json(`/api/admin/routes/${route.id}`, { headers: { Cookie: cookie } });
+    expect(after.body.segments[0].endM).toBeLessThanOrEqual(5001);
+
+    const del = await json(`/api/admin/routes/${route.id}`, { method: 'DELETE', headers: adminHeaders(cookie) });
+    expect(del.status).toBe(200);
+    expect((await json('/api/routes/col-renomme')).status).toBe(404);
+  });
+
+  it('complète l\'altitude d\'un GPX qui n\'en a pas', async () => {
+    const cookie = await adminCookie();
+    const flat = toGpx(line(45, 5, 0, 3000, 50).map(({ lat, lon }) => ({ lat, lon })));
+    const r = await createRoute(cookie, 'Sans altitude', flat);
+    expect(r.status).toBe(201);
+    expect(r.body.warning).toMatch(/complétées/);
+    expect(r.body.route.gainM).toBeGreaterThan(0);
+  });
+});
+
+describe('direct', () => {
+  it('déroule une sortie complète : points, spectateurs, messages, pause, arrivée', async () => {
+    const cookie = await adminCookie();
+    const route = (await createRoute(cookie)).body.route;
+    await json(`/api/admin/routes/${route.id}/checkpoints`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Pied du col', kind: 'ville', distM: 3000 },
+    });
+    await json(`/api/admin/routes/${route.id}/segments`, {
+      method: 'POST',
+      headers: adminHeaders(cookie),
+      json: { name: 'Le col', kind: 'boss', startM: 3000, endM: 6000 },
+    });
+
+    expect((await json('/api/state')).body.mode).toBe('idle');
+
+    const created = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    expect(created.status).toBe(201);
+    const sessionId = created.body.session.id;
+    const token = created.body.shareToken;
+    expect(created.body.shareUrl).toBe(`https://velo.test/live?k=${encodeURIComponent(token)}`);
+
+    // Même parcours : la session en cours est renvoyée ; autre parcours : conflit.
+    expect((await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id).toBe(sessionId);
+    const other = (await createRoute(cookie, 'Autre')).body.route;
+    expect((await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: other.id } })).status).toBe(409);
+    expect((await json('/api/device/session', { headers: DEVICE })).body.session.id).toBe(sessionId);
+
+    // Direct privé par défaut : il faut le jeton.
+    const anon = await json('/api/state');
+    expect(anon.body).toMatchObject({ mode: 'live', needsToken: true, session: null });
+    const withToken = await json('/api/state', { headers: { 'X-Live-Token': token } });
+    expect(withToken.body.session.id).toBe(sessionId);
+    expect((await api(`/api/live/${sessionId}/ws`, { headers: { Upgrade: 'websocket' } })).status).toBe(403);
+
+    const viewer = await openWs(`/api/live/${sessionId}/ws?k=${encodeURIComponent(token)}`);
+    const snap = await viewer.waitFor((m) => m.type === 'snapshot');
+    expect(snap.session.id).toBe(sessionId);
+    expect(snap.stats).toBeNull();
+
+    const T0 = Date.now() - 3 * 3600_000;
+    const firstPart = ride(ROUTE, 25 / 3.6, T0, 0, 4500);
+    const res = await sendPoints(sessionId, firstPart);
+    expect(res.ack).toBe(firstPart[firstPart.length - 1].t);
+    expect(res.stats.distDoneM).toBeGreaterThan(4400);
+    expect(res.stats.nextCheckpoint).toBeNull();
+    expect(res.stats.segment.name).toBe('Le col');
+
+    await viewer.waitFor((m) => m.type === 'point');
+    await viewer.waitFor((m) => m.type === 'checkpoint' && m.pass.name === 'Pied du col');
+    const stats = await viewer.waitFor((m) => m.type === 'stats' && m.stats.distDoneM > 4400);
+    expect(stats.stats.gainRemainingM).toBeGreaterThan(80);
+    expect(stats.viewers).toBe(1);
+    await viewer.waitFor((m) => m.type === 'weather' && m.weather.tempC === 17.5);
+
+    // Envoi idempotent et points refusés.
+    const again = await json(`/api/device/sessions/${sessionId}/points`, { method: 'POST', headers: DEVICE, json: { points: firstPart.slice(-50) } });
+    expect(again.body).toMatchObject({ accepted: 0, rejected: 0 });
+    const lastP = firstPart[firstPart.length - 1];
+    const weird = await json(`/api/device/sessions/${sessionId}/points`, {
+      method: 'POST',
+      headers: DEVICE,
+      json: {
+        points: [
+          { t: Date.now() + 10 * 60_000, lat: 45, lon: 5 },
+          { t: lastP.t + 1000, lat: 46, lon: 5 },
+          { t: lastP.t + 2000, lat: 999, lon: 5 },
+          { t: lastP.t + 3000, lat: lastP.lat, lon: lastP.lon, acc: 500 },
+        ],
+      },
+    });
+    expect(weird.body).toMatchObject({ accepted: 0, rejected: 4 });
+    expect((await json(`/api/device/sessions/${sessionId}/points`, { method: 'POST', headers: DEVICE, json: { points: [] } })).status).toBe(400);
+
+    // Messages : jeton obligatoire, texte brut, livraison à l'appareil et accusé.
+    expect((await json(`/api/live/${sessionId}/messages`, { method: 'POST', json: { author: 'Julie', text: 'Allez !' } })).status).toBe(403);
+    const tooLong = await json(`/api/live/${sessionId}/messages`, {
+      method: 'POST',
+      headers: { 'X-Live-Token': token },
+      json: { author: 'Julie', text: 'x'.repeat(141) },
+    });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error).toMatch(/140/);
+    const sent = await json(`/api/live/${sessionId}/messages`, {
+      method: 'POST',
+      headers: { 'X-Live-Token': token },
+      json: { author: '  Julie\u200b ', text: '<b>ALLEZ</b>\n !' },
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.message).toMatchObject({ author: 'Julie', text: '<b>ALLEZ</b> !', deliveredAt: null });
+    await viewer.waitFor((m) => m.type === 'message' && m.message.id === sent.body.message.id);
+
+    const next = ride(ROUTE, 25 / 3.6, lastP.t + 1000, 4500 + 25 / 3.6, 4600);
+    const res2 = await sendPoints(sessionId, next);
+    expect(res2.messages.map((m: Json) => m.id)).toContain(sent.body.message.id);
+
+    const device = await openWs(`/api/device/sessions/${sessionId}/ws`, DEVICE);
+    await device.waitFor((m) => m.type === 'hello');
+    await device.waitFor((m) => m.type === 'message' && m.message.id === sent.body.message.id);
+    device.ws.send(JSON.stringify({ type: 'ack', id: sent.body.message.id }));
+    await viewer.waitFor((m) => m.type === 'message_delivered' && m.id === sent.body.message.id);
+
+    const sent2 = await json(`/api/live/${sessionId}/messages`, { method: 'POST', headers: { 'X-Live-Token': token }, json: { author: 'Paul', text: 'Courage' } });
+    await device.waitFor((m) => m.type === 'message' && m.message.id === sent2.body.message.id);
+    const ack = await json(`/api/device/messages/${sent2.body.message.id}/ack`, { method: 'POST', headers: DEVICE });
+    expect(ack.body.ok).toBe(true);
+
+    const reply = await json(`/api/device/sessions/${sessionId}/messages`, { method: 'POST', headers: DEVICE, json: { text: 'Merci !' } });
+    expect(reply.body.message).toMatchObject({ fromRider: true, author: 'Le cycliste' });
+    await viewer.waitFor((m) => m.type === 'message' && m.message.fromRider);
+
+    // Pause manuelle puis reprise (dans le temps de la trace).
+    const lastNext = next[next.length - 1];
+    const p1 = await json(`/api/device/sessions/${sessionId}/pause`, { method: 'POST', headers: DEVICE, json: { t: lastNext.t + 1000 } });
+    expect(p1.body.status).toBe('paused');
+    await viewer.waitFor((m) => m.type === 'pause' && m.manual);
+    expect((await json('/api/state', { headers: { 'X-Live-Token': token } })).body.mode).toBe('live');
+    const r1 = await json(`/api/device/sessions/${sessionId}/resume`, { method: 'POST', headers: DEVICE, json: { t: lastNext.t + 301_000 } });
+    expect(r1.body.status).toBe('live');
+    await viewer.waitFor((m) => m.type === 'resume' && m.pauseS === 300);
+
+    const rest = ride(ROUTE, 22 / 3.6, lastNext.t + 302_000, 4600);
+    const res3 = await sendPoints(sessionId, rest);
+    expect(res3.stats.arrived).toBe(true);
+    expect(res3.stats.pauseS).toBeGreaterThanOrEqual(300);
+
+    // Trace complète pour le rembobinage.
+    const track = await json(`/api/sessions/${sessionId}/track`, { headers: { 'X-Live-Token': token } });
+    const pts = decodeTrack(track.body.track);
+    expect(pts.length).toBe(firstPart.length + next.length + rest.length);
+    expect(track.body.controls).toHaveLength(2);
+    expect(track.body.weather.length).toBeGreaterThanOrEqual(1);
+    const since = await json(`/api/sessions/${sessionId}/track?from=${rest[10].t}`, { headers: { 'X-Live-Token': token } });
+    expect(decodeTrack(since.body.track).length).toBe(rest.length - 11);
+
+    // Arrivée.
+    const stop = await json(`/api/device/sessions/${sessionId}/stop`, { method: 'POST', headers: DEVICE });
+    expect(stop.body.status).toBe('finished');
+    expect(stop.body.summary.passes).toHaveLength(1);
+    expect(stop.body.summary.segments).toHaveLength(1);
+    expect(stop.body.summary.messagesCount).toBe(3);
+    expect(stop.body.summary.arrived).toBe(true);
+    await viewer.waitFor((m) => m.type === 'finished');
+
+    const st = await json('/api/state', { headers: { 'X-Live-Token': token } });
+    expect(st.body.mode).toBe('stage_clear');
+    expect(st.body.summary.distM).toBeGreaterThan(9900);
+    expect((await json('/api/state')).body.mode).toBe('idle');
+
+    const archived = await json(`/api/sessions/${sessionId}/track`, { headers: { 'X-Live-Token': token } });
+    expect(decodeTrack(archived.body.track).length).toBe(pts.length);
+    const info = await json(`/api/sessions/${sessionId}`, { headers: { 'X-Live-Token': token } });
+    expect(info.body.summary.arrived).toBe(true);
+    expect(info.body.route.id).toBe(route.id);
+
+    const gpx = await api(`/api/admin/sessions/${sessionId}/gpx`, { headers: { Cookie: cookie } });
+    expect(gpx.headers.get('Content-Disposition')).toMatch(/attachment/);
+    expect((await gpx.text()).match(/<trkpt/g)?.length).toBe(pts.length);
+
+    expect((await json(`/api/live/${sessionId}/messages`, { method: 'POST', headers: { 'X-Live-Token': token }, json: { author: 'A', text: 'B' } })).status).toBe(410);
+    expect((await json(`/api/device/sessions/${sessionId}/points`, { method: 'POST', headers: DEVICE, json: { points: rest.slice(0, 1) } })).status).toBe(410);
+
+    const msgs = await json(`/api/admin/messages?session=${sessionId}`, { headers: { Cookie: cookie } });
+    expect(msgs.body.messages).toHaveLength(3);
+    const del = await json(`/api/admin/sessions/${sessionId}`, { method: 'DELETE', headers: adminHeaders(cookie) });
+    expect(del.status).toBe(200);
+    expect((await json(`/api/sessions/${sessionId}`)).status).toBe(404);
+  });
+
+  it('applique visibilité publique, zones de confidentialité, modération et bannissements', async () => {
+    const cookie = await adminCookie();
+    const route = (await createRoute(cookie)).body.route;
+    const zone = { name: 'Maison', lat: ROUTE[0].lat, lon: ROUTE[0].lon, radiusM: 500 };
+    const saved = await json('/api/admin/settings', {
+      method: 'PUT',
+      headers: adminHeaders(cookie),
+      json: { visibility: 'public', privacyZones: [zone], riderName: 'Quentin' },
+    });
+    expect(saved.body).toMatchObject({ visibility: 'public', riderName: 'Quentin', messagesEnabled: true });
+    expect((await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { broadcastDelayMin: 99 } })).status).toBe(400);
+
+    const sessionId = (await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id;
+    const state = await json('/api/state');
+    expect(state.body).toMatchObject({ mode: 'live', needsToken: false, riderName: 'Quentin' });
+
+    const viewer = await openWs(`/api/live/${sessionId}/ws`);
+    await viewer.waitFor((m) => m.type === 'snapshot');
+    const pts = ride(ROUTE, 6, Date.now() - 3600_000, 0, 1500);
+    const res = await sendPoints(sessionId, pts);
+    expect(res.stats.lat).not.toBeNull();
+    const track = await json(`/api/sessions/${sessionId}/track`);
+    const visible = decodeTrack(track.body.track);
+    // Les ~500 premiers mètres sont masqués aux spectateurs.
+    expect(visible.length).toBeLessThan(pts.length - 70);
+    expect(visible.length).toBeGreaterThan(pts.length - 100);
+    expect(visible[0].t).toBeGreaterThan(pts[0].t);
+    // L'admin voit tout.
+    expect(decodeTrack((await json(`/api/sessions/${sessionId}/track`, { headers: { Cookie: cookie } })).body.track).length).toBe(pts.length);
+
+    // Modération.
+    const m = await json(`/api/live/${sessionId}/messages`, { method: 'POST', json: { author: 'Spammeur', text: 'pub' } });
+    expect(m.status).toBe(201);
+    await json(`/api/admin/messages/${m.body.message.id}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { hidden: true } });
+    await viewer.waitFor((x) => x.type === 'message_hidden' && x.id === m.body.message.id);
+    await json('/api/admin/bans', { method: 'POST', headers: adminHeaders(cookie), json: { kind: 'pseudo', value: 'SPAMMEUR' } });
+    const banned = await json(`/api/live/${sessionId}/messages`, { method: 'POST', json: { author: 'spammeur', text: 're' } });
+    expect(banned.status).toBe(403);
+    const bans = await json('/api/admin/bans', { headers: { Cookie: cookie } });
+    expect(bans.body.bans[0]).toMatchObject({ kind: 'pseudo', value: 'spammeur' });
+
+    // Messages désactivés.
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { messagesEnabled: false } });
+    expect((await json(`/api/live/${sessionId}/messages`, { method: 'POST', json: { author: 'A', text: 'B' } })).status).toBe(403);
+
+    // Lien régénéré, puis arrêt forcé par l'admin.
+    const link = await json(`/api/admin/sessions/${sessionId}/link`, { method: 'POST', headers: adminHeaders(cookie) });
+    expect(link.body.shareUrl).toContain(link.body.shareToken);
+    const stop = await json(`/api/admin/sessions/${sessionId}/stop`, { method: 'POST', headers: adminHeaders(cookie) });
+    expect(stop.body.status).toBe('finished');
+    const sessions = await json('/api/admin/sessions', { headers: { Cookie: cookie } });
+    expect(sessions.body.sessions[0]).toMatchObject({ id: sessionId, status: 'finished' });
+    // Archive publique : points masqués exclus.
+    expect(decodeTrack((await json(`/api/sessions/${sessionId}/track`)).body.track).length).toBe(visible.length);
+    // Parcours avec sorties : suppression complète.
+    expect((await json(`/api/admin/routes/${route.id}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);
+    expect((await json(`/api/sessions/${sessionId}`)).status).toBe(404);
+  });
+
+  it('applique le délai de diffusion', async () => {
+    const cookie = await adminCookie();
+    const route = (await createRoute(cookie)).body.route;
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { visibility: 'public', broadcastDelayMin: 10, privacyZones: [] } });
+    const sessionId = (await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id;
+    const now = Date.now();
+    const old = ride(ROUTE, 6, now - 20 * 60_000, 0, 600);
+    const recent = ride(ROUTE, 6, now - 4 * 60_000, 700, 1000);
+    const res = await sendPoints(sessionId, [...old, ...recent]);
+    expect(res.stats.distOnRouteM).toBeGreaterThan(950);
+    const track = decodeTrack((await json(`/api/sessions/${sessionId}/track`)).body.track);
+    expect(track.length).toBe(old.length);
+    await json(`/api/device/sessions/${sessionId}/stop`, { method: 'POST', headers: DEVICE });
+  });
+
+  it('reconstruit son état après une éviction et signale la perte de signal', async () => {
+    const cookie = await adminCookie();
+    const route = (await createRoute(cookie)).body.route;
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { visibility: 'public', broadcastDelayMin: 0, privacyZones: [] } });
+    const sessionId = (await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id;
+    const pts = ride(ROUTE, 6, Date.now() - 3600_000, 0, 2000);
+    const before = await sendPoints(sessionId, pts.slice(0, 200));
+    const ns = (env as any).LIVE as DurableObjectNamespace;
+    const stub = ns.get(ns.idFromName(sessionId));
+    await evictDurableObject(stub, { webSockets: 'close' });
+    const after = await sendPoints(sessionId, pts.slice(200));
+    expect(after.stats.distDoneM).toBeGreaterThan(before.stats.distDoneM + 700);
+    expect(after.stats.startedAt).toBe(pts[0].t);
+
+    const viewer = await openWs(`/api/live/${sessionId}/ws`);
+    await viewer.waitFor((m) => m.type === 'snapshot');
+    // Plus de points depuis « longtemps » : l'alarme signale la perte de signal.
+    const origNow = Date.now;
+    Date.now = () => origNow() + 5 * 60_000;
+    try {
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+    } finally {
+      Date.now = origNow;
+    }
+    const lost = await viewer.waitFor((m) => m.type === 'signal_lost');
+    expect(lost.lost).toBe(true);
+    await sendPoints(sessionId, ride(ROUTE, 6, pts[pts.length - 1].t + 1000, 2010, 2100));
+    await viewer.waitFor((m) => m.type === 'signal_lost' && m.lost === false);
+    await json(`/api/device/sessions/${sessionId}/stop`, { method: 'POST', headers: DEVICE });
+  });
+});

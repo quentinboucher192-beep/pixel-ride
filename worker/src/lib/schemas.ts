@@ -1,0 +1,109 @@
+import { CHECKPOINT_KINDS, SEGMENT_KINDS } from '@pixel-ride/shared';
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { fail } from './util';
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const settingsSchema = z
+  .object({
+    visibility: z.enum(['secret', 'public']),
+    privacyZones: z
+      .array(
+        z.object({
+          name: z.string().trim().max(40),
+          lat: z.number().min(-90).max(90),
+          lon: z.number().min(-180).max(180),
+          radiusM: z.number().min(50).max(5000),
+        }),
+      )
+      .max(10),
+    broadcastDelayMin: z.number().int().min(0).max(15),
+    pauseSpeedKmh: z.number().min(1).max(6),
+    pauseDelayS: z.number().int().min(5).max(120),
+    messagesEnabled: z.boolean(),
+    stageClearHours: z.number().min(0).max(48),
+    riderName: z.string().trim().min(1).max(30),
+  })
+  .partial();
+
+export const routeMetaSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom du parcours est obligatoire.').max(80),
+  description: z.string().trim().max(500).optional().default(''),
+  color: hex.optional(),
+});
+
+export const routePatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().trim().max(500).optional(),
+  color: hex.optional(),
+});
+
+export const checkpointSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom du checkpoint est obligatoire.').max(60),
+  kind: z.enum(CHECKPOINT_KINDS as [string, ...string[]]),
+  note: z.string().trim().max(200).optional().default(''),
+  lat: z.number().min(-90).max(90).optional(),
+  lon: z.number().min(-180).max(180).optional(),
+  distM: z.number().min(0).optional(),
+});
+
+export const checkpointPatchSchema = checkpointSchema.partial();
+
+export const segmentSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom du segment est obligatoire.').max(60),
+  kind: z.enum(SEGMENT_KINDS as [string, ...string[]]),
+  color: hex.optional(),
+  startM: z.number().min(0),
+  endM: z.number().min(0),
+});
+
+export const segmentPatchSchema = segmentSchema.partial();
+
+export const messageSchema = z.object({
+  author: z.string().min(1, 'Choisissez un pseudo.').max(24, 'Pseudo trop long (24 caractères max).'),
+  text: z.string().min(1, 'Message vide.').max(140, 'Message trop long (140 caractères max).'),
+  turnstileToken: z.string().max(4096).optional(),
+  pass: z.string().max(400).optional(),
+});
+
+export const riderMessageSchema = z.object({
+  text: z.string().min(1, 'Message vide.').max(140, 'Message trop long (140 caractères max).'),
+});
+
+export const pointsSchema = z.object({
+  points: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1, 'Aucun point.')
+    .max(1000, 'Trop de points dans un lot (1 000 max).'),
+});
+
+export const controlSchema = z.object({ t: z.number().optional().nullable() }).optional();
+
+export const createSessionSchema = z.object({ routeId: z.string().min(1).max(100) });
+
+export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });
+
+export const loginSchema = z.object({ password: z.string().min(1).max(200) });
+
+export const hiddenSchema = z.object({ hidden: z.boolean() });
+
+/** Lit et valide le corps JSON ; erreur 400 en français sinon. */
+export async function readJson<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.infer<T>> {
+  let body: unknown;
+  try {
+    const text = await c.req.text();
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    fail(400, 'Corps JSON invalide.');
+  }
+  const r = schema.safeParse(body);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    const field = issue?.path.join('.') || 'corps';
+    // Les messages personnalisés (en français) finissent par un point ; ceux de zod non.
+    const msg = issue?.message?.endsWith('.') ? issue.message : `Champ invalide : ${field}.`;
+    fail(400, msg);
+  }
+  return r.data;
+}

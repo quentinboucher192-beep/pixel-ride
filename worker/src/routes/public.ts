@@ -1,0 +1,186 @@
+import { decodeTrack, encodeTrack, type CompactTrack, type ControlEvent, type Settings, type Weather } from '@pixel-ride/shared';
+import { Hono, type Context } from 'hono';
+import type { AppEnv, Env } from '../env';
+import { adminMode, identifyAdmin } from '../lib/auth';
+import {
+  getActiveSession,
+  getLastFinishedSession,
+  getRoute,
+  getSession,
+  getSettings,
+  isBanned,
+  listCheckpoints,
+  listRoutes,
+  listSegments,
+  listSessions,
+  loadCompactProfile,
+  routeSummary,
+  sessionInfo,
+  sessionSummary,
+  type SessionRow,
+} from '../lib/db';
+import { messageSchema, readJson } from '../lib/schemas';
+import { verifyTurnstile } from '../lib/turnstile';
+import { cleanText, clientIp, fail, safeEqual, sha256Hex, signToken, verifyToken } from '../lib/util';
+
+export const publicRoutes = new Hono<AppEnv>();
+
+export function liveStub(env: Env, sessionId: string) {
+  return env.LIVE.get(env.LIVE.idFromName(sessionId));
+}
+
+export async function ipHashOf(c: Context<AppEnv>): Promise<string> {
+  const salt = c.env.IP_SALT ?? `pixel-ride:${c.env.DEVICE_TOKEN ?? ''}`;
+  return (await sha256Hex(`${salt}:${clientIp(c)}`)).slice(0, 24);
+}
+
+function liveToken(c: Context<AppEnv>): string | undefined {
+  return c.req.header('X-Live-Token') ?? c.req.query('k') ?? undefined;
+}
+
+/** Le visiteur peut-il voir cette session ? (public, admin ou jeton de partage) */
+async function canSee(c: Context<AppEnv>, s: SessionRow, settings: Settings): Promise<{ ok: boolean; admin: boolean }> {
+  const admin = !!(await identifyAdmin(c));
+  if (admin || settings.visibility === 'public') return { ok: true, admin };
+  const token = liveToken(c);
+  return { ok: !!token && (await safeEqual(token, s.share_token)), admin };
+}
+
+publicRoutes.get('/state', async (c) => {
+  const [active, settings, admin] = await Promise.all([getActiveSession(c.env), getSettings(c.env), identifyAdmin(c)]);
+  const base = {
+    messagesEnabled: settings.messagesEnabled,
+    turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
+    isAdmin: !!admin,
+    adminMode: adminMode(c.env),
+    delayMin: settings.broadcastDelayMin,
+    riderName: settings.riderName,
+  };
+  const token = liveToken(c);
+  const tokenOk = async (s: SessionRow) =>
+    !!admin || settings.visibility === 'public' || (!!token && (await safeEqual(token, s.share_token)));
+  if (active) {
+    const ok = await tokenOk(active);
+    return c.json({ mode: 'live', session: ok ? sessionInfo(active) : null, needsToken: !ok, ...base });
+  }
+  const last = await getLastFinishedSession(c.env);
+  if (last?.ended_at && Date.now() - last.ended_at < settings.stageClearHours * 3600_000 && (await tokenOk(last))) {
+    return c.json({ mode: 'stage_clear', session: sessionInfo(last), summary: sessionSummary(last), needsToken: false, ...base });
+  }
+  return c.json({ mode: 'idle', session: null, needsToken: false, ...base });
+});
+
+publicRoutes.get('/routes', async (c) => {
+  const routes = await listRoutes(c.env);
+  return c.json({ routes: routes.map(routeSummary) });
+});
+
+publicRoutes.get('/routes/:slug', async (c) => {
+  const route = await getRoute(c.env, c.req.param('slug'));
+  if (!route) fail(404, 'Parcours introuvable.');
+  const [profile, checkpoints, segments, settings, admin] = await Promise.all([
+    loadCompactProfile(c.env, route.profile_key),
+    listCheckpoints(c.env, route.id),
+    listSegments(c.env, route.id),
+    getSettings(c.env),
+    identifyAdmin(c),
+  ]);
+  const showSessions = settings.visibility === 'public' || !!admin;
+  const sessions = showSessions
+    ? (await listSessions(c.env, route.id)).filter((s) => s.status === 'finished').map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }))
+    : [];
+  return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions });
+});
+
+publicRoutes.get('/sessions/:id', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  const settings = await getSettings(c.env);
+  const access = await canSee(c, s, settings);
+  if (!access.ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const route = (await getRoute(c.env, s.route_id))!;
+  const [profile, checkpoints, segments] = await Promise.all([
+    loadCompactProfile(c.env, route.profile_key),
+    listCheckpoints(c.env, route.id),
+    listSegments(c.env, route.id),
+  ]);
+  return c.json({
+    session: sessionInfo(s),
+    summary: sessionSummary(s),
+    route: routeSummary(route),
+    profile,
+    checkpoints,
+    segments,
+    settings: { pauseSpeedKmh: settings.pauseSpeedKmh, pauseDelayS: settings.pauseDelayS, riderName: settings.riderName },
+  });
+});
+
+interface ArchivedTrack {
+  track: CompactTrack;
+  controls: ControlEvent[];
+  weather: Weather[];
+}
+
+publicRoutes.get('/sessions/:id/track', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  const settings = await getSettings(c.env);
+  const access = await canSee(c, s, settings);
+  if (!access.ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const from = Number(c.req.query('from') ?? 0) || 0;
+  if (s.status === 'live' || s.status === 'paused') {
+    const res = await liveStub(c.env, s.id).track(from, access.admin ? 'admin' : 'viewer');
+    if ('error' in res) fail(res.status, res.error);
+    return c.json({ session: sessionInfo(s), ...res });
+  }
+  if (!s.track_key) return c.json({ session: sessionInfo(s), track: encodeTrack([]), controls: [], weather: [] });
+  const obj = await c.env.BUCKET.get(`${s.track_key}${access.admin ? 'full' : 'public'}.json`);
+  if (!obj) fail(404, 'Trace archivée introuvable.');
+  const data = await obj.json<ArchivedTrack>();
+  const track = from > 0 ? encodeTrack(decodeTrack(data.track).filter((p) => p.t > from)) : data.track;
+  return c.json({ session: sessionInfo(s), track, controls: data.controls, weather: data.weather });
+});
+
+publicRoutes.get('/live/:id/ws', async (c) => {
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') fail(426, 'Connexion WebSocket attendue.');
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  if (s.status !== 'live' && s.status !== 'paused') fail(410, 'Ce direct est terminé.');
+  const settings = await getSettings(c.env);
+  if (!(await canSee(c, s, settings)).ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const headers = new Headers(c.req.raw.headers);
+  headers.set('X-Role', 'viewer');
+  return liveStub(c.env, s.id).fetch(new Request('https://live/ws', { headers }));
+});
+
+publicRoutes.post('/live/:id/messages', async (c) => {
+  const body = await readJson(c, messageSchema);
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  if (s.status !== 'live' && s.status !== 'paused') fail(410, 'Ce direct est terminé : les messages sont fermés.');
+  const settings = await getSettings(c.env);
+  if (!settings.messagesEnabled) fail(403, 'Les messages sont désactivés pour ce direct.');
+  if (!(await canSee(c, s, settings)).ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const author = cleanText(body.author).slice(0, 24);
+  const text = cleanText(body.text).slice(0, 140);
+  if (!author) fail(400, 'Choisissez un pseudo.');
+  if (!text) fail(400, 'Message vide.');
+  const ipHash = await ipHashOf(c);
+  if (await isBanned(c.env, author, ipHash)) fail(403, 'Vous ne pouvez plus envoyer de messages sur ce site.');
+  if (c.env.MSG_LIMITER) {
+    const { success } = await c.env.MSG_LIMITER.limit({ key: ipHash });
+    if (!success) fail(429, 'Doucement ! Trop de messages, réessayez dans une minute.');
+  }
+  let pass: string | null = null;
+  if (c.env.TURNSTILE_SECRET_KEY) {
+    const secret = `pass:${c.env.TURNSTILE_SECRET_KEY}`;
+    const passOk = await verifyToken(secret, body.pass, ipHash);
+    if (!passOk && !(await verifyTurnstile(c.env, body.turnstileToken, clientIp(c)))) {
+      fail(403, 'Vérification anti-robot échouée, réessayez.', { needTurnstile: true });
+    }
+    pass = passOk ? body.pass! : await signToken(secret, ipHash, 24 * 3600_000);
+  }
+  const res = await liveStub(c.env, s.id).postMessage({ author, text, ipHash, fromRider: false });
+  if ('error' in res) fail(res.status, res.error);
+  return c.json({ message: res.message, pass }, 201);
+});

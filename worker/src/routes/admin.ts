@@ -1,0 +1,467 @@
+import {
+  buildGpx,
+  decodeTrack,
+  detectClimbs,
+  profileAt,
+  RouteMatcher,
+  segmentStats,
+  type CompactTrack,
+  type RouteProfile,
+} from '@pixel-ride/shared';
+import { Hono } from 'hono';
+import type { AppEnv, Env } from '../env';
+import { adminMode, logoutCookie, passwordLogin, requireAdmin } from '../lib/auth';
+import {
+  adminMessages,
+  forgetProfile,
+  getRoute,
+  getSession,
+  getSettings,
+  listCheckpoints,
+  listRoutes,
+  listSegments,
+  listSessions,
+  loadCompactProfile,
+  loadProfile,
+  routeSummary,
+  saveSettings,
+  sessionInfo,
+  sessionSummary,
+  type RouteRow,
+} from '../lib/db';
+import {
+  deletePrefix,
+  importGpx,
+  MAX_GPX_BYTES,
+  notifyLiveRoute,
+  storeProfile,
+  uniqueSlug,
+} from '../lib/routes-service';
+import {
+  banSchema,
+  checkpointPatchSchema,
+  checkpointSchema,
+  hiddenSchema,
+  loginSchema,
+  readJson,
+  routeMetaSchema,
+  routePatchSchema,
+  segmentPatchSchema,
+  segmentSchema,
+  settingsSchema,
+} from '../lib/schemas';
+import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
+import { liveStub } from './public';
+
+export const adminRoutes = new Hono<AppEnv>();
+
+const SEGMENT_COLORS: Record<string, string> = { montee: '#ff9f1c', descente: '#2ec4b6', plat: '#9be564', boss: '#ff3864' };
+
+// ---------- Connexion (mode mot de passe) ----------
+
+adminRoutes.post('/login', async (c) => {
+  if (adminMode(c.env) !== 'password') fail(400, 'Connexion par mot de passe désactivée.');
+  const origin = c.req.header('Origin');
+  if (origin && new URL(origin).host !== new URL(c.req.url).host) fail(403, 'Origine refusée.');
+  if (c.env.LOGIN_LIMITER) {
+    const { success } = await c.env.LOGIN_LIMITER.limit({ key: clientIp(c) });
+    if (!success) fail(429, 'Trop de tentatives, réessayez dans une minute.');
+  }
+  const { password } = await readJson(c, loginSchema);
+  const cookie = await passwordLogin(c, password);
+  c.header('Set-Cookie', cookie);
+  return c.json({ ok: true });
+});
+
+adminRoutes.post('/logout', (c) => {
+  c.header('Set-Cookie', logoutCookie());
+  return c.json({ ok: true });
+});
+
+adminRoutes.get('/mode', (c) => c.json({ mode: adminMode(c.env) }));
+
+adminRoutes.use('*', requireAdmin);
+
+adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
+
+// ---------- Parcours ----------
+
+async function routeOr404(env: Env, id: string): Promise<RouteRow> {
+  const r = await getRoute(env, id);
+  if (!r) fail(404, 'Parcours introuvable.');
+  return r;
+}
+
+async function liveOnRoute(env: Env, routeId: string) {
+  return env.DB.prepare("SELECT id FROM sessions WHERE route_id = ? AND status IN ('live', 'paused')").bind(routeId).first<{ id: string }>();
+}
+
+adminRoutes.get('/routes', async (c) => {
+  const routes = await listRoutes(c.env);
+  return c.json({ routes: routes.map(routeSummary) });
+});
+
+adminRoutes.post('/routes', async (c) => {
+  const len = Number(c.req.header('Content-Length') ?? 0);
+  if (len > MAX_GPX_BYTES + 100_000) fail(413, 'Fichier trop gros (15 Mo maximum).');
+  const form = await c.req.parseBody();
+  const meta = routeMetaSchema.safeParse({
+    name: typeof form.name === 'string' ? form.name : '',
+    description: typeof form.description === 'string' ? form.description : '',
+    color: typeof form.color === 'string' && form.color ? form.color : undefined,
+  });
+  if (!meta.success) fail(400, meta.error.issues[0]?.message.endsWith('.') ? meta.error.issues[0].message : 'Champs invalides.');
+  const imported = await importGpx(c.env, form.file);
+  const id = newId('r');
+  const slug = await uniqueSlug(c.env, slugify(meta.data.name));
+  const { gpxKey, profileKey } = await storeProfile(c.env, id, imported);
+  const p = imported.profile;
+  const now = Date.now();
+  await c.env.DB.prepare(
+    `INSERT INTO routes (id, slug, name, description, color, distance_m, gain_m, loss_m, min_ele, max_ele, bbox, gpx_key, profile_key, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, slug, meta.data.name, meta.data.description, meta.data.color ?? '#ffcc33', p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, now, now)
+    .run();
+  const route = (await getRoute(c.env, id))!;
+  return c.json({ route: routeSummary(route), warning: imported.warning }, 201);
+});
+
+adminRoutes.get('/routes/:id', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const [compact, profile, checkpoints, segments] = await Promise.all([
+    loadCompactProfile(c.env, route.profile_key),
+    loadProfile(c.env, route.profile_key),
+    listCheckpoints(c.env, route.id),
+    listSegments(c.env, route.id),
+  ]);
+  return c.json({ route: routeSummary(route), profile: compact, checkpoints, segments, climbs: detectClimbs(profile) });
+});
+
+adminRoutes.patch('/routes/:id', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, routePatchSchema);
+  const name = body.name ?? route.name;
+  const slug = body.name && body.name !== route.name ? await uniqueSlug(c.env, slugify(body.name), route.id) : route.slug;
+  await c.env.DB.prepare('UPDATE routes SET name = ?, slug = ?, description = ?, color = ?, updated_at = ? WHERE id = ?')
+    .bind(name, slug, body.description ?? route.description, body.color ?? route.color, Date.now(), route.id)
+    .run();
+  return c.json({ route: routeSummary((await getRoute(c.env, route.id))!) });
+});
+
+adminRoutes.put('/routes/:id/gpx', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  if (await liveOnRoute(c.env, route.id)) fail(409, 'Impossible de remplacer le tracé pendant un direct sur ce parcours.');
+  const form = await c.req.parseBody();
+  const imported = await importGpx(c.env, form.file);
+  const p = imported.profile;
+  const { gpxKey, profileKey } = await storeProfile(c.env, route.id, imported);
+  const [checkpoints, segments] = await Promise.all([listCheckpoints(c.env, route.id), listSegments(c.env, route.id)]);
+  const stmts: D1PreparedStatement[] = [];
+  for (const cp of checkpoints) {
+    const d = Math.min(cp.distM, p.totalDist);
+    const at = profileAt(p, d);
+    stmts.push(c.env.DB.prepare('UPDATE checkpoints SET dist_m = ?, lat = ?, lon = ? WHERE id = ?').bind(d, at.lat, at.lon, cp.id));
+  }
+  for (const s of segments) {
+    const start = Math.min(s.startM, p.totalDist - 50);
+    const end = Math.max(start + 50, Math.min(s.endM, p.totalDist));
+    const st = segmentStats(p, start, end);
+    stmts.push(
+      c.env.DB.prepare('UPDATE segments SET start_m = ?, end_m = ?, gain_m = ?, avg_grade = ?, max_grade = ? WHERE id = ?').bind(
+        start,
+        end,
+        st.gainM,
+        st.avgGrade,
+        st.maxGrade,
+        s.id,
+      ),
+    );
+  }
+  stmts.push(
+    c.env.DB.prepare(
+      'UPDATE routes SET distance_m = ?, gain_m = ?, loss_m = ?, min_ele = ?, max_ele = ?, bbox = ?, gpx_key = ?, profile_key = ?, updated_at = ? WHERE id = ?',
+    ).bind(p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, Date.now(), route.id),
+  );
+  await c.env.DB.batch(stmts);
+  // Les anciens fichiers ne servent plus (les sorties archivées gardent leurs propres données).
+  await c.env.BUCKET.delete([route.gpx_key, route.profile_key]);
+  forgetProfile(route.profile_key);
+  return c.json({ route: routeSummary((await getRoute(c.env, route.id))!), warning: imported.warning });
+});
+
+adminRoutes.delete('/routes/:id', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  if (await liveOnRoute(c.env, route.id)) fail(409, 'Impossible de supprimer un parcours pendant un direct.');
+  const sessions = await listSessions(c.env, route.id);
+  for (const s of sessions) await deletePrefix(c.env, `sessions/${s.id}/`);
+  await deletePrefix(c.env, `routes/${route.id}/`);
+  forgetProfile(route.profile_key);
+  const ids = sessions.map((s) => s.id);
+  const stmts: D1PreparedStatement[] = [];
+  for (const sid of ids) {
+    stmts.push(c.env.DB.prepare('DELETE FROM messages WHERE session_id = ?').bind(sid));
+    stmts.push(c.env.DB.prepare('DELETE FROM checkpoint_passes WHERE session_id = ?').bind(sid));
+    stmts.push(c.env.DB.prepare('DELETE FROM segment_results WHERE session_id = ?').bind(sid));
+  }
+  stmts.push(c.env.DB.prepare('DELETE FROM sessions WHERE route_id = ?').bind(route.id));
+  stmts.push(c.env.DB.prepare('DELETE FROM checkpoints WHERE route_id = ?').bind(route.id));
+  stmts.push(c.env.DB.prepare('DELETE FROM segments WHERE route_id = ?').bind(route.id));
+  stmts.push(c.env.DB.prepare('DELETE FROM routes WHERE id = ?').bind(route.id));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true });
+});
+
+// ---------- Checkpoints ----------
+
+function snap(profile: RouteProfile, body: { lat?: number; lon?: number; distM?: number }) {
+  let distM: number;
+  if (body.distM !== undefined) distM = Math.max(0, Math.min(profile.totalDist, body.distM));
+  else if (body.lat !== undefined && body.lon !== undefined) distM = new RouteMatcher(profile).global(body.lat, body.lon, null).dist;
+  else fail(400, 'Position du checkpoint manquante (lat/lon ou distance).');
+  const at = profileAt(profile, distM);
+  return { distM: Math.round(distM), lat: at.lat, lon: at.lon };
+}
+
+adminRoutes.post('/routes/:id/checkpoints', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, checkpointSchema);
+  const profile = await loadProfile(c.env, route.profile_key);
+  const pos = snap(profile, body);
+  const id = newId('c');
+  await c.env.DB.prepare('INSERT INTO checkpoints (id, route_id, name, kind, lat, lon, dist_m, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, route.id, body.name, body.kind, pos.lat, pos.lon, pos.distM, body.note ?? '')
+    .run();
+  await notifyLiveRoute(c.env, route.id);
+  const cp = (await listCheckpoints(c.env, route.id)).find((x) => x.id === id);
+  return c.json({ checkpoint: cp }, 201);
+});
+
+adminRoutes.patch('/checkpoints/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT * FROM checkpoints WHERE id = ?').bind(c.req.param('id')).first<{
+    id: string;
+    route_id: string;
+    name: string;
+    kind: string;
+    note: string;
+    lat: number;
+    lon: number;
+    dist_m: number;
+  }>();
+  if (!row) fail(404, 'Checkpoint introuvable.');
+  const body = await readJson(c, checkpointPatchSchema);
+  const route = await routeOr404(c.env, row.route_id);
+  let pos = { distM: row.dist_m, lat: row.lat, lon: row.lon };
+  if (body.distM !== undefined || (body.lat !== undefined && body.lon !== undefined)) {
+    pos = snap(await loadProfile(c.env, route.profile_key), body);
+  }
+  await c.env.DB.prepare('UPDATE checkpoints SET name = ?, kind = ?, note = ?, lat = ?, lon = ?, dist_m = ? WHERE id = ?')
+    .bind(body.name ?? row.name, body.kind ?? row.kind, body.note ?? row.note, pos.lat, pos.lon, pos.distM, row.id)
+    .run();
+  await notifyLiveRoute(c.env, route.id);
+  const cp = (await listCheckpoints(c.env, route.id)).find((x) => x.id === row.id);
+  return c.json({ checkpoint: cp });
+});
+
+adminRoutes.delete('/checkpoints/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT route_id FROM checkpoints WHERE id = ?').bind(c.req.param('id')).first<{ route_id: string }>();
+  if (!row) fail(404, 'Checkpoint introuvable.');
+  await c.env.DB.prepare('DELETE FROM checkpoints WHERE id = ?').bind(c.req.param('id')).run();
+  await notifyLiveRoute(c.env, row.route_id);
+  return c.json({ ok: true });
+});
+
+// ---------- Segments ----------
+
+function segmentRange(profile: RouteProfile, startM: number, endM: number) {
+  const s = Math.max(0, Math.min(startM, endM));
+  const e = Math.min(profile.totalDist, Math.max(startM, endM));
+  if (e - s < 50) fail(400, 'Un segment doit mesurer au moins 50 m.');
+  return { startM: Math.round(s), endM: Math.round(e), stats: segmentStats(profile, s, e) };
+}
+
+adminRoutes.post('/routes/:id/segments', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, segmentSchema);
+  const profile = await loadProfile(c.env, route.profile_key);
+  const r = segmentRange(profile, body.startM, body.endM);
+  const id = newId('g');
+  await c.env.DB.prepare(
+    'INSERT INTO segments (id, route_id, name, kind, color, start_m, end_m, gain_m, avg_grade, max_grade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, route.id, body.name, body.kind, body.color ?? SEGMENT_COLORS[body.kind] ?? '#ff9f1c', r.startM, r.endM, r.stats.gainM, r.stats.avgGrade, r.stats.maxGrade)
+    .run();
+  await notifyLiveRoute(c.env, route.id);
+  const seg = (await listSegments(c.env, route.id)).find((x) => x.id === id);
+  return c.json({ segment: seg }, 201);
+});
+
+adminRoutes.patch('/segments/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT * FROM segments WHERE id = ?').bind(c.req.param('id')).first<{
+    id: string;
+    route_id: string;
+    name: string;
+    kind: string;
+    color: string;
+    start_m: number;
+    end_m: number;
+  }>();
+  if (!row) fail(404, 'Segment introuvable.');
+  const body = await readJson(c, segmentPatchSchema);
+  const route = await routeOr404(c.env, row.route_id);
+  const profile = await loadProfile(c.env, route.profile_key);
+  const r = segmentRange(profile, body.startM ?? row.start_m, body.endM ?? row.end_m);
+  await c.env.DB.prepare(
+    'UPDATE segments SET name = ?, kind = ?, color = ?, start_m = ?, end_m = ?, gain_m = ?, avg_grade = ?, max_grade = ? WHERE id = ?',
+  )
+    .bind(body.name ?? row.name, body.kind ?? row.kind, body.color ?? row.color, r.startM, r.endM, r.stats.gainM, r.stats.avgGrade, r.stats.maxGrade, row.id)
+    .run();
+  await notifyLiveRoute(c.env, route.id);
+  const seg = (await listSegments(c.env, route.id)).find((x) => x.id === row.id);
+  return c.json({ segment: seg });
+});
+
+adminRoutes.delete('/segments/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT route_id FROM segments WHERE id = ?').bind(c.req.param('id')).first<{ route_id: string }>();
+  if (!row) fail(404, 'Segment introuvable.');
+  await c.env.DB.prepare('DELETE FROM segments WHERE id = ?').bind(c.req.param('id')).run();
+  await notifyLiveRoute(c.env, row.route_id);
+  return c.json({ ok: true });
+});
+
+// ---------- Sessions ----------
+
+adminRoutes.get('/sessions', async (c) => {
+  const sessions = await listSessions(c.env);
+  const base = publicUrl(c.env, c.req.url);
+  return c.json({
+    sessions: sessions.map((s) => ({
+      ...sessionInfo(s),
+      shareToken: s.share_token,
+      shareUrl: `${base}/live?k=${encodeURIComponent(s.share_token)}`,
+      summary: sessionSummary(s),
+    })),
+  });
+});
+
+adminRoutes.post('/sessions/:id/stop', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  if (s.status !== 'live' && s.status !== 'paused') return c.json({ ok: true, status: s.status });
+  const res = await liveStub(c.env, s.id).stop('finished');
+  if ('error' in res) {
+    await c.env.DB.prepare("UPDATE sessions SET status = 'aborted', ended_at = ? WHERE id = ?").bind(Date.now(), s.id).run();
+    return c.json({ ok: true, status: 'aborted' });
+  }
+  return c.json(res);
+});
+
+adminRoutes.post('/sessions/:id/link', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  const token = randomToken(16);
+  await c.env.DB.prepare('UPDATE sessions SET share_token = ? WHERE id = ?').bind(token, s.id).run();
+  return c.json({ shareToken: token, shareUrl: `${publicUrl(c.env, c.req.url)}/live?k=${encodeURIComponent(token)}` });
+});
+
+adminRoutes.get('/sessions/:id/gpx', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  let track: CompactTrack;
+  if (s.status === 'live' || s.status === 'paused') {
+    const res = await liveStub(c.env, s.id).track(0, 'admin');
+    if ('error' in res) fail(res.status, res.error);
+    track = res.track;
+  } else {
+    const obj = s.track_key ? await c.env.BUCKET.get(`${s.track_key}full.json`) : null;
+    if (!obj) fail(404, 'Trace introuvable.');
+    track = (await obj.json<{ track: CompactTrack }>()).track;
+  }
+  const name = `${s.route_name} — ${new Date(s.started_at).toISOString().slice(0, 10)}`;
+  const xml = buildGpx(name, decodeTrack(track));
+  const file = `${s.route_slug}-${new Date(s.started_at).toISOString().slice(0, 10)}.gpx`;
+  return new Response(xml, {
+    headers: {
+      'Content-Type': 'application/gpx+xml; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${file}"`,
+    },
+  });
+});
+
+adminRoutes.delete('/sessions/:id', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  if (s.status === 'live' || s.status === 'paused') fail(409, "Arrêtez d'abord ce direct avant de le supprimer.");
+  await deletePrefix(c.env, `sessions/${s.id}/`);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM messages WHERE session_id = ?').bind(s.id),
+    c.env.DB.prepare('DELETE FROM checkpoint_passes WHERE session_id = ?').bind(s.id),
+    c.env.DB.prepare('DELETE FROM segment_results WHERE session_id = ?').bind(s.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(s.id),
+  ]);
+  return c.json({ ok: true });
+});
+
+// ---------- Messages et bannissements ----------
+
+adminRoutes.get('/messages', async (c) => c.json({ messages: await adminMessages(c.env, c.req.query('session') || undefined) }));
+
+async function messageSession(env: Env, id: string) {
+  const row = await env.DB.prepare('SELECT session_id FROM messages WHERE id = ?').bind(id).first<{ session_id: string }>();
+  if (!row) fail(404, 'Message introuvable.');
+  return row.session_id;
+}
+
+adminRoutes.patch('/messages/:id', async (c) => {
+  const id = c.req.param('id');
+  const sessionId = await messageSession(c.env, id);
+  const { hidden } = await readJson(c, hiddenSchema);
+  await c.env.DB.prepare('UPDATE messages SET hidden = ? WHERE id = ?').bind(hidden ? 1 : 0, id).run();
+  if (hidden) await liveStub(c.env, sessionId).hideMessage(id);
+  return c.json({ ok: true });
+});
+
+adminRoutes.delete('/messages/:id', async (c) => {
+  const id = c.req.param('id');
+  const sessionId = await messageSession(c.env, id);
+  await c.env.DB.prepare('DELETE FROM messages WHERE id = ?').bind(id).run();
+  await liveStub(c.env, sessionId).hideMessage(id);
+  return c.json({ ok: true });
+});
+
+adminRoutes.get('/bans', async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT * FROM bans ORDER BY created_at DESC').all<{
+    id: string;
+    kind: string;
+    value: string;
+    created_at: number;
+  }>();
+  return c.json({ bans: results.map((b) => ({ id: b.id, kind: b.kind, value: b.value, createdAt: b.created_at })) });
+});
+
+adminRoutes.post('/bans', async (c) => {
+  const body = await readJson(c, banSchema);
+  const value = body.kind === 'pseudo' ? body.value.toLowerCase() : body.value;
+  await c.env.DB.prepare('INSERT OR IGNORE INTO bans (id, kind, value, created_at) VALUES (?, ?, ?, ?)')
+    .bind(newId('b'), body.kind, value, Date.now())
+    .run();
+  return c.json({ ok: true }, 201);
+});
+
+adminRoutes.delete('/bans/:id', async (c) => {
+  await c.env.DB.prepare('DELETE FROM bans WHERE id = ?').bind(c.req.param('id')).run();
+  return c.json({ ok: true });
+});
+
+// ---------- Réglages ----------
+
+adminRoutes.get('/settings', async (c) => c.json(await getSettings(c.env)));
+
+adminRoutes.put('/settings', async (c) => {
+  const patch = await readJson(c, settingsSchema);
+  const settings = { ...(await getSettings(c.env)), ...patch };
+  await saveSettings(c.env, settings);
+  const active = await c.env.DB.prepare("SELECT id FROM sessions WHERE status IN ('live', 'paused') LIMIT 1").first<{ id: string }>();
+  if (active) await liveStub(c.env, active.id).updateSettings(settings);
+  return c.json(settings);
+});

@@ -1,0 +1,352 @@
+// Types partagés entre le Worker, le Durable Object, le site et (par documentation) l'APK.
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+/** Point brut lu dans un fichier GPX. */
+export interface GpxPoint extends LatLon {
+  ele?: number;
+}
+
+export interface ParsedGpx {
+  name?: string;
+  points: GpxPoint[];
+  hasElevation: boolean;
+}
+
+/** Parcours rééchantillonné (~10 m) avec altitude lissée, pentes et cumul de dénivelé. */
+export interface RouteProfile {
+  v: 1;
+  step: number;
+  dist: number[];
+  lat: number[];
+  lon: number[];
+  ele: number[];
+  /** Pente en % sur une fenêtre de ~100 m. */
+  grade: number[];
+  /** D+ cumulé depuis le départ (m). */
+  cumGain: number[];
+  /** D- cumulé depuis le départ (m, positif). */
+  cumLoss: number[];
+  totalDist: number;
+  totalGain: number;
+  totalLoss: number;
+  minEle: number;
+  maxEle: number;
+  /** [minLat, minLon, maxLat, maxLon] */
+  bbox: [number, number, number, number];
+  /** Indices du tracé simplifié (Douglas-Peucker) pour l'affichage. */
+  simple: number[];
+}
+
+export type CheckpointKind = 'ravito' | 'sommet' | 'ville' | 'point_de_vue' | 'danger' | 'autre';
+export const CHECKPOINT_KINDS: CheckpointKind[] = ['ravito', 'sommet', 'ville', 'point_de_vue', 'danger', 'autre'];
+
+export interface Checkpoint {
+  id: string;
+  name: string;
+  kind: CheckpointKind;
+  lat: number;
+  lon: number;
+  distM: number;
+  note: string;
+}
+
+export type SegmentKind = 'montee' | 'descente' | 'plat' | 'boss';
+export const SEGMENT_KINDS: SegmentKind[] = ['montee', 'descente', 'plat', 'boss'];
+
+export interface Segment {
+  id: string;
+  name: string;
+  kind: SegmentKind;
+  color: string;
+  startM: number;
+  endM: number;
+  gainM: number;
+  avgGrade: number;
+  maxGrade: number;
+}
+
+export interface SegmentStats {
+  lengthM: number;
+  gainM: number;
+  lossM: number;
+  avgGrade: number;
+  maxGrade: number;
+}
+
+export interface ClimbSuggestion extends SegmentStats {
+  name: string;
+  kind: SegmentKind;
+  startM: number;
+  endM: number;
+}
+
+/** Point envoyé par l'appareil. t en millisecondes depuis l'époque Unix. */
+export interface TrackPoint {
+  t: number;
+  lat: number;
+  lon: number;
+  /** Altitude GPS (m). */
+  ele?: number | null;
+  /** Vitesse GPS (m/s). */
+  spd?: number | null;
+  /** Précision horizontale (m). */
+  acc?: number | null;
+  /** Cap GPS (degrés). */
+  brg?: number | null;
+  /** Batterie du téléphone (%). */
+  bat?: number | null;
+}
+
+export type ControlAction = 'pause' | 'resume';
+
+export interface ControlEvent {
+  t: number;
+  action: ControlAction;
+}
+
+export interface PrivacyZone {
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
+export interface Settings {
+  /** 'secret' : le direct n'est visible qu'avec le lien de partage. */
+  visibility: 'secret' | 'public';
+  privacyZones: PrivacyZone[];
+  /** Délai de diffusion aux spectateurs, en minutes (0 à 15). */
+  broadcastDelayMin: number;
+  pauseSpeedKmh: number;
+  pauseDelayS: number;
+  messagesEnabled: boolean;
+  /** Durée d'affichage de l'écran STAGE CLEAR après l'arrivée, en heures. */
+  stageClearHours: number;
+  /** Nom affiché du cycliste (titre du direct, réponses aux messages). */
+  riderName: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  visibility: 'secret',
+  privacyZones: [],
+  broadcastDelayMin: 0,
+  pauseSpeedKmh: 3,
+  pauseDelayS: 20,
+  messagesEnabled: true,
+  stageClearHours: 6,
+  riderName: 'Le cycliste',
+};
+
+export interface EngineSettings {
+  pauseSpeedKmh: number;
+  pauseDelayS: number;
+  offRouteM: number;
+  offRouteDelayS: number;
+  checkpointRadiusM: number;
+}
+
+export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
+  pauseSpeedKmh: 3,
+  pauseDelayS: 20,
+  offRouteM: 50,
+  offRouteDelayS: 20,
+  checkpointRadiusM: 30,
+};
+
+export interface NextCheckpointInfo {
+  id: string;
+  name: string;
+  kind: CheckpointKind;
+  /** Distance restante jusqu'au checkpoint (m). */
+  distM: number;
+  /** D+ jusqu'au checkpoint (m). */
+  gainM: number;
+  eta: number | null;
+}
+
+export interface CurrentSegmentInfo {
+  id: string;
+  name: string;
+  kind: SegmentKind;
+  progress: number;
+  remainingM: number;
+  avgGrade: number;
+  maxGrade: number;
+  elapsedS: number;
+}
+
+export interface LiveStats {
+  /** Heure du dernier point pris en compte (ms). */
+  t: number;
+  startedAt: number;
+  lat: number | null;
+  lon: number | null;
+  /** Vrai si la position est dans une zone de confidentialité (lat/lon masqués). */
+  hidden: boolean;
+  speedKmh: number;
+  maxSpeedKmh: number;
+  avgMovingKmh: number;
+  avgTotalKmh: number;
+  elapsedS: number;
+  movingS: number;
+  pauseS: number;
+  pauseCount: number;
+  paused: boolean;
+  manualPause: boolean;
+  pauseCurrentS: number;
+  distDoneM: number;
+  distOnRouteM: number;
+  distRemainingM: number;
+  progress: number;
+  gainDoneM: number;
+  gainRemainingM: number;
+  lossRemainingM: number;
+  gradePct: number;
+  eleM: number | null;
+  headingDeg: number | null;
+  offRoute: boolean;
+  offRouteM: number;
+  nextCheckpoint: NextCheckpointInfo | null;
+  segment: CurrentSegmentInfo | null;
+  eta: number | null;
+  battery: number | null;
+  arrived: boolean;
+}
+
+export interface CheckpointPass {
+  checkpointId: string;
+  name: string;
+  t: number;
+  elapsedS: number;
+}
+
+export interface SegmentResult {
+  segmentId: string;
+  name: string;
+  kind: SegmentKind;
+  startedAt: number;
+  endedAt: number;
+  durationS: number;
+  avgSpeedKmh: number;
+}
+
+export type EngineEvent =
+  | { type: 'checkpoint'; pass: CheckpointPass }
+  | { type: 'segment_start'; t: number; segmentId: string; name: string; kind: SegmentKind }
+  | { type: 'segment_end'; result: SegmentResult }
+  | { type: 'pause'; t: number; manual: boolean }
+  | { type: 'resume'; t: number; pauseS: number }
+  | { type: 'off_route'; t: number; on: boolean; distM: number }
+  | { type: 'arrived'; t: number };
+
+export interface Weather {
+  t: number;
+  tempC: number;
+  feelsC: number;
+  windKmh: number;
+  /** Direction d'où vient le vent (degrés, convention météo). */
+  windDirDeg: number;
+  gustKmh: number;
+  code: number;
+  precipMm: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  author: string;
+  text: string;
+  fromRider: boolean;
+  createdAt: number;
+  deliveredAt: number | null;
+}
+
+export type SessionStatus = 'live' | 'paused' | 'finished' | 'aborted';
+
+export interface SessionInfo {
+  id: string;
+  routeId: string;
+  routeSlug: string;
+  routeName: string;
+  status: SessionStatus;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export interface SessionSummary {
+  distM: number;
+  elapsedS: number;
+  movingS: number;
+  pauseS: number;
+  pauseCount: number;
+  avgMovingKmh: number;
+  avgTotalKmh: number;
+  maxSpeedKmh: number;
+  gainDoneM: number;
+  arrived: boolean;
+  passes: CheckpointPass[];
+  segments: SegmentResult[];
+  messagesCount: number;
+}
+
+/** Trace compacte : colonnes, deltas entiers (coordonnées ×1e5, temps en ms). */
+export interface CompactTrack {
+  t0: number;
+  dt: number[];
+  la: number[];
+  lo: number[];
+  /** Altitude en décimètres (null si absente). */
+  e: (number | null)[];
+  /** Vitesse en 0,1 km/h (null si absente). */
+  s: (number | null)[];
+  /** Batterie en % (null si absente). */
+  b: (number | null)[];
+}
+
+export interface TrackResponse {
+  session: SessionInfo;
+  track: CompactTrack;
+  controls: ControlEvent[];
+  weather: Weather[];
+}
+
+/** Messages WebSocket du serveur vers les spectateurs. */
+export type ViewerEvent =
+  | {
+      type: 'snapshot';
+      session: SessionInfo;
+      stats: LiveStats | null;
+      weather: Weather | null;
+      messages: ChatMessage[];
+      lastT: number;
+      signalLost: boolean;
+      lastReceivedAt: number | null;
+      viewers: number;
+      delayMin: number;
+    }
+  | { type: 'point'; track: CompactTrack }
+  | { type: 'stats'; stats: LiveStats; viewers: number; receivedAt: number }
+  | { type: 'weather'; weather: Weather }
+  | { type: 'checkpoint'; pass: CheckpointPass }
+  | { type: 'segment'; event: 'start' | 'end'; segmentId: string; name: string; result?: SegmentResult }
+  | { type: 'pause'; t: number; manual: boolean }
+  | { type: 'resume'; t: number; pauseS: number }
+  | { type: 'control'; t: number; action: ControlAction }
+  | { type: 'off_route'; on: boolean; distM: number }
+  | { type: 'signal_lost'; lost: boolean; since: number | null }
+  | { type: 'message'; message: ChatMessage }
+  | { type: 'message_delivered'; id: string; deliveredAt: number }
+  | { type: 'message_hidden'; id: string }
+  | { type: 'finished'; summary: SessionSummary; status: SessionStatus };
+
+/** Messages WebSocket du serveur vers l'appareil. */
+export type DeviceEvent =
+  | { type: 'hello'; sessionId: string }
+  | { type: 'message'; message: ChatMessage }
+  | { type: 'stopped' };
+
+/** Messages WebSocket de l'appareil vers le serveur. */
+export type DeviceCommand = { type: 'ack'; id: string } | { type: 'ping' };

@@ -1,0 +1,37 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "pixel-ride",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE", "class_name": "LiveSession" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveSession"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pixel-ride",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "pixel-ride" }],
+  "ratelimits": [
+    { "name": "MSG_LIMITER", "namespace_id": "4201", "simple": { "limit": 6, "period": 60 } },
+    { "name": "LOGIN_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "vars": {
+    "PUBLIC_URL": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "ADMIN_EMAILS": "",
+    "TURNSTILE_SITE_KEY": ""
+  }
+}
