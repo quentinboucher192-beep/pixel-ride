@@ -445,3 +445,13 @@ export function applySampledElevations(points: GpxPoint[], indices: number[], va
   const xs = indices.map((i) => dist[i]);
   return points.map((p, i) => ({ ...p, ele: interpAt(xs, values, dist[i]) }));
 }
+
+/** Altitudes échantillonnées régulièrement (mètres entiers) pour un mini-profil. */
+export function miniProfile(p: RouteProfile, samples = 64): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < samples; i++) {
+    const d = (p.totalDist * i) / Math.max(1, samples - 1);
+    out.push(Math.round(profileAt(p, d).ele));
+  }
+  return out;
+}

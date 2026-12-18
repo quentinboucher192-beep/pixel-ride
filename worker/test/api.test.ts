@@ -103,6 +103,16 @@ describe('accès', () => {
     expect(cross.status).toBe(403);
   });
 
+  it('refuse les requêtes venues d\'un autre site', async () => {
+    expect((await api('/api/state', { headers: { Origin: BASE } })).status).toBe(200);
+    const cross = await api('/api/state', { headers: { Origin: 'https://evil.test' } });
+    expect(cross.status).toBe(403);
+    expect(cross.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect((await api('/api/routes', { headers: { Origin: 'null' } })).status).toBe(403);
+    const ws = await api('/api/live/s_x/ws?k=abc', { headers: { Upgrade: 'websocket', Origin: 'https://evil.test' } });
+    expect(ws.status).toBe(403);
+  });
+
   it('répond en JSON aux routes inconnues', async () => {
     const r = await json('/api/nexiste-pas');
     expect(r.status).toBe(404);
@@ -115,6 +125,7 @@ describe('parcours (admin)', () => {
     const cookie = await adminCookie();
     const created = await createRoute(cookie);
     expect(created.status).toBe(201);
+    expect(created.body.route.mini).toHaveLength(64);
     const route = created.body.route;
     expect(route.slug).toBe('col-de-test');
     expect(route.distanceM).toBeGreaterThan(9900);
@@ -382,19 +393,24 @@ describe('direct', () => {
     const saved = await json('/api/admin/settings', {
       method: 'PUT',
       headers: adminHeaders(cookie),
-      json: { visibility: 'public', privacyZones: [zone], riderName: 'Quentin' },
+      json: { visibility: 'public', privacyZones: [zone], riderName: 'Alex' },
     });
-    expect(saved.body).toMatchObject({ visibility: 'public', riderName: 'Quentin', messagesEnabled: true });
+    expect(saved.body).toMatchObject({ visibility: 'public', riderName: 'Alex', messagesEnabled: true });
     expect((await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { broadcastDelayMin: 99 } })).status).toBe(400);
 
     const sessionId = (await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id;
     const state = await json('/api/state');
-    expect(state.body).toMatchObject({ mode: 'live', needsToken: false, riderName: 'Quentin' });
+    expect(state.body).toMatchObject({ mode: 'live', needsToken: false, riderName: 'Alex' });
 
     const viewer = await openWs(`/api/live/${sessionId}/ws`);
     await viewer.waitFor((m) => m.type === 'snapshot');
     const pts = ride(ROUTE, 6, Date.now() - 3600_000, 0, 1500);
-    const res = await sendPoints(sessionId, pts);
+    // Dans la zone : rien de ce qui dépend de la position n'est diffusé.
+    await sendPoints(sessionId, pts.slice(0, 40));
+    const hiddenStats = await viewer.waitFor((x) => x.type === 'stats');
+    expect(hiddenStats.stats).toMatchObject({ hidden: true, lat: null, lon: null, distOnRouteM: 0, distDoneM: 0, speedKmh: 0, nextCheckpoint: null });
+    expect(hiddenStats.stats.elapsedS).toBeGreaterThan(30);
+    const res = await sendPoints(sessionId, pts.slice(40));
     expect(res.stats.lat).not.toBeNull();
     const track = await json(`/api/sessions/${sessionId}/track`);
     const visible = decodeTrack(track.body.track);

@@ -1,0 +1,137 @@
+import { expect, test, type Page } from '@playwright/test';
+import { DEVICE, adminLogin, createRoute, ridePoints, sendPoints } from './helpers';
+
+// Scénario complet d'un direct, dans l'ordre : prise de focus, HUD, carte, zoom,
+// rembobinage, message, affichage mobile, fin du direct.
+test.describe.serial('direct', () => {
+  let routeId = '';
+  let sessionId = '';
+  let shareUrl = '';
+
+  test.beforeAll(async ({ request, baseURL }) => {
+    const cookie = await adminLogin(request, baseURL!);
+    routeId = await createRoute(request, baseURL!, cookie);
+  });
+
+  const openLive = async (page: Page) => {
+    const url = new URL(shareUrl);
+    await page.goto(url.pathname + url.search);
+    await expect(page.locator('[data-hud=speed]')).toBeVisible();
+  };
+
+  test('hors direct : écran titre puis sélection du niveau', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'PRESS START' })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/niveaux$/);
+    await expect(page.locator('.card')).toContainText('Boucle e2e');
+  });
+
+  test('prise de focus au début du direct et HUD rempli', async ({ page, request, browser }) => {
+    await page.goto('/niveaux');
+    const res = await request.post('/api/device/sessions', { headers: DEVICE, data: { routeId } });
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    sessionId = body.session.id;
+    shareUrl = body.shareUrl;
+    await sendPoints(request, sessionId, await ridePoints(request, routeId, 0, 4000, Date.now() - 20 * 60_000));
+
+    // Un visiteur sans invitation voit l'écran d'invitation (le direct est secret par défaut).
+    const anon = await browser.newPage();
+    await anon.goto('/niveaux');
+    await expect(anon.getByText('UN LIVE EST EN COURS')).toBeVisible();
+    await anon.close();
+
+    // Avec le lien : le jeton est mémorisé, retiré de l'adresse, et le direct prend toute la page.
+    await openLive(page);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('.live-head')).toContainText('Boucle e2e');
+    await expect(page.locator('[data-hud=speed] .val')).not.toHaveText(/—/);
+    await expect(page.locator('[data-hud=distance] .val')).toHaveText(/4,0\s?km|3,9\s?km/);
+    await expect(page.locator('[data-hud=checkpoint]')).toBeVisible();
+    // Une autre page du site affiche aussi le direct.
+    await page.goto('/routes/boucle-e2e');
+    await expect(page.locator('[data-hud=speed]')).toBeVisible();
+  });
+
+  test('bascule vers la vraie carte et zoom', async ({ page }) => {
+    await openLive(page);
+    await page.keyboard.press('m');
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    const map = page.locator('.map[data-zoom]');
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(500);
+    const before = Number(await map.getAttribute('data-zoom'));
+    await page.getByRole('button', { name: 'Zoomer', exact: true }).click();
+    await expect.poll(async () => Number(await map.getAttribute('data-zoom'))).toBeGreaterThan(before);
+    await page.getByRole('button', { name: 'VUE RÉTRO' }).click();
+    await expect(page.locator('.stage canvas')).toBeVisible();
+    await page.keyboard.press('+');
+    await page.keyboard.press('-');
+  });
+
+  test('rembobinage puis retour au direct', async ({ page }) => {
+    await openLive(page);
+    const liveDist = await page.locator('[data-hud=distance] .val').textContent();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.banner.replay')).toBeVisible();
+    await expect(page.locator('[data-hud=distance] .val')).not.toHaveText(liveDist!);
+    await page.getByRole('button', { name: '◀◀ REMBOBINER' }).click();
+    await page.waitForTimeout(500);
+    await page.keyboard.press('l');
+    await expect(page.locator('.banner.replay')).toHaveCount(0);
+    await expect(page.locator('[data-hud=distance] .val')).toHaveText(liveDist!);
+  });
+
+  test('envoi d’un message et accusé de réception', async ({ page, request }) => {
+    await openLive(page);
+    await page.getByLabel('Pseudo').fill('Copain');
+    await page.getByLabel('Message (140 caractères max)').fill('Allez, la montée arrive !');
+    await page.getByRole('button', { name: 'ENVOYER ▶' }).click();
+    const msg = page.locator('.msg', { hasText: 'Allez, la montée arrive !' });
+    await expect(msg).toBeVisible();
+    // L'appli reçoit le message avec le prochain lot de points et en accuse réception.
+    const res = await request.post(`/api/device/sessions/${sessionId}/points`, {
+      headers: DEVICE,
+      data: { points: (await ridePoints(request, routeId, 4000, 4100, Date.now() - 19 * 60_000)).slice(-3) },
+    });
+    const { messages } = await res.json();
+    const mine = messages.find((m: { text: string }) => m.text === 'Allez, la montée arrive !');
+    expect(mine).toBeTruthy();
+    await request.post(`/api/device/messages/${mine.id}/ack`, { headers: DEVICE });
+    await expect(msg).toContainText('✓ reçu');
+    // Réponse rapide du cycliste.
+    await request.post(`/api/device/sessions/${sessionId}/messages`, { headers: DEVICE, data: { text: 'Merci !' } });
+    await expect(page.locator('.msg.rider')).toContainText('Merci !');
+  });
+
+  test('affichage à 360 px sans débordement', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, locale: 'fr-FR' });
+    const page = await ctx.newPage();
+    await openLive(page);
+    await page.waitForTimeout(500);
+    const issues = await page.evaluate(() => {
+      const out: string[] = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push(`page ${document.documentElement.scrollWidth}px`);
+      for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+        if (el.closest('.leaflet-container, .msg-list')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > innerWidth + 1) out.push(`${el.tagName}.${el.className} déborde`);
+      }
+      return out;
+    });
+    expect(issues).toEqual([]);
+    await ctx.close();
+  });
+
+  test('fin du direct : STAGE CLEAR puis retour à l’écran titre', async ({ page, request }) => {
+    await openLive(page);
+    const detail = await (await request.get(`/api/device/routes/${routeId}`, { headers: DEVICE })).json();
+    await sendPoints(request, sessionId, await ridePoints(request, routeId, 4100, detail.route.distanceM, Date.now()));
+    await request.post(`/api/device/sessions/${sessionId}/stop`, { headers: DEVICE });
+    await expect(page.getByRole('heading', { name: 'STAGE CLEAR !' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('table.scores').first()).toContainText('Distance');
+    await page.getByRole('button', { name: 'CONTINUER' }).click();
+    await expect(page.getByRole('button', { name: 'PRESS START' })).toBeVisible();
+  });
+});

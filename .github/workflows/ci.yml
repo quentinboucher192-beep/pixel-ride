@@ -1,0 +1,62 @@
+# Site et Worker PIXEL RIDE : vérification des types, tests unitaires (calculs partagés, Worker et
+# Durable Object dans workerd), build du site, puis tests de bout en bout (Playwright + wrangler dev).
+name: CI
+
+on:
+  push:
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Vérification des types
+        run: |
+          npm run typecheck
+          npm run typecheck -w tools/simulate
+
+      - name: Tests unitaires (shared, worker)
+        run: npm test
+
+      - name: Build du site
+        run: npm run build
+
+      - name: Navigateur pour les tests de bout en bout
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+
+      - name: Tests de bout en bout
+        run: npx playwright test
+        working-directory: web
+        env:
+          E2E_SKIP_BUILD: "1"
+
+      - name: Rapport Playwright
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-playwright
+          path: web/playwright-report/
+          if-no-files-found: ignore

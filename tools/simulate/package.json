@@ -1,0 +1,17 @@
+{
+  "name": "@pixel-ride/simulate",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "simulate": "tsx simulate.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@pixel-ride/shared": "1.0.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3"
+  }
+}

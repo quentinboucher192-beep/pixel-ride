@@ -1,0 +1,19 @@
+# Copiez ce fichier en worker/.dev.vars (ignoré par git) pour le développement local.
+# En production, chaque valeur se pose avec : npx wrangler secret put NOM
+
+# Jeton de l'application Android (32 caractères aléatoires ou plus : openssl rand -hex 24)
+DEVICE_TOKEN=remplacez-par-un-jeton-long-et-aleatoire
+
+# Mot de passe admin, utilisé seulement si Cloudflare Access n'est pas configuré
+ADMIN_PASSWORD=remplacez-par-un-mot-de-passe-solide
+
+# Sel du hachage des adresses IP (openssl rand -hex 16)
+IP_SALT=remplacez-par-un-sel-aleatoire
+
+# Facultatif : Cloudflare Access (les deux sont nécessaires pour activer Access)
+# ACCESS_TEAM_DOMAIN=monequipe.cloudflareaccess.com
+# ACCESS_AUD=identifiant-audience-de-l-application-access
+
+# Facultatif : Turnstile (clés de test Cloudflare qui passent toujours)
+# TURNSTILE_SITE_KEY=1x00000000000000000000AA
+# TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

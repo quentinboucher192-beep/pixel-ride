@@ -1,0 +1,231 @@
+// Vraie carte (Leaflet) : fonds OSM / CyclOSM / OpenTopoMap, parcours prévu, trace réelle,
+// position et checkpoints. Mode « suivre le cycliste » désactivé dès qu'on déplace la carte.
+import type { Checkpoint, RouteProfile, Segment, TrackPoint } from '@pixel-ride/shared';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { useEffect, useRef } from 'preact/hooks';
+import { C, CHECKPOINT_COLORS, CHECKPOINT_LABELS } from '../lib/palette';
+import { drawFlag, drawRiderTop } from '../lib/pixels';
+import type { ZoomControls } from './canvas';
+
+export type LayerId = 'osm' | 'cyclosm' | 'topo';
+
+export const LAYERS: Record<LayerId, { label: string; url: string; attribution: string; maxZoom: number; subdomains?: string }> = {
+  osm: {
+    label: 'OSM',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>',
+    maxZoom: 19,
+  },
+  cyclosm: {
+    label: 'CyclOSM',
+    url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
+    attribution:
+      '<a href="https://www.cyclosm.org">CyclOSM</a> | © <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>',
+    maxZoom: 20,
+    subdomains: 'abc',
+  },
+  topo: {
+    label: 'Topo',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution:
+      '© <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, SRTM | style <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+    maxZoom: 17,
+    subdomains: 'abc',
+  },
+};
+
+export function tileLayer(id: LayerId): L.TileLayer {
+  const l = LAYERS[id];
+  return L.tileLayer(l.url, {
+    attribution: l.attribution,
+    maxZoom: l.maxZoom,
+    subdomains: l.subdomains ?? 'abc',
+    // Les serveurs de tuiles demandent un Referer : on envoie seulement l'origine du site.
+    referrerPolicy: 'strict-origin',
+    crossOrigin: false,
+  });
+}
+
+/** Texte brut pour les infobulles (jamais interprété comme du HTML). */
+export function textEl(text: string): HTMLElement {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
+}
+
+/** Icône pixel dessinée sur un petit canvas (aucune image externe). */
+function pixelIcon(size: number, scale: number, paint: (ctx: CanvasRenderingContext2D) => void, anchor: [number, number]): L.DivIcon {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  paint(ctx);
+  const url = c.toDataURL();
+  return L.divIcon({
+    className: 'pixel-marker',
+    html: `<img src="${url}" width="${size * scale}" height="${size * scale}" style="image-rendering:pixelated" alt="">`,
+    iconSize: [size * scale, size * scale],
+    iconAnchor: [anchor[0] * scale, anchor[1] * scale],
+  });
+}
+
+export function riderIcon(heading: number | null) {
+  return pixelIcon(17, 3, (ctx) => drawRiderTop(ctx, 8, 8, heading), [8, 8]);
+}
+
+export function flagIcon(color: string, passed: boolean) {
+  return pixelIcon(12, 3, (ctx) => drawFlag(ctx, 3, 10, color, passed), [3, 10]);
+}
+
+export function routeLatLngs(profile: RouteProfile): L.LatLngExpression[] {
+  return profile.simple.map((i) => [profile.lat[i], profile.lon[i]] as [number, number]);
+}
+
+export function rangeLatLngs(profile: RouteProfile, startM: number, endM: number): L.LatLngExpression[] {
+  const a = Math.max(0, Math.round(startM / profile.step));
+  const b = Math.min(profile.dist.length - 1, Math.round(endM / profile.step));
+  const out: [number, number][] = [];
+  const stride = Math.max(1, Math.floor((b - a) / 600));
+  for (let i = a; i <= b; i += stride) out.push([profile.lat[i], profile.lon[i]]);
+  if (out.length && b > a) out.push([profile.lat[b], profile.lon[b]]);
+  return out;
+}
+
+export interface RealMapProps {
+  profile: RouteProfile;
+  checkpoints: Checkpoint[];
+  segments: Segment[];
+  routeColor: string;
+  points: TrackPoint[];
+  count: number;
+  pos: { lat: number; lon: number } | null;
+  heading: number | null;
+  distOnRouteM: number;
+  passed: Set<string>;
+  layer: LayerId;
+  retro: boolean;
+  controls: { current: ZoomControls | null };
+  onFollowChange?: (follow: boolean) => void;
+}
+
+export default function RealMap(props: RealMapProps) {
+  const el = useRef<HTMLDivElement>(null);
+  const state = useRef<{
+    map: L.Map;
+    base: L.TileLayer;
+    layerId: LayerId;
+    track: L.Polyline;
+    done: L.Polyline;
+    rider: L.Marker;
+    flags: Map<string, { marker: L.Marker; passed: boolean }>;
+    follow: boolean;
+    trackCount: number;
+    heading: number | null;
+  } | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  useEffect(() => {
+    const p = propsRef.current;
+    const map = L.map(el.current!, { zoomControl: false, attributionControl: true, preferCanvas: true, zoomSnap: 0.5 });
+    map.attributionControl.setPrefix(false);
+    const base = tileLayer(p.layer).addTo(map);
+    L.polyline(routeLatLngs(p.profile), { color: C.night, weight: 8, opacity: 0.9, interactive: false }).addTo(map);
+    L.polyline(routeLatLngs(p.profile), { color: C.brown, weight: 5, opacity: 1, interactive: false }).addTo(map);
+    for (const s of p.segments) {
+      L.polyline(rangeLatLngs(p.profile, s.startM, s.endM), { color: s.color, weight: 5, opacity: 1 })
+        .bindTooltip(textEl(s.name))
+        .addTo(map);
+    }
+    const done = L.polyline([], { color: p.routeColor, weight: 3, opacity: 1, interactive: false }).addTo(map);
+    const track = L.polyline([], { color: C.snow, weight: 2, opacity: 0.9, dashArray: '4 4', interactive: false }).addTo(map);
+    const flags = new Map<string, { marker: L.Marker; passed: boolean }>();
+    for (const cp of p.checkpoints) {
+      const passed = p.passed.has(cp.id);
+      const marker = L.marker([cp.lat, cp.lon], { icon: flagIcon(CHECKPOINT_COLORS[cp.kind] ?? C.sun, passed), keyboard: false })
+        .bindTooltip(textEl(`${cp.name} — ${CHECKPOINT_LABELS[cp.kind] ?? ''} — km ${(cp.distM / 1000).toFixed(1).replace('.', ',')}`))
+        .addTo(map);
+      flags.set(cp.id, { marker, passed });
+    }
+    const rider = L.marker([p.profile.lat[0], p.profile.lon[0]], { icon: riderIcon(p.heading), keyboard: false, zIndexOffset: 1000 });
+    const [minLat, minLon, maxLat, maxLon] = p.profile.bbox;
+    map.fitBounds([
+      [minLat, minLon],
+      [maxLat, maxLon],
+    ], { padding: [20, 20] });
+    // Niveau de zoom exposé sur l'élément (utile aux tests et au débogage).
+    const showZoom = () => el.current?.setAttribute('data-zoom', String(map.getZoom()));
+    map.on('zoomend', showZoom);
+    showZoom();
+    const st = { map, base, layerId: p.layer, track, done, rider, flags, follow: true, trackCount: 0, heading: p.heading };
+    state.current = st;
+    const stopFollow = () => {
+      if (st.follow) {
+        st.follow = false;
+        propsRef.current.onFollowChange?.(false);
+      }
+    };
+    map.on('dragstart', stopFollow);
+    p.controls.current = {
+      zoomIn: () => map.zoomIn(1),
+      zoomOut: () => map.zoomOut(1),
+      recenter: () => {
+        st.follow = true;
+        propsRef.current.onFollowChange?.(true);
+        const cur = propsRef.current.pos;
+        if (cur) map.setView([cur.lat, cur.lon], Math.max(map.getZoom(), 14));
+      },
+    };
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(el.current!);
+    return () => {
+      ro.disconnect();
+      p.controls.current = null;
+      map.remove();
+      state.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const st = state.current;
+    if (!st) return;
+    const p = props;
+    if (st.layerId !== p.layer) {
+      st.base.remove();
+      st.base = tileLayer(p.layer).addTo(st.map);
+      st.layerId = p.layer;
+    }
+    // Trace réelle jusqu'à l'instant affiché.
+    if (st.trackCount !== p.count) {
+      const pts: [number, number][] = [];
+      const stride = Math.max(1, Math.floor(p.count / 3000));
+      for (let i = 0; i < p.count; i += stride) pts.push([p.points[i].lat, p.points[i].lon]);
+      if (p.count) pts.push([p.points[p.count - 1].lat, p.points[p.count - 1].lon]);
+      st.track.setLatLngs(pts);
+      st.trackCount = p.count;
+    }
+    st.done.setLatLngs(p.distOnRouteM > 0 ? rangeLatLngs(p.profile, 0, p.distOnRouteM) : []);
+    for (const cp of p.checkpoints) {
+      const f = st.flags.get(cp.id);
+      const passed = p.passed.has(cp.id);
+      if (f && f.passed !== passed) {
+        f.marker.setIcon(flagIcon(CHECKPOINT_COLORS[cp.kind] ?? C.sun, passed));
+        f.passed = passed;
+      }
+    }
+    if (p.pos) {
+      st.rider.setLatLng([p.pos.lat, p.pos.lon]);
+      if (st.heading !== p.heading) {
+        st.rider.setIcon(riderIcon(p.heading));
+        st.heading = p.heading;
+      }
+      if (!st.map.hasLayer(st.rider)) {
+        st.rider.addTo(st.map);
+        if (st.follow) st.map.setView([p.pos.lat, p.pos.lon], Math.max(st.map.getZoom(), 14), { animate: false });
+      } else if (st.follow) st.map.panTo([p.pos.lat, p.pos.lon], { animate: true, duration: 0.5 });
+    } else if (st.map.hasLayer(st.rider)) st.rider.remove();
+  });
+
+  return <div ref={el} class={`map${props.retro ? ' retro' : ''}`} aria-label="Carte réelle du parcours" />;
+}

@@ -1,0 +1,356 @@
+// Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
+import { fmtAgo, fmtDate, fmtDuration } from '@pixel-ride/shared';
+import type { FunctionComponent } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ApiError, errorText } from '../lib/api';
+import { useNow, usePrefs, useSubscribe } from '../lib/hooks';
+import { setPrefs } from '../lib/prefs';
+import { sfx } from '../lib/sound';
+import type { ZoomControls } from './canvas';
+import { Chat } from './Chat';
+import { Hud } from './Hud';
+import { Player } from './player';
+import { ProfileView } from './ProfileView';
+import type { RealMapProps } from './RealMap';
+import { RetroView } from './RetroView';
+import { ShareModal } from './Share';
+import { PassesTable, SegmentsTable, SummaryTable } from './StageClear';
+import { Timeline } from './Timeline';
+
+export interface PlayerScreenProps {
+  sessionId: string;
+  messagesEnabled: boolean;
+  turnstileSiteKey: string | null;
+  shareUrl: string | null;
+  /** Le direct vient de se terminer (le site repasse en STAGE CLEAR). */
+  onFinished?: () => void;
+  /** Accès refusé (jeton manquant ou périmé). */
+  onForbidden?: () => void;
+  backLink?: { label: string; onClick: () => void };
+}
+
+let realMapModule: Promise<FunctionComponent<RealMapProps>> | null = null;
+function loadRealMap() {
+  realMapModule ??= import('./RealMap').then((m) => m.default);
+  return realMapModule;
+}
+
+export function PlayerScreen(props: PlayerScreenProps) {
+  const [player, setPlayer] = useState<Player | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let p: Player | null = null;
+    let cancelled = false;
+    setPlayer(null);
+    setError(null);
+    Player.load(props.sessionId)
+      .then((loaded) => {
+        if (cancelled) loaded.destroy();
+        else {
+          p = loaded;
+          setPlayer(loaded);
+        }
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 403) props.onForbidden?.();
+        setError(errorText(e));
+      });
+    return () => {
+      cancelled = true;
+      p?.destroy();
+    };
+  }, [props.sessionId]);
+
+  if (error) {
+    return (
+      <div class="page">
+        <div class="error-box">{error}</div>
+        {props.backLink && (
+          <button class="btn secondary" onClick={props.backLink.onClick}>
+            {props.backLink.label}
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!player) {
+    return (
+      <div class="title-screen">
+        <div class="title blink">CHARGEMENT…</div>
+      </div>
+    );
+  }
+  return <PlayerView player={player} {...props} />;
+}
+
+function PlayerView(props: PlayerScreenProps & { player: Player }) {
+  const { player } = props;
+  useSubscribe(player.subscribe);
+  const prefs = usePrefs();
+  const now = useNow(1000);
+  const [share, setShare] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const [RealMap, setRealMap] = useState<FunctionComponent<RealMapProps> | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const stageControls = useRef<ZoomControls | null>(null);
+  const profileControls = useRef<ZoomControls | null>(null);
+  const finishedNotified = useRef(false);
+
+  const view = player.view();
+  const stats = view.stats;
+  const live = player.mode === 'live';
+  const liveRun = player.stillLive;
+  const passed = useMemo(() => player.passedIds(view.t, stats), [view.t, stats, player.passes.length]);
+
+  useEffect(() => {
+    if (prefs.view === 'map' && !RealMap) {
+      loadRealMap()
+        .then((C) => setRealMap(() => C))
+        .catch(() => setMapError('Impossible de charger la carte. Vérifiez la connexion.'));
+    }
+  }, [prefs.view]);
+
+  useEffect(() => {
+    if (player.isLive && !liveRun && !finishedNotified.current) {
+      finishedNotified.current = true;
+      const id = setTimeout(() => props.onFinished?.(), 2500);
+      return () => clearTimeout(id);
+    }
+  }, [liveRun]);
+
+  // Raccourcis clavier : ← → espace L M + − (attachés dès l'affichage, sans attendre l'image suivante)
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+      switch (e.key) {
+        case 'ArrowLeft':
+          player.pause();
+          player.step(-1);
+          break;
+        case 'ArrowRight':
+          player.pause();
+          player.step(1);
+          break;
+        case ' ':
+          player.togglePlay();
+          break;
+        case 'l':
+        case 'L':
+          player.goLive();
+          break;
+        case 'm':
+        case 'M':
+          setPrefs({ view: prefs.view === 'map' ? 'retro' : 'map' });
+          break;
+        case '+':
+        case '=':
+          stageControls.current?.zoomIn();
+          break;
+        case '-':
+        case '_':
+          stageControls.current?.zoomOut();
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [player, prefs.view]);
+
+  const extraS = live && liveRun && !player.signalLost && player.statsClientAt ? Math.min(60, Math.max(0, (now - player.statsClientAt) / 1000)) : 0;
+  const ageS = stats ? Math.max(0, (now - stats.t) / 1000) : null;
+  const heading = stats && !stats.hidden ? stats.headingDeg : null;
+  const distOnRoute = stats?.distOnRouteM ?? 0;
+  const moving = !!stats && !stats.paused && stats.speedKmh > 1 && (player.playing || (live && liveRun && !player.signalLost));
+
+  const commonViewProps = {
+    profile: player.profile,
+    checkpoints: player.checkpoints,
+    segments: player.segments,
+    routeColor: player.route.color,
+    points: player.points,
+    count: view.count,
+    pos: view.pos,
+    heading,
+    distOnRouteM: distOnRoute,
+    passed,
+    controls: stageControls,
+    onFollowChange: setFollow,
+  };
+
+  return (
+    <div class="live-screen">
+      <div class="main stack" style={{ gap: '0' }}>
+        <div class="live-head" style={{ marginBottom: '8px' }}>
+          {props.backLink && (
+            <button class="btn small secondary" onClick={props.backLink.onClick}>
+              {props.backLink.label}
+            </button>
+          )}
+          <div class="route-name">
+            {liveRun ? (
+              <span class="nowrap">
+                <span class={`live-dot${live ? ' blink' : ''}`} aria-hidden="true" />
+                LIVE ·{' '}
+              </span>
+            ) : (
+              <span class="chip sun">REPLAY</span>
+            )}{' '}
+            {player.route.name}
+          </div>
+          <button
+            class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
+            onClick={() => {
+              setPrefs({ sound: !prefs.sound });
+              sfx.unlock();
+              if (!prefs.sound) sfx.start();
+            }}
+            aria-pressed={prefs.sound}
+            title="Sons 8 bits"
+          >
+            SON {prefs.sound ? 'ON' : 'OFF'}
+          </button>
+          <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
+            CRT
+          </button>
+          <button class="btn small blue" onClick={() => setPrefs({ view: prefs.view === 'map' ? 'retro' : 'map' })} title="Changer de vue (M)">
+            {prefs.view === 'map' ? 'VUE RÉTRO' : 'CARTE'}
+          </button>
+          {liveRun && props.shareUrl && (
+            <button class="btn small go" onClick={() => setShare(true)}>
+              PARTAGER
+            </button>
+          )}
+        </div>
+
+        <div class="viewport">
+          <div class="stage" data-view={prefs.view}>
+            {prefs.view === 'map' ? (
+              RealMap ? (
+                <RealMap {...commonViewProps} layer={prefs.layer} retro={prefs.retroMap} />
+              ) : (
+                <div class="title-screen" style={{ minHeight: '100%' }}>
+                  <div class="title small">{mapError ?? 'CHARGEMENT DE LA CARTE…'}</div>
+                </div>
+              )
+            ) : (
+              <RetroView {...commonViewProps} />
+            )}
+            <div class="overlay-tools">
+              <button class="btn icon small" onClick={() => stageControls.current?.zoomIn()} aria-label="Zoomer" title="Zoomer (+)">
+                +
+              </button>
+              <button class="btn icon small" onClick={() => stageControls.current?.zoomOut()} aria-label="Dézoomer" title="Dézoomer (−)">
+                −
+              </button>
+              <button
+                class={`btn icon small ${follow ? 'on' : 'secondary'}`}
+                onClick={() => stageControls.current?.recenter()}
+                aria-label="Suivre le cycliste"
+                title="Suivre le cycliste"
+                aria-pressed={follow}
+              >
+                ⌖
+              </button>
+            </div>
+            {prefs.view === 'map' && (
+              <div class="overlay-tools left" style={{ top: 'auto', bottom: '28px' }}>
+                <select
+                  aria-label="Fond de carte"
+                  value={prefs.layer}
+                  onChange={(e) => setPrefs({ layer: (e.target as HTMLSelectElement).value as typeof prefs.layer })}
+                  style={{ width: 'auto', fontSize: '16px', padding: '2px 4px' }}
+                >
+                  <option value="cyclosm">CyclOSM</option>
+                  <option value="osm">OSM</option>
+                  <option value="topo">OpenTopoMap</option>
+                </select>
+                <button class={`btn small ${prefs.retroMap ? 'on' : 'secondary'}`} onClick={() => setPrefs({ retroMap: !prefs.retroMap })} aria-pressed={prefs.retroMap}>
+                  FILTRE RÉTRO
+                </button>
+              </div>
+            )}
+            <div class="banners">
+              {!live && <div class="banner replay">{liveRun ? 'REPLAY — ● LIVE pour revenir au direct' : 'REPLAY'}</div>}
+              {live && liveRun && player.signalLost ? (
+                <div class="banner lost">
+                  SIGNAL PERDU…
+                  {player.lostSince ? ` dernière position ${fmtAgo((now - player.lostSince) / 1000)}` : ''}
+                </div>
+              ) : (
+                stats?.paused && !stats.arrived && <div class="banner pause">PAUSE · {fmtDuration(stats.pauseCurrentS + extraS)}</div>
+              )}
+              {stats?.offRoute && !stats.hidden && <div class="banner off">HORS PISTE ({stats.offRouteM} m)</div>}
+              {stats?.hidden && <div class="banner private">ZONE PRIVÉE : position masquée</div>}
+            </div>
+            <div class="toasts" aria-live="polite">
+              {player.toasts.map((t) => (
+                <div key={t.id} class={`toast ${t.kind}`}>
+                  {t.text}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div class="profile">
+            <ProfileView
+              profile={player.profile}
+              checkpoints={player.checkpoints}
+              segments={player.segments}
+              routeColor={player.route.color}
+              distOnRouteM={distOnRoute}
+              moving={moving}
+              passed={passed}
+              controls={profileControls}
+              showRider={!stats?.hidden}
+            />
+            <div class="overlay-tools" style={{ flexDirection: 'row', top: '4px' }}>
+              <button class="btn icon small" onClick={() => profileControls.current?.zoomIn()} aria-label="Zoomer sur le profil">
+                +
+              </button>
+              <button class="btn icon small" onClick={() => profileControls.current?.zoomOut()} aria-label="Dézoomer le profil">
+                −
+              </button>
+              <button class="btn icon small secondary" onClick={() => profileControls.current?.recenter()} aria-label="Recentrer le profil sur le cycliste">
+                ⌖
+              </button>
+            </div>
+          </div>
+        </div>
+        <Timeline player={player} t={view.t} />
+      </div>
+
+      <div class="side stack">
+        <Hud
+          stats={stats}
+          weather={view.weather}
+          live={live && liveRun}
+          extraS={extraS}
+          ageS={ageS}
+          viewers={player.viewers}
+          delayMin={player.delayMin}
+        />
+        {player.isLive ? (
+          <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} />
+        ) : (
+          player.summary && (
+            <div class="panel stack">
+              <h3>RÉCAP · {fmtDate(player.session.startedAt)}</h3>
+              <SummaryTable summary={player.summary} />
+              <SegmentsTable summary={player.summary} />
+              <PassesTable summary={player.summary} />
+            </div>
+          )
+        )}
+        {live && liveRun && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
+      </div>
+
+      {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`PIXEL RIDE — ${player.route.name}`} onClose={() => setShare(false)} />}
+    </div>
+  );
+}

@@ -1,0 +1,169 @@
+// Page d'un parcours : carte, profil, checkpoints, segments, sorties terminées avec replay.
+import {
+  decodeProfile,
+  fmtChrono,
+  fmtDate,
+  fmtDistance,
+  fmtGrade,
+  fmtKm,
+  fmtMeters,
+  fmtSpeed,
+  type Checkpoint,
+  type CompactProfile,
+  type RouteProfile,
+  type Segment,
+  type SessionInfo,
+  type SessionSummary,
+} from '@pixel-ride/shared';
+import type { FunctionComponent } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ZoomControls } from '../live/canvas';
+import { ProfileView } from '../live/ProfileView';
+import type { RouteMapProps } from '../live/RouteMap';
+import { api, errorText } from '../lib/api';
+import { CHECKPOINT_COLORS, CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
+import { linkProps } from '../lib/router';
+import { Footer, TopBar } from './Layout';
+import { Stars, type RouteCard } from './Levels';
+
+interface RouteDetail {
+  route: RouteCard;
+  profile: CompactProfile;
+  checkpoints: Checkpoint[];
+  segments: Segment[];
+  sessions: (SessionInfo & { summary: SessionSummary | null })[];
+}
+
+export function RoutePage({ slug }: { slug: string }) {
+  const [data, setData] = useState<{ detail: RouteDetail; profile: RouteProfile } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [MapComp, setMapComp] = useState<FunctionComponent<RouteMapProps> | null>(null);
+  const controls = useRef<ZoomControls | null>(null);
+
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    api<RouteDetail>(`/api/routes/${encodeURIComponent(slug)}`)
+      .then((d) => setData({ detail: d, profile: decodeProfile(d.profile) }))
+      .catch((e) => setError(errorText(e)));
+    import('../live/RouteMap')
+      .then((m) => setMapComp(() => m.default))
+      .catch(() => setError('Impossible de charger la carte.'));
+  }, [slug]);
+
+  const d = data?.detail;
+  return (
+    <>
+      <TopBar />
+      <main class="page">
+        {error && <div class="error-box">{error}</div>}
+        {!data && !error && <div class="blink">CHARGEMENT…</div>}
+        {d && data && (
+          <>
+            <div class="stack" style={{ gap: '6px' }}>
+              <h1>{d.route.name}</h1>
+              <div class="kv">
+                <span>{fmtKm(d.route.distanceM)}</span>
+                <span>D+ {fmtMeters(d.route.gainM)}</span>
+                <span>D− {fmtMeters(d.route.lossM)}</span>
+                <span>
+                  alt. {fmtMeters(d.route.minEle)} → {fmtMeters(d.route.maxEle)}
+                </span>
+                <Stars n={d.route.stars} />
+              </div>
+              {d.route.description && <p>{d.route.description}</p>}
+            </div>
+            <div class="viewport">
+              <div class="stage" style={{ height: 'min(50vh, 420px)' }}>{MapComp && <MapComp profile={data.profile} checkpoints={d.checkpoints} segments={d.segments} color={d.route.color} />}</div>
+              <div class="profile">
+                <ProfileView
+                  profile={data.profile}
+                  checkpoints={d.checkpoints}
+                  segments={d.segments}
+                  routeColor={d.route.color}
+                  distOnRouteM={0}
+                  moving={false}
+                  passed={new Set()}
+                  controls={controls}
+                  fit
+                  showRider={false}
+                />
+                <div class="overlay-tools" style={{ flexDirection: 'row', top: '4px' }}>
+                  <button class="btn icon small" onClick={() => controls.current?.zoomIn()} aria-label="Zoomer sur le profil">
+                    +
+                  </button>
+                  <button class="btn icon small" onClick={() => controls.current?.zoomOut()} aria-label="Dézoomer le profil">
+                    −
+                  </button>
+                  <button class="btn icon small secondary" onClick={() => controls.current?.recenter()} aria-label="Voir tout le profil">
+                    ⌖
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <section class="panel stack">
+              <h2>SAVE POINTS</h2>
+              {d.checkpoints.length === 0 && <div class="muted">Aucun checkpoint défini.</div>}
+              <div class="list">
+                {d.checkpoints.map((c) => (
+                  <div class="list-item" key={c.id}>
+                    <span class="swatch" style={{ background: CHECKPOINT_COLORS[c.kind] }} />
+                    <span class="nowrap">km {fmtKm(c.distM).replace(/\u00a0km$/, '')}</span>
+                    <span class="grow">
+                      <strong>{c.name}</strong> · {CHECKPOINT_LABELS[c.kind]}
+                      {c.note && <span class="muted"> — {c.note}</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section class="panel stack">
+              <h2>SEGMENTS</h2>
+              {d.segments.length === 0 && <div class="muted">Aucun segment défini.</div>}
+              <div class="list">
+                {d.segments.map((s) => (
+                  <div class="list-item" key={s.id}>
+                    <span class="swatch" style={{ background: s.color }} />
+                    <span class="grow">
+                      <strong>{s.name}</strong> · {SEGMENT_LABELS[s.kind]}
+                    </span>
+                    <span class="muted">
+                      {fmtDistance(s.endM - s.startM)} · D+ {fmtMeters(s.gainM)} · {fmtGrade(s.avgGrade)} (max {fmtGrade(s.maxGrade)})
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section class="panel stack">
+              <h2>SORTIES ET REPLAYS</h2>
+              {d.sessions.length === 0 && <div class="muted">Aucune sortie terminée visible sur ce parcours.</div>}
+              <div class="list">
+                {d.sessions.map((s) => (
+                  <div class="list-item" key={s.id}>
+                    <span class="grow">
+                      <strong>{fmtDate(s.startedAt)}</strong>
+                      {s.summary && (
+                        <span class="muted">
+                          {' '}
+                          · {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {fmtSpeed(s.summary.avgMovingKmh)} km/h
+                          {s.summary.arrived ? ' · STAGE CLEAR' : ''}
+                        </span>
+                      )}
+                    </span>
+                    <a class="btn small go" {...linkProps(`/replay/${s.id}`)} style={{ textDecoration: 'none' }}>
+                      ▶ REPLAY
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+      <Footer />
+    </>
+  );
+}

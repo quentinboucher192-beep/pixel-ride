@@ -30,6 +30,7 @@ export interface RouteRow {
   bbox: string;
   gpx_key: string;
   profile_key: string;
+  mini: string;
   created_at: number;
   updated_at: number;
 }
@@ -47,7 +48,18 @@ export interface RouteSummary {
   maxEle: number;
   stars: number;
   bbox: [number, number, number, number];
+  /** 64 altitudes régulièrement espacées (mini-profil des cartes). */
+  mini: number[];
   updatedAt: number;
+}
+
+function parseMini(raw: string | null | undefined): number[] {
+  try {
+    const v = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'number') : [];
+  } catch {
+    return [];
+  }
 }
 
 export function routeSummary(r: RouteRow): RouteSummary {
@@ -64,6 +76,7 @@ export function routeSummary(r: RouteRow): RouteSummary {
     maxEle: Math.round(r.max_ele),
     stars: difficultyStars(r.distance_m, r.gain_m),
     bbox: JSON.parse(r.bbox),
+    mini: parseMini(r.mini),
     updatedAt: r.updated_at,
   };
 }

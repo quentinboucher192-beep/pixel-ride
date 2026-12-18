@@ -9,9 +9,22 @@ export { LiveSession } from './live/LiveSession';
 
 const app = new Hono<AppEnv>();
 
+function sameOrigin(origin: string, url: string): boolean {
+  try {
+    return new URL(origin).host === new URL(url).host;
+  } catch {
+    return false; // « null » (page locale, iframe isolée) ou valeur illisible
+  }
+}
+
 app.onError((err, c) => errorResponse(c, err));
 
 app.use('/api/*', async (c, next) => {
+  // Même origine uniquement : aucune réponse CORS n'est jamais envoyée, et une requête venue d'un
+  // autre site (navigateur, WebSocket compris) est refusée avant d'atteindre l'API. L'application
+  // Android n'envoie pas d'en-tête Origin.
+  const origin = c.req.header('Origin');
+  if (origin !== undefined && !sameOrigin(origin, c.req.url)) return c.json({ error: 'Origine refusée.' }, 403);
   await next();
   if (c.res.status === 101) return;
   c.res.headers.set('Cache-Control', 'no-store');

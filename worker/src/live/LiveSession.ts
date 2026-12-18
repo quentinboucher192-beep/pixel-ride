@@ -52,6 +52,8 @@ interface LiveState {
   releasedPointT: number;
   releasedCtlT: number;
   lastReceivedAt: number | null;
+  /** Dernières statistiques publiées hors zone de confidentialité (base des stats masquées). */
+  visibleStats?: LiveStats | null;
   signalLost: boolean;
   lastWeatherAt: number;
   lastWeatherDist: number;
@@ -286,7 +288,13 @@ export class LiveSession extends DurableObject<Env> {
   }
 
   private pubStats(): LiveStats | null {
-    return this.pub.stats({ hidden: this.lastPubHidden });
+    const s = this.pub.stats({ hidden: this.lastPubHidden });
+    if (!s) return null;
+    if (!s.hidden) {
+      this.st.visibleStats = s;
+      return s;
+    }
+    return maskHiddenStats(s, this.st.visibleStats ?? null, this.profile);
   }
 
   private broadcastStats() {
@@ -350,7 +358,10 @@ export class LiveSession extends DurableObject<Env> {
       } else {
         const r = pts[i++];
         const p = rowToPoint(r);
-        events.push(...this.pub.push(p));
+        const evs = this.pub.push(p);
+        // Dans une zone de confidentialité, seuls les débuts et fins de pause sont diffusés
+        // (un passage de checkpoint ou de segment trahirait la position).
+        events.push(...(r.hidden ? evs.filter((e) => e.type === 'pause' || e.type === 'resume') : evs));
         this.lastPubHidden = !!r.hidden;
         if (!r.hidden) visible.push(p);
         this.st.releasedPointT = r.t;
@@ -750,3 +761,54 @@ export class LiveSession extends DurableObject<Env> {
   }
 }
 
+
+/**
+ * Statistiques diffusées pendant que le cycliste est dans une zone de confidentialité :
+ * tout ce qui dépend de la position (distance, D+, pente, cap, checkpoint, vitesse…) reste figé
+ * sur la dernière valeur publiée hors zone ; seuls le temps, les pauses et la batterie avancent.
+ */
+export function maskHiddenStats(s: LiveStats, visible: LiveStats | null, profile: RouteProfile): LiveStats {
+  const base: LiveStats = visible ?? {
+    ...s,
+    speedKmh: 0,
+    maxSpeedKmh: 0,
+    avgMovingKmh: 0,
+    avgTotalKmh: 0,
+    distDoneM: 0,
+    distOnRouteM: 0,
+    distRemainingM: Math.round(profile.totalDist),
+    progress: 0,
+    gainDoneM: 0,
+    gainRemainingM: Math.round(profile.totalGain),
+    lossRemainingM: Math.round(profile.totalLoss),
+    gradePct: 0,
+    eleM: null,
+    headingDeg: null,
+    offRoute: false,
+    offRouteM: 0,
+    nextCheckpoint: null,
+    segment: null,
+    eta: null,
+    arrived: false,
+  };
+  return {
+    ...base,
+    t: s.t,
+    startedAt: s.startedAt,
+    lat: null,
+    lon: null,
+    hidden: true,
+    speedKmh: 0,
+    elapsedS: s.elapsedS,
+    movingS: s.movingS,
+    pauseS: s.pauseS,
+    pauseCount: s.pauseCount,
+    paused: s.paused,
+    manualPause: s.manualPause,
+    pauseCurrentS: s.pauseCurrentS,
+    battery: s.battery,
+    offRoute: false,
+    offRouteM: 0,
+    segment: null,
+  };
+}

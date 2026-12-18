@@ -61,7 +61,13 @@ publicRoutes.get('/state', async (c) => {
     !!admin || settings.visibility === 'public' || (!!token && (await safeEqual(token, s.share_token)));
   if (active) {
     const ok = await tokenOk(active);
-    return c.json({ mode: 'live', session: ok ? sessionInfo(active) : null, needsToken: !ok, ...base });
+    return c.json({
+      mode: 'live',
+      session: ok ? sessionInfo(active) : null,
+      needsToken: !ok,
+      shareToken: admin ? active.share_token : null,
+      ...base,
+    });
   }
   const last = await getLastFinishedSession(c.env);
   if (last?.ended_at && Date.now() - last.ended_at < settings.stageClearHours * 3600_000 && (await tokenOk(last))) {

@@ -2,6 +2,7 @@ import {
   buildGpx,
   decodeTrack,
   detectClimbs,
+  miniProfile,
   profileAt,
   RouteMatcher,
   segmentStats,
@@ -118,10 +119,10 @@ adminRoutes.post('/routes', async (c) => {
   const p = imported.profile;
   const now = Date.now();
   await c.env.DB.prepare(
-    `INSERT INTO routes (id, slug, name, description, color, distance_m, gain_m, loss_m, min_ele, max_ele, bbox, gpx_key, profile_key, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO routes (id, slug, name, description, color, distance_m, gain_m, loss_m, min_ele, max_ele, bbox, gpx_key, profile_key, mini, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, slug, meta.data.name, meta.data.description, meta.data.color ?? '#ffcc33', p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, now, now)
+    .bind(id, slug, meta.data.name, meta.data.description, meta.data.color ?? '#ffcc33', p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, JSON.stringify(miniProfile(p)), now, now)
     .run();
   const route = (await getRoute(c.env, id))!;
   return c.json({ route: routeSummary(route), warning: imported.warning }, 201);
@@ -180,8 +181,8 @@ adminRoutes.put('/routes/:id/gpx', async (c) => {
   }
   stmts.push(
     c.env.DB.prepare(
-      'UPDATE routes SET distance_m = ?, gain_m = ?, loss_m = ?, min_ele = ?, max_ele = ?, bbox = ?, gpx_key = ?, profile_key = ?, updated_at = ? WHERE id = ?',
-    ).bind(p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, Date.now(), route.id),
+      'UPDATE routes SET distance_m = ?, gain_m = ?, loss_m = ?, min_ele = ?, max_ele = ?, bbox = ?, gpx_key = ?, profile_key = ?, mini = ?, updated_at = ? WHERE id = ?',
+    ).bind(p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, JSON.stringify(miniProfile(p)), Date.now(), route.id),
   );
   await c.env.DB.batch(stmts);
   // Les anciens fichiers ne servent plus (les sorties archivées gardent leurs propres données).

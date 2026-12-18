@@ -20,9 +20,12 @@ Les types cités (`LiveStats`, `ChatMessage`, `Checkpoint`, `Segment`, `CompactP
   "id": "r_8f3a…", "slug": "col-de-la-croix", "name": "Col de la Croix",
   "description": "", "color": "#ffcc00",
   "distanceM": 84210, "gainM": 1420, "lossM": 1415, "stars": 4,
-  "bbox": [45.1, 5.6, 45.4, 5.9], "updatedAt": 1781000000000
+  "bbox": [45.1, 5.6, 45.4, 5.9], "updatedAt": 1781000000000,
+  "mini": [412, 418, 431, 460, "… 64 altitudes en m, à distances régulières"]
 }
 ```
+
+`mini` sert à dessiner le petit profil des cartes « niveau » sans télécharger le profil complet.
 
 ### CompactProfile (parcours rééchantillonné tous les ~10 m)
 
@@ -57,7 +60,7 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/api/state` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session?, needsToken, messagesEnabled, turnstileSiteKey, isAdmin, delayMin }` |
+| GET | `/api/state` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session, summary?, needsToken, shareToken, messagesEnabled, turnstileSiteKey, isAdmin, adminMode, delayMin, riderName }`. `shareToken` n'est renseigné que pour l'admin connecté (bouton PARTAGER). |
 | GET | `/api/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[] }` |
 | GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS } }` |
@@ -87,6 +90,20 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | `finished` | `summary: SessionSummary, status` |
 
 Le client peut envoyer le texte `ping` (réponse `pong`).
+
+### Zones de confidentialité (appliquées par le serveur)
+
+Les points situés dans une zone privée ne sont **jamais** envoyés aux spectateurs : ni dans le flux,
+ni dans `/track`, ni dans le replay public. Pendant ce temps, les statistiques diffusées ont
+`hidden: true`, `lat`/`lon` à `null`, une vitesse nulle, et toutes les valeurs qui trahiraient la
+position (distance parcourue, restant, D+ restant, pente, prochain checkpoint, segment en cours,
+hors piste) restent figées sur la dernière valeur visible (ou à zéro si la sortie commence dans la
+zone). Seuls le chrono, les pauses et la batterie avancent. Les passages de checkpoints et les
+débuts/fins de segments survenus dans la zone ne sont pas annoncés. L'admin voit la trace complète
+dans l'export GPX.
+
+Avec un **différé de diffusion** (`broadcastDelayMin` > 0), les spectateurs ne reçoivent que les
+points plus vieux que ce délai ; les messages, eux, restent instantanés.
 
 ### Messages et anti-spam
 

@@ -1,0 +1,86 @@
+# PIXEL RIDE
+
+Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro.
+
+- **Le site** (Cloudflare Workers) : écran titre, « niveaux » (les parcours), et dès qu'un enregistrement
+  démarre, le **direct prend tout le site**. On y voit :
+  - un HUD : vitesse, moyennes, pente, D+ restant, distance, température, vent relatif, pauses, chrono,
+    heure d'arrivée estimée, batterie ;
+  - une vue rétro du parcours, et la vraie carte en un appui ;
+  - le profil façon jeu de plateforme, le zoom, et le **rembobinage** du direct (×1 à ×300) ;
+  - un chat pour encourager le cycliste.
+
+  À la fin : écran **STAGE CLEAR** puis replay.
+- **L'administration** (`/admin/`, protégée par Cloudflare Access) : import des GPX, nommage,
+  checkpoints et segments posés sur la carte ou le profil, sorties, liens de partage, modération,
+  zones de confidentialité.
+- **L'application Android privée** (`android/`) : liste des parcours du site, bouton
+  **● ENREGISTRER**, enregistrement robuste (écran éteint, hors réseau), partage du lien du direct,
+  messages des amis en notifications, relayées sur la **montre Garmin** par Garmin Connect.
+
+## Démarrage rapide (local)
+
+```bash
+npm ci
+```
+
+```bash
+cp worker/.dev.vars.example worker/.dev.vars
+```
+
+```bash
+npm run db:migrate:local
+```
+
+```bash
+npm run dev
+```
+
+Ouvrez `http://127.0.0.1:8787/admin/` (mot de passe : `ADMIN_PASSWORD` de `worker/.dev.vars`),
+importez un GPX, puis faites rouler un faux cycliste :
+
+```bash
+npm run simulate -- --url http://127.0.0.1:8787 --token <DEVICE_TOKEN> --route <slug-du-parcours> --factor 20 --reply
+```
+
+## Commandes
+
+| Commande | Rôle |
+|---|---|
+| `npm run dev` | Construit le site et lance `wrangler dev` (port 8787) |
+| `npm run dev:web` | Vite avec rechargement à chaud (port 5173, API relayée vers 8787) |
+| `npm run typecheck` | Vérification des types (shared, worker, web) |
+| `npm test` | Tests unitaires : calculs partagés, Worker et Durable Object (dans workerd) |
+| `npm run test:e2e` | Tests de bout en bout Playwright contre un vrai `wrangler dev` |
+| `npm run simulate -- …` | Faux appareil qui rejoue un parcours (voir `tools/simulate/simulate.ts`) |
+| `npm run db:migrate` | Migrations D1 sur la base distante |
+| `npm run deploy` | Build du site et déploiement sur Cloudflare |
+
+## Structure
+
+```
+shared/          calculs partagés (GPX, profil, projection, moteur du direct, chronologie)
+worker/          Worker Hono : API publique, appareil et admin ; Durable Object LiveSession ; migrations D1
+web/             site public et admin (Vite + Preact, Canvas, Leaflet) ; tests e2e Playwright
+tools/simulate/  simulateur d'appareil
+tools/ci/        préparation de wrangler.jsonc pour le déploiement depuis GitHub
+android/         application Android (Kotlin, Jetpack Compose)
+docs/            INSTALL, API, GARMIN, DECISIONS
+```
+
+## Documentation
+
+- [Installation et mise en ligne](docs/INSTALL.md) : Cloudflare (D1, R2, secrets, Access, Turnstile,
+  domaine), APK, coûts.
+- [Montre Garmin](docs/GARMIN.md) : recevoir les messages pendant la sortie.
+- [API](docs/API.md) : routes, formats, WebSockets.
+- [Décisions](docs/DECISIONS.md) : choix techniques et limites connues.
+- [Application Android](android/README.md) : compilation, signature, tests manuels.
+
+## Vie privée
+
+Les spectateurs n'ont besoin d'aucun compte. Le lien du direct n'est pas devinable. Les zones de
+confidentialité sont appliquées par le serveur : les points masqués ne sont jamais envoyés aux
+spectateurs. Un différé de diffusion est possible. Les adresses IP ne sont stockées que hachées avec
+un sel. Le site n'utilise ni traceur ni police ou script tiers (hors Turnstile pour l'anti-spam et
+les tuiles de carte).
