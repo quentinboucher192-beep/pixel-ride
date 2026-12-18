@@ -278,9 +278,7 @@ export function TrackEditor({ route, profile: original, checkpoints, onClose }: 
             }
           />
         </div>
-        <div class="admin-profile">
-          <ProfileSelect profile={preview} selection={sel} onSelect={(startM, endM) => setSelection({ startM, endM })} onHover={(d) => mapApi.current?.setHover(d)} />
-        </div>
+        <ProfileSelect profile={preview} selection={sel} onSelect={(startM, endM) => setSelection({ startM, endM })} onHover={(d) => mapApi.current?.setHover(d)} />
 
         {sel && selStats && mode !== 'redraw' && (
           <section class="panel accent stack">

@@ -20,6 +20,10 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Zoom étiré du profil** dans l'éditeur : molette (autour du curseur), double-clic, pincement à deux
+  doigts, boutons − / + / TOUT, touches + − 0 ; le mini-profil du parcours entier encadre la portion
+  affichée (la glisser pour se déplacer, ou Maj + glisser sur le profil). « VOIR » une montée étire
+  aussi le profil sur elle.
 - **Sons d'interface** 8 bits (WebAudio, aucun fichier) sur chaque clic du site et de l'admin, au
   clavier aussi : bip de menu, bascule qui monte ou descend, arpège de validation, retour, suppression,
   et sur les raccourcis du direct. Activés par défaut ; le bouton **SON** (écran titre, barre du haut,

@@ -1205,6 +1205,50 @@ table.scores th.num {
   width: 100%;
   height: 100%;
 }
+/* Zoom du profil : boutons, mini-profil du parcours entier (cadre = portion affichée), km affichés. */
+.profile-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 4px 6px;
+  background: var(--night);
+  border: var(--px) solid var(--snow);
+  border-top: none;
+}
+/* Collée sous le profil (annule l'espacement de la colonne). */
+.stack > .admin-profile + .profile-zoom {
+  margin-top: -12px;
+}
+.profile-zoom-btns {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.profile-zoom-btns .btn {
+  flex-shrink: 0;
+}
+.profile-overview {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 26px;
+  cursor: grab;
+  touch-action: none;
+}
+.profile-overview:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 1px;
+}
+.profile-range {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--mist);
+  font-family: var(--font-text);
+  font-size: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .admin-profile canvas:focus-visible {
   outline: 3px solid var(--sun);
   outline-offset: -3px;

@@ -55,6 +55,68 @@ test.describe.serial('éditeur de parcours et simulation', () => {
     await expect(caption).toBeHidden();
   });
 
+  test('profil : zoom étiré (molette, boutons, mini-profil, VOIR une montée)', async ({ page }) => {
+    await openEditor(page);
+    const profile = page.locator('.admin-profile canvas');
+    const overview = page.locator('.profile-overview');
+    const range = page.locator('.profile-range');
+    await profile.scrollIntoViewIfNeeded();
+    await expect(range).toHaveText(/^tout le parcours · \d+,\d\d km$/);
+    const total = Number(await overview.getAttribute('data-span'));
+    expect(total).toBeGreaterThan(5000);
+    const span = async () => Number(await overview.getAttribute('data-span'));
+    const start = async () => Number(await overview.getAttribute('data-start'));
+    const box = (await profile.boundingBox())!;
+    const tip = page.locator('.profile-tip');
+    const kmUnder = async () => Number((/km (\d+,\d\d)/.exec((await tip.textContent()) ?? '')?.[1] ?? 'NaN').replace(',', '.'));
+
+    // Molette : zoom autour du curseur, le km sous la souris ne bouge pas.
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    const before = await kmUnder();
+    await page.mouse.wheel(0, -400);
+    await expect.poll(span).toBeLessThan(total * 0.6);
+    await page.mouse.move(box.x + box.width * 0.6 + 1, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    expect(Math.abs((await kmUnder()) - before)).toBeLessThan(0.05);
+    await expect(range).toHaveText(/^km \d+,\d\d → \d+,\d\d$/);
+
+    // Mini-profil : glisser le cadre déplace la portion affichée.
+    const s0 = await start();
+    const ob = (await overview.boundingBox())!;
+    const fx = ob.x + ob.width * ((s0 + (await span()) / 2) / total);
+    await page.mouse.move(fx, ob.y + ob.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(fx - ob.width * 0.2, ob.y + ob.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(start).toBeLessThan(s0 - total * 0.1);
+
+    // Boutons : + resserre, TOUT revient au parcours entier.
+    const s1 = await span();
+    await page.getByRole('button', { name: 'Zoomer le profil', exact: true }).click();
+    await expect.poll(span).toBeLessThan(s1 * 0.6);
+    await page.getByRole('button', { name: 'TOUT' }).click();
+    await expect.poll(span).toBe(total);
+    await expect(range).toHaveText(/^tout le parcours/);
+
+    // Clavier sur le profil : + zoome, 0 revient au tout.
+    await profile.focus();
+    await page.keyboard.press('+');
+    await expect.poll(span).toBeLessThan(total * 0.6);
+    await page.keyboard.press('0');
+    await expect.poll(span).toBe(total);
+
+    // VOIR une montée : le profil s'étire dessus (avec une marge).
+    const climbs = page.locator('section', { has: page.getByRole('heading', { name: 'MONTÉES PROPOSÉES' }) });
+    await climbs.getByRole('button', { name: 'VOIR' }).first().click();
+    const caption = (await page.locator('.focus-caption').textContent()) ?? '';
+    const [, a, b] = /début km (\d+,\d\d) · fin km (\d+,\d\d)/.exec(caption)!;
+    const startM = Number(a.replace(',', '.')) * 1000;
+    const endM = Number(b.replace(',', '.')) * 1000;
+    await expect.poll(span).toBeLessThan(total * 0.6);
+    expect(await start()).toBeLessThanOrEqual(startM);
+    expect((await start()) + (await span())).toBeGreaterThanOrEqual(endM);
+  });
+
   test('connecté à l’admin : « (ADMIN) » à côté de QUE DES WATTS', async ({ page }) => {
     await openEditor(page);
     // L'admin a aussi son bouton SON (sons d'interface).

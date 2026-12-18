@@ -21,7 +21,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
 import type { RouteCard } from '../pages/Levels';
 import { EditorMap, type EditorMapApi } from './EditorMap';
-import { ProfileSelect } from './ProfileSelect';
+import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
 import { TrackEditor } from './TrackEditor';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
@@ -81,6 +81,7 @@ export function RouteEditor({ id }: { id: string }) {
   const [hovered, setHovered] = useState<Focus | null>(null);
   const [editingTrack, setEditingTrack] = useState(false);
   const mapApi = useRef<EditorMapApi | null>(null);
+  const profileApi = useRef<ProfileSelectApi | null>(null);
   const checkpoints = useMemo(() => (data ? [...data.checkpoints].sort((a, b) => a.distM - b.distM) : []), [data?.checkpoints]);
 
   if (error) return <div class="error-box">{error}</div>;
@@ -103,6 +104,8 @@ export function RouteEditor({ id }: { id: string }) {
     }
     setPinned(f);
     mapApi.current?.fitRange(f.startM, f.endM);
+    // Le profil s'étire aussi sur la portion.
+    profileApi.current?.zoomTo(f.startM, f.endM);
   };
 
   if (editingTrack) {
@@ -228,17 +231,16 @@ export function RouteEditor({ id }: { id: string }) {
               }, `« ${cp.name} » déplacé à km ${km(distM)}.`)}
             />
           </div>
-          <div class="admin-profile">
-            <ProfileSelect
-              profile={profile}
-              checkpoints={checkpoints}
-              segments={data.segments}
-              selection={draftSeg}
-              highlight={focus}
-              onSelect={selectRange}
-              onHover={(d) => mapApi.current?.setHover(d)}
-            />
-          </div>
+          <ProfileSelect
+            profile={profile}
+            checkpoints={checkpoints}
+            segments={data.segments}
+            selection={draftSeg}
+            highlight={focus}
+            onSelect={selectRange}
+            onHover={(d) => mapApi.current?.setHover(d)}
+            apiRef={profileApi}
+          />
           {focus && focusStats && (
             <div class="focus-caption" aria-live="polite">
               <span class="swatch" style={{ background: focus.color }} />
