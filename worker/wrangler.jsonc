@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "pixel-ride",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e2401743-3254-4389-b7b5-1d44a22cfa41",
       "migrations_dir": "migrations"
     }
   ],
@@ -28,7 +28,7 @@
     { "name": "LOGIN_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } }
   ],
   "vars": {
-    "PUBLIC_URL": "",
+    "PUBLIC_URL": "https://pixel-ride.xpg-licences-workersdev.workers.dev",
     "ACCESS_TEAM_DOMAIN": "",
     "ADMIN_EMAILS": "",
     "TURNSTILE_SITE_KEY": ""

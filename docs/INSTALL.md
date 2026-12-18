@@ -151,6 +151,11 @@ déploie. Tant que les secrets ci-dessous n'existent pas, il s'arrête sans rien
   `wrangler.jsonc`), `CUSTOM_DOMAIN`, `PUBLIC_URL`, `ACCESS_TEAM_DOMAIN`, `ADMIN_EMAILS`,
   `TURNSTILE_SITE_KEY`.
 
+Le jeton API se crée dans le tableau de bord Cloudflare : **My Profile → API Tokens → Create Token**,
+modèle **Edit Cloudflare Workers**, en ajoutant la permission **Account → D1 → Edit** (pour les
+migrations), limité à votre compte. L'identifiant du compte est affiché dans la page d'accueil du
+tableau de bord (colonne de droite, « Account ID »).
+
 Les secrets du Worker (§ 3) restent posés avec `wrangler secret put` : le workflow ne les modifie
 pas.
 
