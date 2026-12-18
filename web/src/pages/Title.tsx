@@ -7,7 +7,7 @@ import { C, gradeColor } from '../lib/palette';
 import { pixelText, pixelTextWidth } from '../lib/pixels';
 import { navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
-import { MusicButton } from './Layout';
+import { MusicButton, SoundButton } from './Layout';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -273,11 +273,14 @@ export function TitleScreen() {
         WATTS
       </h1>
       <TitleScene />
-      <button class="press blink" onClick={start} autofocus>
+      <button class="press blink" onClick={start} autofocus data-sfx="none">
         PRESS START
       </button>
       <p class="muted">Aucun direct en cours. Choisissez un niveau pour voir les parcours et les replays.</p>
-      <MusicButton />
+      <div class="title-sound">
+        <SoundButton />
+        <MusicButton />
+      </div>
     </main>
   );
 }

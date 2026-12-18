@@ -20,6 +20,10 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
 
 ## Nouveautés de l'éditeur et du site
 
+- **Sons d'interface** 8 bits (WebAudio, aucun fichier) sur chaque clic du site et de l'admin, au
+  clavier aussi : bip de menu, bascule qui monte ou descend, arpège de validation, retour, suppression,
+  et sur les raccourcis du direct. Activés par défaut ; le bouton **SON** (écran titre, barre du haut,
+  direct, admin) les coupe, et le choix est retenu.
 - **Nouveau nom : QUE DES WATTS** partout où le nom s'affiche (logo, écran titre, onglet, partage,
   fichiers GPX exportés, application Android). Le dépôt et les identifiants techniques gardent
   « pixel-ride ». Sur téléphone, les boutons du haut passent sous le logo au lieu d'être tronqués.

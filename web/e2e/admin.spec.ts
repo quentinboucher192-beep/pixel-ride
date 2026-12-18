@@ -57,6 +57,8 @@ test.describe.serial('éditeur de parcours et simulation', () => {
 
   test('connecté à l’admin : « (ADMIN) » à côté de QUE DES WATTS', async ({ page }) => {
     await openEditor(page);
+    // L'admin a aussi son bouton SON (sons d'interface).
+    await expect(page.locator('.admin-nav').getByRole('button', { name: /^SON (ON|OFF)$/ })).toBeVisible();
     await page.goto('/niveaux');
     await expect(page.locator('.topbar .admin-tag')).toHaveText('(ADMIN)');
   });

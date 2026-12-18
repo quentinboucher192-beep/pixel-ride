@@ -453,6 +453,12 @@ label > span.lbl {
   cursor: pointer;
   padding: 12px;
 }
+.title-sound {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 .title-canvas {
   width: min(560px, 100%);
   height: auto;

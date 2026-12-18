@@ -4,6 +4,8 @@ import { loadFonts } from '../lib/fonts';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
+import { installUiSounds } from '../lib/sound';
+import { SoundButton } from '../pages/Layout';
 import { adminApi } from './ui';
 import { MessagesPage } from './MessagesPage';
 import { RouteEditor } from './RouteEditor';
@@ -83,6 +85,7 @@ function Nav({ hash, mode, onLogout }: { hash: string; mode: Mode; onLogout: () 
       {tab('/messages', 'MESSAGES')}
       {tab('/settings', 'RÉGLAGES')}
       <span class="spacer" />
+      <SoundButton />
       {mode === 'password' && (
         <button class="btn small secondary" onClick={onLogout}>
           DÉCONNEXION
@@ -199,4 +202,5 @@ function AdminApp() {
 }
 
 loadFonts();
+installUiSounds();
 render(<AdminApp />, document.getElementById('app')!);

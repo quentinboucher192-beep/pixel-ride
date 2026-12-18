@@ -6,7 +6,7 @@ import { ApiError, errorText } from '../lib/api';
 import { useNow, usePrefs, useSubscribe } from '../lib/hooks';
 import { setPrefs } from '../lib/prefs';
 import { sfx } from '../lib/sound';
-import { MusicButton } from '../pages/Layout';
+import { MusicButton, SoundButton } from '../pages/Layout';
 import { broadcastSimulation, nearestSimFactor } from '../lib/simlive';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
@@ -144,26 +144,32 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           player.step(1);
           break;
         case ' ':
+          sfx.ui('click');
           player.togglePlay();
           break;
         case 'l':
         case 'L':
+          sfx.ui('confirm');
           player.goLive();
           break;
         case 'm':
         case 'M':
+          sfx.ui('click');
           setPrefs({ view: prefs.view === 'map' ? 'retro' : 'map' });
           break;
         case 'v':
         case 'V':
+          sfx.ui(prefs.wind ? 'off' : 'on');
           setPrefs({ wind: !prefs.wind });
           break;
         case '+':
         case '=':
+          sfx.ui('click');
           stageControls.current?.zoomIn();
           break;
         case '-':
         case '_':
+          sfx.ui('click');
           stageControls.current?.zoomOut();
           break;
         default:
@@ -267,18 +273,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             )}
             {player.route.name}
           </div>
-          <button
-            class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
-            onClick={() => {
-              setPrefs({ sound: !prefs.sound });
-              sfx.unlock();
-              if (!prefs.sound) sfx.start();
-            }}
-            aria-pressed={prefs.sound}
-            title="Sons 8 bits"
-          >
-            SON {prefs.sound ? 'ON' : 'OFF'}
-          </button>
+          <SoundButton />
           <MusicButton />
           <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
             CRT

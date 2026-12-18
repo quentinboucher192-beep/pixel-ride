@@ -3,6 +3,26 @@ import { setPrefs } from '../lib/prefs';
 import { linkProps } from '../lib/router';
 import { sfx } from '../lib/sound';
 
+/** Bouton SON ON / OFF : sons 8 bits de l'interface et du direct (le choix est retenu). */
+export function SoundButton() {
+  const prefs = usePrefs();
+  return (
+    <button
+      class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
+      data-sfx="none"
+      onClick={() => {
+        const on = !prefs.sound;
+        setPrefs({ sound: on });
+        if (on) sfx.ui('on');
+      }}
+      aria-pressed={prefs.sound}
+      title={prefs.sound ? 'Couper les sons 8 bits' : 'Mettre les sons 8 bits'}
+    >
+      SON {prefs.sound ? 'ON' : 'OFF'}
+    </button>
+  );
+}
+
 /** Bouton MUSIQUE ON / OFF (la musique est coupée par défaut, le choix est retenu). */
 export function MusicButton() {
   const prefs = usePrefs();
@@ -35,17 +55,7 @@ export function TopBar() {
         <a class="btn small secondary" {...linkProps('/niveaux')} style={{ textDecoration: 'none' }}>
           NIVEAUX
         </a>
-        <button
-          class={`btn small ${prefs.sound ? 'on' : 'secondary'}`}
-          onClick={() => {
-            setPrefs({ sound: !prefs.sound });
-            sfx.unlock();
-          }}
-          aria-pressed={prefs.sound}
-          title="Sons 8 bits"
-        >
-          SON {prefs.sound ? 'ON' : 'OFF'}
-        </button>
+        <SoundButton />
         <MusicButton />
         <button class={`btn small ${prefs.crt ? 'on' : 'secondary'}`} onClick={() => setPrefs({ crt: !prefs.crt })} aria-pressed={prefs.crt} title="Effet écran cathodique">
           CRT

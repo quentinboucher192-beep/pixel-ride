@@ -64,6 +64,57 @@ test.describe.serial('direct', () => {
     await expect(page.locator('.topbar .music-btn')).toHaveText('MUSIQUE OFF');
   });
 
+  test('sons d’interface : clic, bascule, validation, coupés par SON OFF', async ({ page }) => {
+    // Relève chaque note jouée (fréquence arrondie) pour reconnaître les sons.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __played: number[] };
+      w.__played = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (this: OscillatorNode, ...args: [number?]) {
+        w.__played.push(Math.round(this.frequency.value));
+        return start.apply(this, args);
+      };
+    });
+    const played = () => page.evaluate(() => (window as unknown as { __played: number[] }).__played.slice());
+    const n = (s: number) => Math.round(440 * Math.pow(2, s / 12));
+    const after = async (action: () => Promise<void>) => {
+      const before = (await played()).length;
+      await action();
+      await page.waitForTimeout(120);
+      return (await played()).slice(before);
+    };
+    await page.goto('/');
+    // Activés par défaut, avec un bouton SON sur l'écran titre.
+    await expect(page.locator('.title-sound').getByRole('button', { name: 'SON ON' })).toHaveAttribute('aria-pressed', 'true');
+    // PRESS START : la fanfare de départ seulement (pas de bip en plus).
+    expect(await after(() => page.getByRole('button', { name: 'PRESS START' }).click())).toEqual([n(3), n(7), n(10)]);
+    await expect(page).toHaveURL(/\/niveaux$/);
+    const crt = page.locator('.topbar').getByRole('button', { name: 'CRT' });
+    const wasOn = (await crt.getAttribute('aria-pressed')) === 'true';
+    // Bascule : deux notes qui descendent quand on coupe, qui montent quand on remet.
+    expect(await after(() => crt.click())).toEqual(wasOn ? [n(17), n(10)] : [n(10), n(17)]);
+    expect(await after(() => crt.click())).toEqual(wasOn ? [n(10), n(17)] : [n(17), n(10)]);
+    // Lien de menu : un bip, aussi au clavier (Entrée).
+    expect(await after(() => page.locator('.topbar').getByRole('link', { name: 'NIVEAUX' }).click())).toEqual([n(15)]);
+    await page.locator('.topbar').getByRole('link', { name: 'NIVEAUX' }).focus();
+    expect(await after(() => page.keyboard.press('Enter'))).toEqual([n(15)]);
+    // SON OFF : plus aucun son, et le choix est retenu.
+    const son = page.locator('.topbar').getByRole('button', { name: /^SON / });
+    expect(await after(() => son.click())).toEqual([]);
+    await expect(son).toHaveText('SON OFF');
+    expect(await after(() => crt.click())).toEqual([]);
+    await page.reload();
+    await expect(son).toHaveText('SON OFF');
+    expect(await after(() => crt.click())).toEqual([]);
+    // SON ON : confirmé par la bascule montante.
+    expect(await after(() => son.click())).toEqual([n(10), n(17)]);
+    await crt.click();
+    // Ancien visiteur (sons coupés par défaut à l'époque) : les sons passent à activé une fois.
+    await page.evaluate(() => localStorage.setItem('pixelride.prefs', JSON.stringify({ sound: false, crt: false })));
+    await page.reload();
+    await expect(son).toHaveText('SON ON');
+  });
+
   test('prise de focus au début du direct et HUD rempli', async ({ page, request, browser }) => {
     await page.goto('/niveaux');
     const res = await request.post('/api/device/sessions', { headers: DEVICE, data: { routeId } });

@@ -1,4 +1,4 @@
-// Petits sons 8 bits générés en WebAudio (aucun fichier). Coupés par défaut.
+// Petits sons 8 bits générés en WebAudio (aucun fichier), coupables avec le bouton SON.
 import { prefs } from './prefs';
 
 let ctx: AudioContext | null = null;
@@ -52,4 +52,79 @@ export const sfx = {
   unlock: () => {
     audio();
   },
+  /** Son d'interface (clic, bascule, validation…), plus discret que les sons du direct. */
+  ui: (kind: UiSound) => {
+    const now = performance.now();
+    // Un même geste peut produire deux événements (clic puis changement) : un seul son.
+    if (now - lastUi < 60) return;
+    lastUi = now;
+    const [notes, type, volume] = UI_SOUNDS[kind];
+    seq(notes, type, volume);
+  },
 };
+
+export type UiSound = 'click' | 'on' | 'off' | 'confirm' | 'back' | 'danger';
+
+let lastUi = -Infinity;
+
+const UI_SOUNDS: Record<UiSound, [[number, number][], OscillatorType, number]> = {
+  // Curseur de menu : un seul bip bref.
+  click: [[[N(15), 0.04]], 'square', 0.035],
+  // Bascule : deux notes qui montent (activé) ou descendent (désactivé).
+  on: [[[N(10), 0.045], [N(17), 0.07]], 'square', 0.035],
+  off: [[[N(17), 0.045], [N(10), 0.07]], 'square', 0.035],
+  // Validation (bouton vert, envoi d'un formulaire) : petit arpège.
+  confirm: [[[N(10), 0.05], [N(14), 0.05], [N(17), 0.05], [N(22), 0.09]], 'square', 0.035],
+  // Retour, fermer, annuler : deux notes qui retombent, plus douces.
+  back: [[[N(8), 0.05], [N(1), 0.09]], 'triangle', 0.07],
+  // Supprimer : grave et grinçant.
+  danger: [[[N(-4), 0.07], [N(-9), 0.12]], 'sawtooth', 0.03],
+};
+
+const CLICKABLE =
+  'button, a[href], [role=button], [role=tab], [role=menuitem], [role=option], [role=switch], summary, input[type=checkbox], input[type=radio]';
+
+/** Quel son pour un clic sur cet élément ? `data-sfx` (sur lui ou un parent) l'impose ; « none » le coupe. */
+export function uiSoundFor(el: Element): UiSound | null {
+  const forced = el.closest('[data-sfx]')?.getAttribute('data-sfx');
+  if (forced) return forced === 'none' ? null : (forced as UiSound);
+  if (el.getAttribute('aria-disabled') === 'true') return null;
+  // Case à cocher : l'état est déjà inversé quand le clic arrive.
+  if (el instanceof HTMLInputElement) return el.checked ? 'on' : 'off';
+  // Bouton bascule : l'état affiché est encore l'ancien.
+  const pressed = el.getAttribute('aria-pressed') ?? el.getAttribute('aria-checked');
+  if (pressed === 'true') return 'off';
+  if (pressed === 'false') return 'on';
+  if (el.classList.contains('danger')) return 'danger';
+  const label = (el.getAttribute('aria-label') || el.textContent || '').trim().toUpperCase();
+  if (/^(◀|✕|×|ANNULER|FERMER|RETOUR|NE PLUS)/.test(label)) return 'back';
+  if (el.classList.contains('go') || (el instanceof HTMLButtonElement && el.type === 'submit' && el.form)) return 'confirm';
+  return 'click';
+}
+
+let installed = false;
+
+/** Sons sur tous les clics de l'interface (souris, toucher, Entrée ou Espace au clavier). */
+export function installUiSounds() {
+  if (installed) return;
+  installed = true;
+  // En capture : le son part avant que le bouton ne change d'état ou ne quitte la page.
+  document.addEventListener(
+    'click',
+    (e) => {
+      const el = (e.target as Element | null)?.closest?.(CLICKABLE);
+      if (!el) return;
+      const kind = uiSoundFor(el);
+      if (kind) sfx.ui(kind);
+    },
+    true,
+  );
+  document.addEventListener(
+    'change',
+    (e) => {
+      const el = e.target;
+      if (el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === 'range')) sfx.ui('click');
+    },
+    true,
+  );
+}
