@@ -187,7 +187,6 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | PUT | `/api/admin/routes/:id/segments` | `{ segments: [{ name, kind, color?, startM, endM }] }` (≤ 500) : remplace tous les segments (découpage automatique) ; D+ et pentes recalculés par le serveur |
 | PATCH | `/api/admin/segments/:id` | `{ name?, kind?, color?, startM?, endM? }` |
 | DELETE | `/api/admin/segments/:id` | |
-
 | GET | `/api/admin/sessions` | `{ sessions: (SessionInfo & { shareToken, summary })[] }` |
 | POST | `/api/admin/sessions/:id/stop` | Force l'arrêt |
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
