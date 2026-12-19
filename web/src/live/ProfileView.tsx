@@ -1,8 +1,8 @@
 // Profil d'altitude qui défile façon jeu de plateforme, avec le cycliste qui monte et descend.
-import { profileAt, type Checkpoint, type RouteProfile, type Segment } from '@pixel-ride/shared';
+import { profileAt, type Checkpoint, type RouteProfile, type Segment, type Sport } from '@pixel-ride/shared';
 import { useEffect, useRef } from 'preact/hooks';
 import { C, CHECKPOINT_COLORS, gradeColor } from '../lib/palette';
-import { drawCloud, drawFlag, drawRiderSide, pixelText, pixelTextWidth } from '../lib/pixels';
+import { drawAthleteSide, drawCloud, drawFlag, pixelText, pixelTextWidth } from '../lib/pixels';
 import { PixelSurface, attachGestures, hash2, type ZoomControls } from './canvas';
 
 export interface ProfileViewProps {
@@ -17,6 +17,8 @@ export interface ProfileViewProps {
   /** Affiche tout le parcours (page d'un parcours) au lieu de suivre le cycliste. */
   fit?: boolean;
   showRider?: boolean;
+  /** Sport du parcours : cycliste, coureur (trail) ou randonneur. */
+  sport?: Sport;
 }
 
 interface View {
@@ -248,7 +250,7 @@ function render(surface: PixelSurface, p: ProfileViewProps, v: View, phase: numb
   }
 
   if (showRider) {
-    drawRiderSide(ctx, rx, Math.round(yAt(profileAt(prof, rider).ele)) + 1, phase);
+    drawAthleteSide(ctx, rx, Math.round(yAt(profileAt(prof, rider).ele)) + 1, phase, p.sport);
     if (riderTag) {
       const b = riderTag.box;
       ctx.fillStyle = C.night;

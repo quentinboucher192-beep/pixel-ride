@@ -417,6 +417,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               passed={passed}
               controls={profileControls}
               showRider={!stats?.hidden}
+              sport={player.sport}
             />
             <div class="overlay-tools" style={{ flexDirection: 'row', top: '4px' }}>
               <button class="btn icon small" onClick={() => profileControls.current?.zoomIn()} aria-label="Zoomer sur le profil">

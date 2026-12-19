@@ -1,6 +1,6 @@
 // Image d'aperçu des liens partagés (WhatsApp, Messenger, Telegram…) : un écran pixel-art
 // 400 × 210 agrandi 3 fois (1200 × 630), encodé en PNG à palette, sans bibliothèque.
-import { drawFlag, drawRiderSide, gradeColor, PIXEL_COLORS as C, type PixelCtx } from '@pixel-ride/shared';
+import { drawAthleteSide, drawFlag, gradeColor, PIXEL_COLORS as C, type PixelCtx, type Sport } from '@pixel-ride/shared';
 
 export const OG_W = 400;
 export const OG_H = 210;
@@ -198,6 +198,8 @@ export interface OgScene {
   badge: OgBadge;
   /** Profil : distances (m) et altitudes (m), même longueur. Absent : profil « que des cols ». */
   profile?: { dist: ArrayLike<number>; ele: ArrayLike<number> } | null;
+  /** Sport du parcours : cycliste (par défaut), coureur ou randonneur. */
+  sport?: Sport;
 }
 
 export const BADGES: Record<Exclude<OgBadge, null>, { text: string; bg: string; fg: string }> = {
@@ -330,7 +332,7 @@ export function renderOgScene(scene: OgScene): PixelImage {
   img.fillRect(0, bottom, OG_W, OG_H - bottom);
   img.fillStyle = C.forest;
   img.fillRect(0, bottom, OG_W, 2);
-  // Drapeau d'arrivée, et cycliste (agrandi 2 fois) au sommet, ou aux trois quarts si le sommet est l'arrivée
+  // Drapeau d'arrivée, et sportif (agrandi 2 fois) au sommet, ou aux trois quarts si le sommet est l'arrivée
   const yEnd = yOf(eleAt(prof, prof.dist[n - 1], hint));
   drawFlag(img, x1 - 2, yEnd - 1, C.sun, false);
   let rx = summit.x;
@@ -340,7 +342,7 @@ export function renderOgScene(scene: OgScene): PixelImage {
     ry = yOf(eleAt(prof, prof.dist[0] + 0.72 * total, hint));
   }
   rx = Math.min(x1 - 40, Math.max(x0 + 14, rx));
-  drawRiderSide(scaled(img, rx, ry, 2), 0, 0, 1.2);
+  drawAthleteSide(scaled(img, rx, ry, 2), 0, 0, 1.2, scene.sport);
   return img;
 }
 

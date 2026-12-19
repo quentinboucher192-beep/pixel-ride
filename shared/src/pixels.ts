@@ -2,6 +2,8 @@
 // Partagées par le site (canvas) et le serveur (image d'aperçu des liens) : elles n'utilisent que
 // fillStyle et fillRect.
 
+import type { Sport } from './sport';
+
 /** Palette maison (miroir des variables CSS du site). */
 export const PIXEL_COLORS = {
   night: '#14142b',
@@ -165,6 +167,91 @@ export function drawRiderSide(ctx: Ctx, x: number, y: number, phase: number, jer
   line(ctx, hip.x, hip.y, kf.x, kf.y, C.blue);
   line(ctx, kf.x, kf.y, pf.x, pf.y, C.skin);
   px(ctx, pf.x, pf.y, C.night);
+}
+
+type Pt = { x: number; y: number };
+
+/**
+ * Jambe vue de profil, vers la droite : cuisse puis tibia, chaussure au bout. `a` : angle du cycle
+ * (la jambe avance quand cos(a) > 0, genou plié ; elle pousse au sol quand cos(a) < 0).
+ * Le pied ne descend jamais sous le sol (yGround).
+ */
+function legSide(ctx: Ctx, hip: Pt, a: number, swing: number, bend: number, yGround: number, shorts: string, shoe: string) {
+  const th = Math.sin(a) * swing;
+  const knee = { x: hip.x + Math.round(4 * Math.sin(th)), y: hip.y + Math.round(4 * Math.cos(th)) };
+  const sh = th - (0.12 + bend * Math.max(0, Math.cos(a)));
+  const foot = { x: knee.x + Math.round(4 * Math.sin(sh)), y: Math.min(yGround, knee.y + Math.round(4 * Math.cos(sh))) };
+  line(ctx, hip.x, hip.y, knee.x, knee.y, shorts);
+  line(ctx, knee.x, knee.y, foot.x, foot.y, C.skin);
+  line(ctx, foot.x, foot.y, foot.x + 1, foot.y, shoe);
+  return foot;
+}
+
+/** Bras plié vu de profil (balancier opposé à la jambe du même côté) ; renvoie la main. */
+function armSide(ctx: Ctx, shoulder: Pt, a: number, swing: number, sleeve: string): Pt {
+  const s = Math.sin(a);
+  const elbow = { x: shoulder.x + Math.round(swing * s), y: shoulder.y + 3 };
+  const hand = { x: elbow.x + 2, y: elbow.y - (s > 0.3 ? 2 : 1) };
+  line(ctx, shoulder.x, shoulder.y, elbow.x, elbow.y, sleeve);
+  line(ctx, elbow.x, elbow.y, hand.x, hand.y, C.skin);
+  return hand;
+}
+
+/**
+ * Coureur (trail) vu de profil, courant vers la droite. (x, y) = sol sous le coureur.
+ * phase : avancement de la foulée (radians). Même encombrement que le cycliste (19 px de haut).
+ */
+export function drawRunnerSide(ctx: Ctx, x: number, y: number, phase: number, jersey: string = C.green) {
+  x = Math.round(x);
+  y = Math.round(y);
+  const hip = { x, y: y - 8 };
+  const shoulder = { x: x + 2, y: y - 14 };
+  // Côté éloigné d'abord (bras, puis jambe), le corps, puis le côté proche.
+  armSide(ctx, shoulder, phase, 2.5, jersey);
+  legSide(ctx, hip, phase + Math.PI, 0.7, 1.3, y, C.blue, C.snow);
+  line(ctx, hip.x, hip.y, shoulder.x, shoulder.y, jersey);
+  line(ctx, hip.x + 1, hip.y, shoulder.x + 1, shoulder.y, jersey);
+  disc(ctx, x + 3, y - 16, 1, C.skin);
+  // Casquette à visière
+  line(ctx, x + 2, y - 18, x + 4, y - 18, C.sun);
+  line(ctx, x + 2, y - 17, x + 5, y - 17, C.sun);
+  legSide(ctx, hip, phase, 0.7, 1.3, y, C.blue, C.snow);
+  armSide(ctx, shoulder, phase + Math.PI, 2.5, jersey);
+}
+
+/**
+ * Randonneur vu de profil, marchant vers la droite : sac à dos, chapeau et bâton.
+ * (x, y) = sol sous le marcheur ; phase : avancement du pas (radians, pas plus lent que la foulée).
+ */
+export function drawHikerSide(ctx: Ctx, x: number, y: number, phase: number, jersey: string = C.green) {
+  x = Math.round(x);
+  y = Math.round(y);
+  const a = phase * 0.6;
+  const hip = { x, y: y - 8 };
+  const shoulder = { x: x + 1, y: y - 14 };
+  legSide(ctx, hip, a + Math.PI, 0.45, 0.6, y, C.blue, C.night);
+  // Sac à dos (rabat plus sombre)
+  ctx.fillStyle = C.red;
+  ctx.fillRect(x - 2, y - 15, 3, 6);
+  ctx.fillStyle = C.brown;
+  ctx.fillRect(x - 2, y - 16, 3, 1);
+  line(ctx, hip.x, hip.y, shoulder.x, shoulder.y, jersey);
+  line(ctx, hip.x + 1, hip.y, shoulder.x + 1, shoulder.y, jersey);
+  disc(ctx, x + 2, y - 16, 1, C.skin);
+  // Chapeau à bord
+  line(ctx, x + 1, y - 18, x + 3, y - 18, C.sun);
+  line(ctx, x, y - 17, x + 4, y - 17, C.sun);
+  legSide(ctx, hip, a, 0.45, 0.6, y, C.blue, C.night);
+  // Bras proche et bâton planté devant
+  const hand = armSide(ctx, shoulder, a + Math.PI, 1.5, jersey);
+  line(ctx, hand.x, hand.y, hand.x + 2 + Math.round(1.5 * Math.sin(a)), y, C.mist);
+}
+
+/** Sportif vu de profil selon le sport du parcours : cycliste, coureur ou randonneur. */
+export function drawAthleteSide(ctx: Ctx, x: number, y: number, phase: number, sport?: Sport | null, jersey: string = C.green) {
+  if (sport === 'trail') drawRunnerSide(ctx, x, y, phase, jersey);
+  else if (sport === 'hike') drawHikerSide(ctx, x, y, phase, jersey);
+  else drawRiderSide(ctx, x, y, phase, jersey);
 }
 
 /** Cycliste vu de dessus (marqueur), orienté selon le cap (degrés, 0 = nord). */

@@ -30,7 +30,7 @@ function badgeParam(c: Context<AppEnv>): OgBadge {
 
 const routeInfo = (r: RouteRow) => `${fmtKm(r.distance_m)} · D+ ${fmtMeters(r.gain_m)}`;
 /** Version du dessin : à augmenter quand l'image change, pour ne pas resservir l'ancienne (caches d'un jour). */
-const OG_DRAW_VERSION = 2;
+const OG_DRAW_VERSION = 3;
 const routeImage = (r: RouteRow, badge: OgBadge) =>
   `/og/route/${encodeURIComponent(r.slug)}.png?${badge ? `b=${badge}&` : ''}v=${r.updated_at}-${OG_DRAW_VERSION}`;
 const siteImage = (badge: OgBadge) => `/og/site.png?${badge ? `b=${badge}&` : ''}v=${OG_DRAW_VERSION}`;
@@ -224,7 +224,7 @@ ogRoutes.get('/route/:file', (c) => {
     const route = await getRoute(c.env, m[1]);
     if (!route) return null;
     const prof = decodeProfile(await loadCompactProfile(c.env, route.profile_key));
-    return { headline: route.name, info: routeInfo(route), badge: badgeParam(c), profile: { dist: prof.dist, ele: prof.ele } };
+    return { headline: route.name, info: routeInfo(route), badge: badgeParam(c), profile: { dist: prof.dist, ele: prof.ele }, sport: asSport(route.sport) };
   });
 });
 
