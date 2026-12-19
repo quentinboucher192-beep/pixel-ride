@@ -2,7 +2,9 @@
 // WebSocket (direct), curseur de rembobinage et lecture accélérée.
 import {
   LiveEngine,
+  SPORT_INFO,
   TimelineBuilder,
+  asSport,
   decodeProfile,
   decodeTrack,
   fmtChrono,
@@ -21,6 +23,7 @@ import {
   type SessionInfo,
   type SessionStatus,
   type SessionSummary,
+  type Sport,
   type TrackPoint,
   type ViewerEvent,
   type Weather,
@@ -28,6 +31,11 @@ import {
 import { api } from '../lib/api';
 import { getLiveToken } from '../lib/token';
 import { sfx } from '../lib/sound';
+
+/** « Cycliste virtuel », « Traileur virtuel », « Randonneur virtuel ». */
+export function virtualName(sport: Sport): string {
+  return `${SPORT_INFO[sport].athlete.replace(/^Le /, '').replace(/^./, (c) => c.toUpperCase())} virtuel`;
+}
 
 export interface RouteInfo {
   id: string;
@@ -42,6 +50,8 @@ export interface RouteInfo {
   maxEle: number;
   stars: number;
   bbox: [number, number, number, number];
+  /** Sport du parcours (vélo si absent). */
+  sport?: Sport;
 }
 
 interface SessionResponse {
@@ -117,7 +127,9 @@ export class Player {
   readonly checkpoints: Checkpoint[];
   readonly segments: Segment[];
   readonly riderName: string;
-  private readonly engineSettings: { pauseSpeedKmh: number; pauseDelayS: number; massKg: number };
+  private readonly engineSettings: { sport: Sport; pauseSpeedKmh: number; pauseDelayS: number; massKg: number };
+  /** Sport de la sortie (celui du parcours au départ). */
+  readonly sport: Sport;
   /** Poids cycliste + vélo utilisé pour l'estimation des kcal. */
   readonly massKg: number;
 
@@ -163,7 +175,7 @@ export class Player {
 
   // Simulation (aucun échange avec le serveur : points générés et rejoués ici)
   readonly isSim: boolean;
-  /** Vitesse du cycliste virtuel sur le plat (km/h). */
+  /** Vitesse du cycliste virtuel sur le plat (km/h) : celle du sport au départ. */
   simFlatKmh = 25;
   /** Aperçu ouvert par l'admin : il peut diffuser la simulation à tous. */
   canBroadcast = false;
@@ -182,9 +194,11 @@ export class Player {
     this.profile = decodeProfile(data.profile);
     this.checkpoints = [...data.checkpoints].sort((a, b) => a.distM - b.distM);
     this.segments = data.segments;
-    this.riderName = data.session.simFactor ? 'Cycliste virtuel' : data.settings.riderName;
-    this.massKg = data.settings.massKg ?? 85;
-    this.engineSettings = { pauseSpeedKmh: data.settings.pauseSpeedKmh, pauseDelayS: data.settings.pauseDelayS, massKg: this.massKg };
+    this.sport = asSport(data.session.sport ?? data.route.sport);
+    this.riderName = data.session.simFactor ? virtualName(this.sport) : data.settings.riderName;
+    this.massKg = data.settings.massKg ?? 75;
+    this.engineSettings = { sport: this.sport, pauseSpeedKmh: data.settings.pauseSpeedKmh, pauseDelayS: data.settings.pauseDelayS, massKg: this.massKg };
+    this.simFlatKmh = SPORT_INFO[this.sport].simFlatKmh;
     this.status = data.session.status;
     this.summary = data.summary;
     this.passes = data.summary?.passes ?? [];
@@ -202,7 +216,8 @@ export class Player {
       `/api/routes/${encodeURIComponent(slug)}`,
     );
     const now = Date.now();
-    const session: SessionInfo = { id: 'simulation', routeId: d.route.id, routeSlug: d.route.slug, routeName: d.route.name, status: 'live', startedAt: now, endedAt: null };
+    const sport = asSport(d.route.sport);
+    const session: SessionInfo = { id: 'simulation', routeId: d.route.id, routeSlug: d.route.slug, routeName: d.route.name, status: 'live', startedAt: now, endedAt: null, sport };
     const p = new Player(
       {
         session,
@@ -211,7 +226,7 @@ export class Player {
         profile: d.profile,
         checkpoints: d.checkpoints,
         segments: d.segments,
-        settings: { pauseSpeedKmh: 3, pauseDelayS: 20, riderName: 'Cycliste virtuel' },
+        settings: { pauseSpeedKmh: 3, pauseDelayS: 20, riderName: virtualName(sport) },
       },
       null,
     );
@@ -228,7 +243,7 @@ export class Player {
     cancelAnimationFrame(this.raf);
     this.simFlatKmh = flatKmh;
     const t0 = Date.now();
-    this.simAll = planRide(this.profile, this.checkpoints, t0, { flatKmh, seed: t0 >>> 0 });
+    this.simAll = planRide(this.profile, this.checkpoints, t0, { sport: this.sport, flatKmh, seed: t0 >>> 0 });
     this.simIndex = 0;
     this.simT = t0;
     this.simHeld = false;

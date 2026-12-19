@@ -28,6 +28,8 @@ data class RouteSummary(
     val gainM: Double = 0.0,
     val lossM: Double = 0.0,
     val stars: Int = 1,
+    /** bike, trail ou hike (voir [Sport]). */
+    val sport: String = "bike",
     /** [minLat, minLon, maxLat, maxLon] */
     val bbox: List<Double> = emptyList(),
     @Serializable(with = LenientLongSerializer::class)
@@ -102,6 +104,8 @@ data class SessionInfo(
     val endedAt: Long? = null,
     /** Accélération d'une simulation (null pour une vraie sortie). */
     val simFactor: Double? = null,
+    /** Sport du parcours au départ (voir [Sport]). */
+    val sport: String = "bike",
 ) {
     val isOpen: Boolean get() = status == "live" || status == "paused"
 }
@@ -401,6 +405,7 @@ data class ServerSession(
     @Serializable(with = LenientLongSerializer::class)
     val endedAt: Long? = null,
     val simFactor: Double? = null,
+    val sport: String = "bike",
     val distM: Double = 0.0,
     val movingS: Double = 0.0,
     val gainM: Double = 0.0,
@@ -416,7 +421,7 @@ data class ServerSessionsResponse(val sessions: List<ServerSession> = emptyList(
 @Serializable
 data class SimulateRequest(
     val factor: Int,
-    val flatKmh: Int,
+    val flatKmh: Double,
     /** Envoyer l'activité sur Strava à l'arrivée (absent : préférences Strava). */
     val strava: Boolean? = null,
 )

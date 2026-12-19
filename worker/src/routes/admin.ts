@@ -1,4 +1,5 @@
 import {
+  asSport,
   buildGpx,
   buildRouteGpx,
   CHECKPOINT_LABELS,
@@ -71,7 +72,7 @@ import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
 import { pushSettingsRoutes } from './push';
 import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
-import { gpxResponse, sessionGpxFile, sessionGpxName, sessionStrava } from '../lib/strava';
+import { GPX_TYPE, gpxResponse, sessionGpxFile, sessionGpxName, sessionStrava } from '../lib/strava';
 
 export const adminRoutes = new Hono<AppEnv>();
 
@@ -139,6 +140,7 @@ adminRoutes.post('/routes', async (c) => {
     name: typeof form.name === 'string' ? form.name : '',
     description: typeof form.description === 'string' ? form.description : '',
     color: typeof form.color === 'string' && form.color ? form.color : undefined,
+    sport: typeof form.sport === 'string' && form.sport ? form.sport : undefined,
   });
   if (!meta.success) fail(400, meta.error.issues[0]?.message.endsWith('.') ? meta.error.issues[0].message : 'Champs invalides.');
   const imported = await importGpx(c.env, form.file);
@@ -148,10 +150,10 @@ adminRoutes.post('/routes', async (c) => {
   const p = imported.profile;
   const now = Date.now();
   await c.env.DB.prepare(
-    `INSERT INTO routes (id, slug, name, description, color, distance_m, gain_m, loss_m, min_ele, max_ele, bbox, gpx_key, profile_key, mini, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO routes (id, slug, name, description, color, sport, distance_m, gain_m, loss_m, min_ele, max_ele, bbox, gpx_key, profile_key, mini, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, slug, meta.data.name, meta.data.description, meta.data.color ?? '#ffcc33', p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, JSON.stringify(miniProfile(p)), now, now)
+    .bind(id, slug, meta.data.name, meta.data.description, meta.data.color ?? '#ffcc33', meta.data.sport, p.totalDist, p.totalGain, p.totalLoss, p.minEle, p.maxEle, JSON.stringify(p.bbox), gpxKey, profileKey, JSON.stringify(miniProfile(p)), now, now)
     .run();
   const route = (await getRoute(c.env, id))!;
   return c.json({ route: routeSummary(route), warning: imported.warning }, 201);
@@ -173,8 +175,8 @@ adminRoutes.patch('/routes/:id', async (c) => {
   const body = await readJson(c, routePatchSchema);
   const name = body.name ?? route.name;
   const slug = body.name && body.name !== route.name ? await uniqueSlug(c.env, slugify(body.name), route.id) : route.slug;
-  await c.env.DB.prepare('UPDATE routes SET name = ?, slug = ?, description = ?, color = ?, updated_at = ? WHERE id = ?')
-    .bind(name, slug, body.description ?? route.description, body.color ?? route.color, Date.now(), route.id)
+  await c.env.DB.prepare('UPDATE routes SET name = ?, slug = ?, description = ?, color = ?, sport = ?, updated_at = ? WHERE id = ?')
+    .bind(name, slug, body.description ?? route.description, body.color ?? route.color, body.sport ?? route.sport ?? 'bike', Date.now(), route.id)
     .run();
   return c.json({ route: routeSummary((await getRoute(c.env, route.id))!) });
 });
@@ -507,7 +509,7 @@ adminRoutes.get('/sessions/:id/gpx', async (c) => {
   if (s.status !== 'live' && s.status !== 'paused') return exportSessionGpx(c);
   const res = await liveStub(c.env, s.id).track(0, 'admin');
   if ('error' in res) fail(res.status, res.error);
-  return gpxResponse(buildGpx(sessionGpxName(s), decodeTrack(res.track), { type: 'cycling' }), sessionGpxFile(s));
+  return gpxResponse(buildGpx(sessionGpxName(s), decodeTrack(res.track), { type: GPX_TYPE[asSport(s.sport)] }), sessionGpxFile(s));
 });
 
 adminRoutes.delete('/sessions/:id', async (c) => {

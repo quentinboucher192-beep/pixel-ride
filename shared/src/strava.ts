@@ -1,5 +1,6 @@
 // Activités Strava créées à la fin d'une sortie (vraie ou simulée) : nom, description et trace.
-import { fmtDuration, fmtInt, fmtKm, fmtMeters, fmtSpeed } from './format';
+import { fmtDuration, fmtInt, fmtKm, fmtMeters, fmtPaceOrSpeed } from './format';
+import { asSport, SPORT_INFO, type Sport } from './sport';
 import { isClimbKind, SEGMENT_KIND_LABELS, type SessionSummary, type TrackPoint } from './types';
 
 /** Description limitée (Strava accepte plus, mais le fil reste lisible). */
@@ -17,32 +18,43 @@ export interface StravaActivityInput {
   simFactor: number | null;
   /** Lien du replay sur le site, s'il est visible par tous. */
   replayUrl?: string | null;
+  /** Sport de la sortie (vélo par défaut). */
+  sport?: Sport;
 }
 
-export function stravaActivityName(routeName: string, simFactor: number | null): string {
-  const name = routeName.trim() || 'Sortie vélo';
+const OUTING: Record<Sport, string> = { bike: 'Sortie vélo', trail: 'Sortie trail', hike: 'Randonnée' };
+
+export function stravaActivityName(routeName: string, simFactor: number | null, sport: Sport = 'bike'): string {
+  const name = routeName.trim() || OUTING[sport];
   return (simFactor != null ? `SIMULATION · ${name}` : name).slice(0, 200);
 }
 
 /** Description en français : parcours, temps, vitesses, pauses, énergie, montées, messages, replay. */
 export function stravaDescription(i: StravaActivityInput): string {
   const s = i.summary;
+  const sport = asSport(i.sport);
+  const pace = SPORT_INFO[sport].pace;
+  const sp = (kmh: number) => {
+    const f = fmtPaceOrSpeed(kmh, pace);
+    return `${f.value} ${f.unit}`;
+  };
   const lines: string[] = [];
   if (i.simFactor != null) {
-    lines.push(`Sortie SIMULÉE par Que des watts (cycliste virtuel, temps ×${i.simFactor}) : ce n'est pas une vraie sortie.`, '');
+    const who = `${SPORT_INFO[sport].athlete.replace(/^Le /, '').toLowerCase()} virtuel`;
+    lines.push(`Sortie SIMULÉE par Que des watts (${who}, temps ×${i.simFactor}) : ce n'est pas une vraie sortie.`, '');
   }
   lines.push(`Parcours « ${i.routeName} » : ${fmtKm(i.routeDistM)} · D+ ${fmtMeters(i.routeGainM)}`);
   const done = `Réalisé : ${fmtKm(s.distM)} · D+ ${fmtMeters(s.gainDoneM)}`;
   lines.push(s.arrived ? `${done} · arrivée atteinte` : done);
   lines.push(`Temps en mouvement : ${fmtDuration(s.movingS)} (total ${fmtDuration(s.elapsedS)})`);
-  lines.push(`Vitesse moyenne : ${fmtSpeed(s.avgMovingKmh)} km/h · max ${fmtSpeed(s.maxSpeedKmh)} km/h`);
+  lines.push(pace ? `Allure moyenne : ${sp(s.avgMovingKmh)} · meilleure ${sp(s.maxSpeedKmh)}` : `Vitesse moyenne : ${sp(s.avgMovingKmh)} · max ${sp(s.maxSpeedKmh)}`);
   if (s.pauseCount > 0) lines.push(`Pauses : ${s.pauseCount} (${fmtDuration(s.pauseS)})`);
   if (s.kcal && s.kcal > 0) lines.push(`Énergie estimée : ${fmtInt(s.kcal)} kcal`);
   const climbs = s.segments.filter((r) => isClimbKind(r.kind));
   if (climbs.length) {
     lines.push('', 'Montées :');
     for (const r of climbs.slice(0, MAX_CLIMBS)) {
-      lines.push(`• ${r.name} (${SEGMENT_KIND_LABELS[r.kind].toLowerCase()}) : ${fmtDuration(r.durationS)} à ${fmtSpeed(r.avgSpeedKmh)} km/h`);
+      lines.push(`• ${r.name} (${SEGMENT_KIND_LABELS[r.kind].toLowerCase()}) : ${fmtDuration(r.durationS)} à ${sp(r.avgSpeedKmh)}`);
     }
     if (climbs.length > MAX_CLIMBS) lines.push(`• … et ${climbs.length - MAX_CLIMBS} autre(s)`);
   }

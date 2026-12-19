@@ -60,6 +60,7 @@ import fr.pixelride.app.ui.theme.PxText
 import fr.pixelride.app.util.Perms
 import fr.pixelride.app.util.shareLiveLink
 import fr.pixelride.core.format.Fmt
+import fr.pixelride.core.model.Sport
 import fr.pixelride.core.format.Labels
 import fr.pixelride.core.messages.QuickReplies
 import fr.pixelride.core.model.ApiLimits
@@ -159,6 +160,7 @@ fun RecordingScreen(onBack: () -> Unit, onExit: () -> Unit) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val pendingReplies by vm.pendingReplies.collectAsStateWithLifecycle()
     val route by vm.route.collectAsStateWithLifecycle()
+    val sport = Sport.of(route?.detail?.route?.sport)
     val context = LocalContext.current
     val notifier = remember { (context.applicationContext as PixelRideApp).container.notifier }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -213,7 +215,7 @@ fun RecordingScreen(onBack: () -> Unit, onExit: () -> Unit) {
         ) {
             Text(rec?.routeName.orEmpty(), style = PxText.Title.copy(color = Px.Yellow), maxLines = 2, overflow = TextOverflow.Ellipsis)
             when (phase) {
-                RecordingPhase.FINISHED -> StageClear(state.summary, onExit)
+                RecordingPhase.FINISHED -> StageClear(state.summary, sport, onExit)
                 RecordingPhase.CLOSED_BY_SERVER -> {
                     Banner(state.notice ?: "La sortie a été terminée côté serveur.", color = Px.Orange)
                     PixelButton("RETOUR AUX PARCOURS", onExit, modifier = Modifier.fillMaxWidth())
@@ -246,7 +248,7 @@ fun RecordingScreen(onBack: () -> Unit, onExit: () -> Unit) {
                     if (phase == RecordingPhase.STOPPING) {
                         PixelButton("RETOUR AUX PARCOURS", onExit, color = Px.Night2, textColor = Px.Light, modifier = Modifier.fillMaxWidth())
                     }
-                    Hud(state, rec, phase, now)
+                    Hud(state, rec, phase, now, sport)
                 }
             }
             route?.let { r ->
@@ -342,22 +344,22 @@ private fun StatusStrip(state: RecordingUiState, phase: RecordingPhase, now: Lon
 }
 
 @Composable
-private fun Hud(state: RecordingUiState, rec: ActiveRecording?, phase: RecordingPhase, now: Long) {
+private fun Hud(state: RecordingUiState, rec: ActiveRecording?, phase: RecordingPhase, now: Long, sport: Sport) {
     val s = state.stats
     val stale = state.statsReceivedAt?.let { now - it > 60_000 } ?: true
     val speed = if (phase == RecordingPhase.RECORDING) state.gpsSpeedKmh ?: s?.speedKmh else 0.0
     val chronoS = rec?.let { (now - it.startedAt) / 1000.0 } ?: s?.elapsedS ?: 0.0
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatTile(
-            "VITESSE",
-            speed?.let { Fmt.speed(it) } ?: "—",
+            if (sport.pace) "ALLURE" else "VITESSE",
+            speed?.let { if (sport.pace) Fmt.pace(it) else Fmt.speed(it) } ?: "—",
             Modifier.weight(1.3f),
             accent = Px.Cyan,
-            sub = "km/h",
+            sub = if (sport.pace) "min/km" else "km/h",
             valueStyle = PxText.ValueXL,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("MOYENNE", s?.let { Fmt.speedUnit(it.avgMovingKmh) } ?: "—", accent = Px.Purple)
+            StatTile(if (sport.pace) "ALLURE MOY." else "MOYENNE", s?.let { Fmt.paceOrSpeed(it.avgMovingKmh, sport.pace) } ?: "—", accent = Px.Purple)
             StatTile("CHRONO", Fmt.chrono(chronoS), accent = Px.Yellow)
         }
     }
@@ -407,7 +409,7 @@ private fun Hud(state: RecordingUiState, rec: ActiveRecording?, phase: Recording
 }
 
 @Composable
-private fun StageClear(summary: SessionSummary?, onExit: () -> Unit) {
+private fun StageClear(summary: SessionSummary?, sport: Sport, onExit: () -> Unit) {
     PixelPanel(Modifier.fillMaxWidth(), border = Px.Green) {
         Text("★ STAGE CLEAR ★", style = PxText.TitleL.copy(color = Px.Green))
         if (summary == null) {
@@ -418,8 +420,8 @@ private fun StageClear(summary: SessionSummary?, onExit: () -> Unit) {
                 "Temps total" to Fmt.duration(summary.elapsedS),
                 "En mouvement" to Fmt.duration(summary.movingS),
                 "Pauses" to "${Fmt.duration(summary.pauseS)} (${summary.pauseCount})",
-                "Moyenne" to Fmt.speedUnit(summary.avgMovingKmh),
-                "Vitesse max" to Fmt.speedUnit(summary.maxSpeedKmh),
+                (if (sport.pace) "Allure moyenne" else "Moyenne") to Fmt.paceOrSpeed(summary.avgMovingKmh, sport.pace),
+                (if (sport.pace) "Meilleure allure" else "Vitesse max") to Fmt.paceOrSpeed(summary.maxSpeedKmh, sport.pace),
                 "D+" to Fmt.meters(summary.gainDoneM),
                 "Messages reçus" to Fmt.int(summary.messagesCount.toDouble()),
                 "Arrivée" to if (summary.arrived) "atteinte ✓" else "non atteinte",
@@ -431,7 +433,7 @@ private fun StageClear(summary: SessionSummary?, onExit: () -> Unit) {
                 }
             }
             summary.segments.forEach { r ->
-                Text("${r.name} : ${Fmt.chrono(r.durationS)} à ${Fmt.speedUnit(r.avgSpeedKmh)}", style = PxText.BodyS, modifier = Modifier.padding(top = 4.dp))
+                Text("${r.name} : ${Fmt.chrono(r.durationS)} à ${Fmt.paceOrSpeed(r.avgSpeedKmh, sport.pace)}", style = PxText.BodyS, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

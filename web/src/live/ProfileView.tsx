@@ -104,7 +104,7 @@ export function ProfileView(props: ProfileViewProps) {
 
   useEffect(draw);
 
-  return <canvas ref={canvasRef} role="img" aria-label="Profil d'altitude du parcours (altitudes à gauche) avec la position et l'altitude du cycliste." />;
+  return <canvas ref={canvasRef} role="img" aria-label="Profil d'altitude du parcours (altitudes à gauche) avec la position et l'altitude du sportif." />;
 }
 
 function render(surface: PixelSurface, p: ProfileViewProps, v: View, phase: number) {

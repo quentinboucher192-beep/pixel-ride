@@ -1,5 +1,5 @@
 // Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
-import { fmtAgo, fmtDate, fmtDuration, isClimbKind, nearestHour, routeWindClasses, uniformField, type WindField } from '@pixel-ride/shared';
+import { fmtAgo, fmtDate, fmtDuration, isClimbKind, nearestHour, routeWindClasses, simSpeedLabel, SPORT_INFO, uniformField, type WindField } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
@@ -12,7 +12,7 @@ import { broadcastSimulation, nearestSimFactor } from '../lib/simlive';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
 import { Hud } from './Hud';
-import { Player } from './player';
+import { Player, virtualName } from './player';
 import { ProfileView } from './ProfileView';
 import type { RealMapProps } from './RealMap';
 import { RetroView } from './RetroView';
@@ -225,7 +225,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   );
   const windTitle = gridField
     ? 'Flux de vent réels (prévisions Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)'
-    : 'Vent mesuré au cycliste (Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)';
+    : 'Vent mesuré à sa position (Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)';
   const commonViewProps = {
     profile: player.profile,
     checkpoints: player.checkpoints,
@@ -267,7 +267,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             )}{' '}
             {simFactor && (
               <>
-                <span class="chip sun" title="Cycliste virtuel lancé depuis l'administration">
+                <span class="chip sun" title={`${player.riderName} lancé depuis l'administration`}>
                   SIMULATION ×{simFactor}
                 </span>{' '}
               </>
@@ -337,8 +337,8 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               <button
                 class={`btn icon small ${follow ? 'on' : 'secondary'}`}
                 onClick={() => stageControls.current?.recenter()}
-                aria-label="Suivre le cycliste"
-                title="Suivre le cycliste"
+                aria-label="Suivre la position"
+                title="Suivre la position"
                 aria-pressed={follow}
               >
                 ⌖
@@ -425,7 +425,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               <button class="btn icon small" onClick={() => profileControls.current?.zoomOut()} aria-label="Dézoomer le profil">
                 −
               </button>
-              <button class="btn icon small secondary" onClick={() => profileControls.current?.recenter()} aria-label="Recentrer le profil sur le cycliste">
+              <button class="btn icon small secondary" onClick={() => profileControls.current?.recenter()} aria-label="Recentrer le profil sur la position">
                 ⌖
               </button>
             </div>
@@ -442,6 +442,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           sim={player.isSim}
           simFactor={simFactor}
           massKg={player.massKg}
+          sport={player.sport}
           climbs={player.segments.some((s) => isClimbKind(s.kind))}
           extraS={extraS}
           ageS={ageS}
@@ -457,8 +458,8 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
             player.summary && (
               <div class="panel stack">
                 <h3>RÉCAP · {fmtDate(player.session.startedAt)}</h3>
-                <SummaryTable summary={player.summary} />
-                <SegmentsTable summary={player.summary} />
+                <SummaryTable summary={player.summary} sport={player.sport} />
+                <SegmentsTable summary={player.summary} sport={player.sport} />
                 <PassesTable summary={player.summary} />
               </div>
             )
@@ -471,7 +472,6 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   );
 }
 
-const SIM_SPEEDS = [15, 20, 25, 30, 35, 40];
 
 /** Réglages de l'aperçu local : suspendre le temps, vitesse du cycliste virtuel, recommencer, diffuser (admin). */
 function SimPanel({ player }: { player: Player }) {
@@ -484,8 +484,8 @@ function SimPanel({ player }: { player: Player }) {
     <section class="panel stack" aria-label="Aperçu local">
       <h3>APERÇU LOCAL</h3>
       <p class="muted">
-        Un cycliste virtuel roule ce parcours en temps accéléré : ralenti en montée, arrêts aux ravitos et aux sommets. Cet aperçu tourne seulement dans ce navigateur : un autre
-        onglet ou un autre appareil ne le voit pas.
+        {virtualName(player.sport)} : il parcourt ce tracé en temps accéléré, ralenti en montée, avec des arrêts aux ravitos et aux sommets. Cet aperçu tourne seulement dans
+        ce navigateur : un autre onglet ou un autre appareil ne le voit pas.
       </p>
       {player.canBroadcast && (
         <div class="stack">
@@ -496,7 +496,7 @@ function SimPanel({ player }: { player: Player }) {
               setBusy(true);
               setError(null);
               try {
-                await broadcastSimulation(player.route.id, player.route.name, factor, kmh);
+                await broadcastSimulation(player.route.id, player.route.name, factor, kmh, player.sport);
               } catch (e) {
                 setError(errorText(e));
               } finally {
@@ -519,9 +519,9 @@ function SimPanel({ player }: { player: Player }) {
       <label>
         <span class="lbl">Vitesse sur le plat</span>
         <select value={kmh} onChange={(e) => setKmh(Number((e.target as HTMLSelectElement).value))}>
-          {SIM_SPEEDS.map((v) => (
+          {SPORT_INFO[player.sport].simSpeeds.map((v) => (
             <option key={v} value={v}>
-              {v} km/h
+              {simSpeedLabel(player.sport, v)}
             </option>
           ))}
         </select>

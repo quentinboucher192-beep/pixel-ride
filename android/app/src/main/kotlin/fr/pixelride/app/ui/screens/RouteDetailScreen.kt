@@ -48,6 +48,7 @@ import fr.pixelride.app.util.shareLiveLink
 import fr.pixelride.core.api.ApiException
 import fr.pixelride.core.api.CreateSessionResult
 import fr.pixelride.core.format.Fmt
+import fr.pixelride.core.model.Sport
 import fr.pixelride.core.format.Labels
 import fr.pixelride.core.model.RouteDetail
 import fr.pixelride.core.model.SessionInfo
@@ -238,7 +239,7 @@ class RouteDetailViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startSim(factor: Int, kmh: Int, strava: Boolean?) {
+    fun startSim(factor: Int, kmh: Double, strava: Boolean?) {
         val id = routeId ?: return
         if (simMutable.value.busy) return
         simMutable.update { it.copy(busy = true, error = null, info = null) }
@@ -367,6 +368,7 @@ fun RouteDetailScreen(routeId: String, onBack: () -> Unit, onRecordingStarted: (
                 SimulationPanel(
                     routeId = routeId,
                     routeDistM = route.profile.totalDist,
+                    sport = Sport.of(route.detail.route.sport),
                     current = sim.current,
                     strava = sim.strava,
                     busy = sim.busy,
@@ -414,7 +416,7 @@ private fun RouteContent(route: LoadedRoute) {
         StatTile("D−", Fmt.meters(route.profile.totalLoss), Modifier.weight(1f), accent = Px.Teal)
     }
     Text(
-        "Difficulté ${Labels.stars(summary.stars)} · altitude ${Fmt.meters(route.profile.minEle)} → ${Fmt.meters(route.profile.maxEle)}",
+        "${Sport.of(summary.sport).label} · difficulté ${Labels.stars(summary.stars)} · altitude ${Fmt.meters(route.profile.minEle)} → ${Fmt.meters(route.profile.maxEle)}",
         style = PxText.Body.copy(color = Px.Yellow),
     )
     if (summary.description.isNotBlank()) Text(summary.description, style = PxText.Body)

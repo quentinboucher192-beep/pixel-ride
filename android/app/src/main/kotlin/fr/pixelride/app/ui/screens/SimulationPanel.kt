@@ -24,16 +24,15 @@ import fr.pixelride.app.ui.theme.Px
 import fr.pixelride.app.ui.theme.PxText
 import fr.pixelride.core.format.Fmt
 import fr.pixelride.core.model.SimulationResponse
+import fr.pixelride.core.model.Sport
 import fr.pixelride.core.model.StravaStatus
 import kotlin.math.roundToInt
 
 /** Accélérations proposées sur le téléphone (×1 = temps réel, trop long pour un essai). */
 val SIM_FACTORS = listOf(10, 30, 60, 120, 300)
-const val SIM_MIN_KMH = 15
-const val SIM_MAX_KMH = 40
 
 /** Durée réelle approximative d'une simulation (même estimation que l'admin du site). */
-fun simRealMinutes(distanceM: Double, flatKmh: Int, factor: Int): Double =
+fun simRealMinutes(distanceM: Double, flatKmh: Double, factor: Int): Double =
     distanceM / 1000.0 / (flatKmh * 0.85) * 3600.0 / factor / 60.0
 
 private fun fmtMinutes(m: Double): String = when {
@@ -43,24 +42,26 @@ private fun fmtMinutes(m: Double): String = when {
 }
 
 /**
- * SIMULATION : un cycliste virtuel roule le parcours sur le serveur (temps accéléré) ; tout le site
- * affiche ce direct. À l'arrivée, l'activité part sur Strava si on le veut.
+ * SIMULATION : un sportif virtuel (selon le sport du parcours) le parcourt sur le serveur, en temps
+ * accéléré ; tout le site affiche ce direct. À l'arrivée, l'activité part sur Strava si on le veut.
  */
 @Composable
 fun SimulationPanel(
     routeId: String,
     routeDistM: Double,
+    sport: Sport,
     current: SimulationResponse?,
     strava: StravaStatus?,
     busy: Boolean,
     error: String?,
     info: String?,
-    onStart: (factor: Int, kmh: Int, strava: Boolean?) -> Unit,
+    onStart: (factor: Int, kmh: Double, strava: Boolean?) -> Unit,
     onStop: () -> Unit,
     onOpenLive: (String) -> Unit,
 ) {
     var factorIdx by remember { mutableIntStateOf(SIM_FACTORS.indexOf(60)) }
-    var kmh by remember { mutableIntStateOf(25) }
+    var speedIdx by remember(sport) { mutableIntStateOf(sport.simSpeeds.indexOf(sport.simFlatKmh).coerceAtLeast(0)) }
+    val kmh = sport.simSpeeds[speedIdx.coerceIn(0, sport.simSpeeds.lastIndex)]
     var toStrava by remember { mutableStateOf<Boolean?>(null) }
     var confirmStop by remember { mutableStateOf(false) }
     val factor = SIM_FACTORS[factorIdx]
@@ -84,7 +85,7 @@ fun SimulationPanel(
     PixelPanel(Modifier.fillMaxWidth(), border = Px.Yellow) {
         Text("SIMULATION", style = PxText.TitleS.copy(color = Px.Yellow))
         Text(
-            "Un cycliste virtuel roule ce parcours sur le serveur, en temps accéléré : tout le site affiche ce direct " +
+            "Un ${sport.virtualName} (parcours ${sport.label.lowercase()}) le parcourt sur le serveur, en temps accéléré : tout le site affiche ce direct " +
                 "(mention SIMULATION). Un vrai enregistrement l'arrête aussitôt.",
             style = PxText.BodyS,
             modifier = Modifier.padding(top = 6.dp),
@@ -110,7 +111,7 @@ fun SimulationPanel(
                 )
                 val total = s.distDoneM + s.distRemainingM
                 Text(
-                    "${Fmt.km(s.distDoneM)} / ${Fmt.km(total)} · ${Fmt.duration(s.elapsedS)} simulées · ${Fmt.speedUnit(s.speedKmh)}" +
+                    "${Fmt.km(s.distDoneM)} / ${Fmt.km(total)} · ${Fmt.duration(s.elapsedS)} simulées · ${Fmt.paceOrSpeed(s.speedKmh, sport.pace)}" +
                         if (s.arrived) " · arrivée ✓" else "",
                     style = PxText.Body,
                     modifier = Modifier.padding(top = 4.dp),
@@ -134,21 +135,27 @@ fun SimulationPanel(
             onUp = { factorIdx++ },
         )
         StepperRow(
-            text = "$kmh km/h sur le plat",
-            canDown = kmh > SIM_MIN_KMH,
-            canUp = kmh < SIM_MAX_KMH,
-            onDown = { kmh -= 5 },
-            onUp = { kmh += 5 },
+            text = "${Fmt.speed(kmh).removeSuffix(",0")} km/h sur le plat" + if (sport.pace) " (${Fmt.pace(kmh)} /km)" else "",
+            canDown = speedIdx > 0,
+            canUp = speedIdx < sport.simSpeeds.lastIndex,
+            onDown = { speedIdx-- },
+            onUp = { speedIdx++ },
         )
         Text(
             "Durée réelle : environ ${fmtMinutes(simRealMinutes(routeDistM, kmh, factor))}.",
             style = PxText.BodyS,
             modifier = Modifier.padding(top = 4.dp),
         )
-        val canStrava = strava?.canUpload == true
+        val canStrava = strava?.canUpload == true && sport.stravaSim
         val sendStrava = toStrava ?: strava?.prefs?.sims ?: false
         if (canStrava) {
             YesNoRow("Créer l'activité Strava à l'arrivée", sendStrava, enabled = !busy) { toStrava = it }
+        } else if (strava?.canUpload == true) {
+            Text(
+                "Strava n'a pas de randonnée virtuelle : cette simulation n'y sera pas envoyée.",
+                style = PxText.BodyS,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         } else {
             Text(
                 "Strava non relié : RÉGLAGES → STRAVA pour envoyer l'activité à l'arrivée.",

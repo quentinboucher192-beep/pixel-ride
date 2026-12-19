@@ -37,7 +37,7 @@ export function SettingsPage() {
           <section class="panel stack">
             <h3>DIRECT</h3>
             <div class="form-grid">
-              <Field label="Nom affiché du cycliste">
+              <Field label="Nom affiché (titre du direct, réponses aux messages)">
                 <input value={s.riderName} maxLength={30} required onInput={(e) => set('riderName', val(e))} />
               </Field>
               <Field label="Visibilité du direct">
@@ -74,10 +74,10 @@ export function SettingsPage() {
           <section class="panel stack">
             <h3>ÉNERGIE (KCAL)</h3>
             <p class="muted">
-              Les kcal affichées sont une estimation (roulement, air, dénivelé), sans capteur de puissance ni cardio. Elles dépendent du poids total ; le nouveau poids compte
+              Les kcal affichées sont une estimation (roulement, air, dénivelé), sans capteur de puissance ni cardio. Elles dépendent du poids de la personne et de son matériel ; le nouveau poids compte
               à partir de la prochaine sortie.
             </p>
-            <Field label={`Poids cycliste + vélo : ${s.massKg} kg`}>
+            <Field label={`Poids de la personne : ${s.massKg} kg (+ vélo 9 kg, sac de trail 1 kg ou de rando 5 kg)`}>
               <input type="range" min={40} max={150} step={1} value={s.massKg} onInput={(e) => set('massKg', num(e))} />
             </Field>
           </section>

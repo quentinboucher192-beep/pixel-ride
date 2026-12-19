@@ -4,7 +4,7 @@
 // Les clés VAPID du serveur sont créées au premier besoin et rangées dans `settings`
 // (clé privée chiffrée) : rien à configurer. L'envoi passe par le Durable Object PushHub,
 // qui traite les abonnés par lots (limite de requêtes sortantes par appel du Worker).
-import { fmtDuration, fmtKm, fmtMeters } from '@pixel-ride/shared';
+import { asSport, fmtDuration, fmtKm, fmtMeters, SPORT_INFO } from '@pixel-ride/shared';
 import type { Env } from '../env';
 import { getSettings, sessionSummary, type SessionRow } from './db';
 import { deleteKey, insertKey, readKey, seal, unseal, writeKey } from './stored';
@@ -243,17 +243,18 @@ export async function notifyRide(env: Env, kind: 'start' | 'finish', s: SessionR
     const sim = s.sim_factor != null;
     if (!prefs[kind] || (sim && !prefs.sims)) return;
     const settings = await getSettings(env);
-    const rider = settings.riderName || 'Le cycliste';
+    const sport = SPORT_INFO[asSport(s.sport)];
+    const rider = settings.riderName || sport.athlete;
     const route = `« ${s.route_name} »`;
     let msg: Pick<PushMessage, 'title' | 'body' | 'url' | 'ttl' | 'urgency'>;
     if (kind === 'start') {
       msg = sim
         ? { title: '🎮 SIMULATION EN DIRECT', body: `Simulation de ${route} (temps ×${s.sim_factor}) : regardez-la en direct.`, url: '/', ttl: 3600, urgency: 'high' }
-        : { title: "🚴 C'EST PARTI !", body: `${rider} roule sur ${route} : suivez le direct et envoyez-lui des messages.`, url: '/', ttl: 3 * 3600, urgency: 'high' };
+        : { title: `${sport.emoji} C'EST PARTI !`, body: `${rider} ${sport.verb} sur ${route} : suivez le direct et envoyez-lui des messages.`, url: '/', ttl: 3 * 3600, urgency: 'high' };
     } else {
       const sum = sessionSummary(s);
       const stats = sum ? ` : ${fmtKm(sum.distM)} en ${fmtDuration(sum.movingS)}, ${fmtMeters(sum.gainDoneM)} D+` : '';
-      const who = sim ? 'Le cycliste virtuel' : rider;
+      const who = sim ? `${sport.athlete} virtuel` : rider;
       msg = {
         title: sum?.arrived ? '🏁 ARRIVÉE !' : '🏁 SORTIE TERMINÉE',
         body: `${who} ${sum?.arrived ? 'a bouclé' : 'a terminé sa sortie sur'} ${route}${stats}. Revoyez-la en replay.`,

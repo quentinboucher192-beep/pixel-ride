@@ -62,6 +62,16 @@ object Fmt {
     /** « 12,4 km/h ». */
     fun speedUnit(kmh: Double): String = "${speed(kmh)}${NBSP_S}km/h"
 
+    /** Allure « 6'12 » (min/km) ; « –'– » à l'arrêt ou presque (comme fmtPace du site). */
+    fun pace(kmh: Double): String {
+        if (!(kmh > 0.6)) return "–'–"
+        val s = jsRound(3600 / kmh)
+        return "${s / 60}'${(s % 60).toString().padStart(2, '0')}"
+    }
+
+    /** « 6'12 /km » à pied, « 12,4 km/h » à vélo. */
+    fun paceOrSpeed(kmh: Double, pace: Boolean): String = if (pace) "${pace(kmh)}${NBSP_S}/km" else speedUnit(kmh)
+
     /** « 12,4 km » ou « 850 m ». */
     fun distance(m: Double): String =
         if (abs(m) < 1000) "${int(m)}${NBSP_S}m" else "${dec1(m / 1000)}${NBSP_S}km"

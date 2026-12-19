@@ -1,4 +1,5 @@
 // Petits outils communs aux écrans d'administration.
+import { asSport, SPORT_INFO, SPORTS, type Sport } from '@pixel-ride/shared';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, errorText, type ApiOptions } from '../lib/api';
@@ -67,4 +68,19 @@ export function Field(props: { label: string; children: ComponentChildren; full?
 
 export function val(e: Event): string {
   return (e.target as HTMLInputElement).value;
+}
+
+/** Sport d'un parcours : vélo, trail ou rando (vitesse ou allure, kcal, simulation, Strava). */
+export function SportField({ value, onChange }: { value: Sport; onChange: (s: Sport) => void }) {
+  return (
+    <Field label="Sport">
+      <select value={value} onChange={(e) => onChange(asSport((e.target as HTMLSelectElement).value))}>
+        {SPORTS.map((s) => (
+          <option key={s} value={s}>
+            {SPORT_INFO[s].emoji} {SPORT_INFO[s].label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
 }

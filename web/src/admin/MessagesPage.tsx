@@ -68,7 +68,7 @@ export function MessagesPage() {
                   <br />
                   {fmtClock(m.createdAt)}
                 </td>
-                <td>{m.fromRider ? '★ cycliste' : m.author}</td>
+                <td>{m.fromRider ? '★ sportif' : m.author}</td>
                 <td>{m.text}</td>
                 <td class="nowrap">
                   {m.hidden ? 'masqué' : 'visible'}

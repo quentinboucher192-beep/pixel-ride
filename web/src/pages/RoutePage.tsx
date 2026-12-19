@@ -1,5 +1,6 @@
 // Page d'un parcours : carte, profil, checkpoints, segments, sorties terminées avec replay.
 import {
+  asSport,
   decodeProfile,
   fmtChrono,
   fmtDate,
@@ -7,7 +8,8 @@ import {
   fmtGrade,
   fmtKm,
   fmtMeters,
-  fmtSpeed,
+  fmtPaceOrSpeed,
+  SPORT_INFO,
   type Checkpoint,
   type CompactProfile,
   type RouteProfile,
@@ -26,6 +28,7 @@ import { linkProps } from '../lib/router';
 import { setAdminFlag } from '../lib/admin';
 import { broadcastSimulation } from '../lib/simlive';
 import { Footer, TopBar } from './Layout';
+import { virtualName } from '../live/player';
 import { SegmentSortBar, sortSegments, useSegmentSort } from './SegmentSort';
 import { Stars, type RouteCard } from './Levels';
 
@@ -56,7 +59,8 @@ export function RoutePage({ slug }: { slug: string }) {
   const launchSim = async (detail: RouteDetail) => {
     setLaunching(true);
     try {
-      await broadcastSimulation(detail.route.id, detail.route.name, 60, 25);
+      const sport = asSport(detail.route.sport);
+      await broadcastSimulation(detail.route.id, detail.route.name, 60, SPORT_INFO[sport].simFlatKmh, sport);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -93,6 +97,11 @@ export function RoutePage({ slug }: { slug: string }) {
   }, [slug]);
 
   const d = data?.detail;
+  const sport = asSport(d?.route.sport);
+  const speedLine = (kmh: number) => {
+    const v = fmtPaceOrSpeed(kmh, SPORT_INFO[sport].pace);
+    return `${v.value} ${v.unit}`;
+  };
   return (
     <>
       <TopBar />
@@ -111,6 +120,9 @@ export function RoutePage({ slug }: { slug: string }) {
                   alt. {fmtMeters(d.route.minEle)} → {fmtMeters(d.route.maxEle)}
                 </span>
                 <Stars n={d.route.stars} />
+                <span class="chip">
+                  {SPORT_INFO[sport].emoji} {SPORT_INFO[sport].label.toUpperCase()}
+                </span>
               </div>
               {d.route.description && <p>{d.route.description}</p>}
               <div class="row">
@@ -123,8 +135,10 @@ export function RoutePage({ slug }: { slug: string }) {
                   ▶ APERÇU LOCAL
                 </a>
                 <span class="muted">
-                  Un cycliste virtuel roule le parcours en temps accéléré.{' '}
-                  {d.isAdmin ? 'En direct : visible par tous (×60, 25 km/h). Aperçu : sur ce navigateur seulement.' : 'Aperçu sur ce navigateur seulement.'}
+                  Un {virtualName(sport).toLowerCase()} {SPORT_INFO[sport].verb} le parcours en temps accéléré.{' '}
+                  {d.isAdmin
+                    ? `En direct : visible par tous (×60, ${SPORT_INFO[sport].simFlatKmh.toLocaleString('fr-FR')} km/h sur le plat). Aperçu : sur ce navigateur seulement.`
+                    : 'Aperçu sur ce navigateur seulement.'}
                 </span>
               </div>
             </div>
@@ -210,7 +224,7 @@ export function RoutePage({ slug }: { slug: string }) {
                       {s.summary && (
                         <span class="muted">
                           {' '}
-                          · {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {fmtSpeed(s.summary.avgMovingKmh)} km/h
+                          · {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {speedLine(s.summary.avgMovingKmh)}
                           {s.summary.arrived ? ' · STAGE CLEAR' : ''}
                         </span>
                       )}

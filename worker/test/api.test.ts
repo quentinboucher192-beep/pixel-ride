@@ -1390,3 +1390,36 @@ describe('Notifications', () => {
     expect((await json('/api/device/push', { headers: DEVICE })).body.subscribers).toBe(43);
   });
 });
+
+describe('sport du parcours', () => {
+  it('vélo par défaut, trail ou rando au choix ; simulation et trace selon le sport', async () => {
+    const cookie = await editorAdminCookie();
+    const fd = new FormData();
+    fd.append('name', 'Crêtes à pied');
+    fd.append('sport', 'trail');
+    fd.append('file', new File([GPX], 'parcours.gpx', { type: 'application/gpx+xml' }));
+    const created = await json('/api/admin/routes', { method: 'POST', body: fd, headers: adminHeaders(cookie) });
+    expect(created.status).toBe(201);
+    expect(created.body.route.sport).toBe('trail');
+    expect((await createRoute(cookie, 'Route à vélo')).body.route.sport).toBe('bike');
+    const id = created.body.route.id;
+
+    const bad = await json(`/api/admin/routes/${id}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { sport: 'ski' } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain('Sport invalide');
+    const hike = await json(`/api/admin/routes/${id}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { sport: 'hike' } });
+    expect(hike.body.route.sport).toBe('hike');
+    expect((await json('/api/routes')).body.routes.find((r: Json) => r.id === id)?.sport).toBe('hike');
+
+    // Simulation : vitesse sur le plat dans les bornes du sport (rando 2,5 à 8 km/h).
+    const tooFast = await json(`/api/device/routes/${id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 300, flatKmh: 25 } });
+    expect(tooFast.status).toBe(400);
+    expect(tooFast.body.error).toContain('Rando');
+    const sim = await json(`/api/device/routes/${id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 300, flatKmh: 4.8 } });
+    expect(sim.status).toBe(201);
+    expect(sim.body.session.sport).toBe('hike');
+    const gpx = await api(`/api/admin/sessions/${sim.body.session.id}/gpx`, { headers: adminHeaders(cookie) });
+    expect(await gpx.text()).toContain('<type>hiking</type>');
+    await json('/api/device/simulation/stop', { method: 'POST', headers: DEVICE });
+  });
+});

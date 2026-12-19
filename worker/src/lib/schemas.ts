@@ -1,4 +1,4 @@
-import { CHECKPOINT_KINDS, SEGMENT_KINDS } from '@pixel-ride/shared';
+import { CHECKPOINT_KINDS, SEGMENT_KINDS, SPORTS, type Sport } from '@pixel-ride/shared';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { fail } from './util';
@@ -28,16 +28,20 @@ export const settingsSchema = z
   })
   .partial();
 
+const sport = z.enum(SPORTS as unknown as [Sport, ...Sport[]], { message: 'Sport invalide (vélo, trail ou rando).' });
+
 export const routeMetaSchema = z.object({
   name: z.string().trim().min(1, 'Le nom du parcours est obligatoire.').max(80),
   description: z.string().trim().max(500).optional().default(''),
   color: hex.optional(),
+  sport: sport.optional().default('bike'),
 });
 
 export const routePatchSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(500).optional(),
   color: hex.optional(),
+  sport: sport.optional(),
 });
 
 export const checkpointSchema = z.object({
@@ -92,7 +96,8 @@ export const simulationSchema = z.object({
   factor: z
     .number()
     .refine((v) => (SIM_FACTORS as readonly number[]).includes(v), { message: 'Accélération invalide (×1, ×10, ×30, ×60, ×120 ou ×300).' }),
-  flatKmh: z.number().min(10, 'Vitesse trop faible (10 km/h minimum).').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
+  /** Bornes selon le sport du parcours, vérifiées au lancement (vélo 10–45, trail 5–20, rando 2,5–8). */
+  flatKmh: z.number().min(2.5, 'Vitesse trop faible.').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
   /** Envoyer l'activité sur Strava à l'arrivée (sinon : préférences Strava). */
   strava: z.boolean().optional(),
 });

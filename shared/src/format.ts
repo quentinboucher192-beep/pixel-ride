@@ -20,6 +20,19 @@ export function fmtSpeed(kmh: number): string {
   return fmtDec1(Math.max(0, kmh));
 }
 
+/** Allure « 6'12 » (min/km) ; « –'– » à l'arrêt ou presque. */
+export function fmtPace(kmh: number): string {
+  if (!(kmh > 0.6)) return "–'–";
+  const s = Math.round(3600 / kmh);
+  const m = Math.floor(s / 60);
+  return `${m}'${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Vitesse ou allure selon le sport : { value: « 12,4 », unit: « km/h » } ou { value: « 6'12 », unit: « /km » }. */
+export function fmtPaceOrSpeed(kmh: number, pace: boolean): { value: string; unit: string } {
+  return pace ? { value: fmtPace(kmh), unit: '/km' } : { value: fmtSpeed(kmh), unit: 'km/h' };
+}
+
 /** « 12,4 km » ou « 850 m ». */
 export function fmtDistance(m: number): string {
   if (Math.abs(m) < 1000) return `${fmtInt(m)}${NBSP}m`;

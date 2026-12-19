@@ -1,8 +1,8 @@
 // Liste des parcours + import d'un GPX.
-import { fmtKm, fmtMeters } from '@pixel-ride/shared';
+import { asSport, fmtKm, fmtMeters, SPORT_INFO, type Sport } from '@pixel-ride/shared';
 import { useState } from 'preact/hooks';
 import { MiniProfile, Stars, type RouteCard } from '../pages/Levels';
-import { adminApi, Field, useAction, useLoad, val } from './ui';
+import { adminApi, Field, SportField, useAction, useLoad, val } from './ui';
 
 export function RoutesPage() {
   const { data, error, reload } = useLoad<{ routes: RouteCard[] }>('/routes');
@@ -11,6 +11,7 @@ export function RoutesPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState('#ffd23f');
+  const [sport, setSport] = useState<Sport>('bike');
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
 
@@ -24,6 +25,7 @@ export function RoutesPage() {
     form.set('name', name);
     form.set('description', description);
     form.set('color', color);
+    form.set('sport', sport);
     form.set('file', file);
     let warning: string | null = null;
     const ok = await upload.run(async () => {
@@ -52,6 +54,7 @@ export function RoutesPage() {
           <Field label="Couleur">
             <input type="color" value={color} onInput={(e) => setColor(val(e))} />
           </Field>
+          <SportField value={sport} onChange={setSport} />
           <Field label="Fichier GPX (15 Mo max)">
             <input key={fileKey} type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] ?? null)} />
           </Field>
@@ -79,7 +82,7 @@ export function RoutesPage() {
                 <strong>{r.name}</strong>
                 <br />
                 <span class="muted">
-                  {fmtKm(r.distanceM)} · D+ {fmtMeters(r.gainM)} · <Stars n={r.stars} />
+                  {SPORT_INFO[asSport(r.sport)].emoji} {SPORT_INFO[asSport(r.sport)].label} · {fmtKm(r.distanceM)} · D+ {fmtMeters(r.gainM)} · <Stars n={r.stars} />
                 </span>
               </span>
               <span style={{ width: '120px' }}>

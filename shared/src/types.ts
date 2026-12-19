@@ -1,3 +1,4 @@
+import type { Sport } from './sport';
 // Types partagés entre le Worker, le Durable Object, le site et (par documentation) l'APK.
 
 export interface LatLon {
@@ -156,7 +157,7 @@ export interface Settings {
   stageClearHours: number;
   /** Nom affiché du cycliste (titre du direct, réponses aux messages). */
   riderName: string;
-  /** Poids cycliste + vélo (kg) : sert à estimer les kcal dépensées. */
+  /** Poids de la personne (kg), sans le vélo ni le sac (ajoutés selon le sport) : estimation des kcal. */
   massKg: number;
 }
 
@@ -169,25 +170,29 @@ export const DEFAULT_SETTINGS: Settings = {
   messagesEnabled: true,
   stageClearHours: 6,
   riderName: 'Le cycliste',
-  massKg: 85,
+  massKg: 75,
 };
 
 export interface EngineSettings {
+  /** Sport du parcours : seuil de pause, sauts GPS et calcul de l'énergie. */
+  sport: Sport;
+  /** Seuil de pause réglé dans l'admin (vélo) ; à pied, celui du sport s'il est plus bas. */
   pauseSpeedKmh: number;
   pauseDelayS: number;
   offRouteM: number;
   offRouteDelayS: number;
   checkpointRadiusM: number;
-  /** Poids cycliste + vélo (kg), pour l'estimation de l'énergie dépensée. */
+  /** Poids de la personne (kg) ; le matériel du sport (vélo, sac) est ajouté. */
   massKg: number;
 }
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
+  sport: 'bike',
   pauseSpeedKmh: 3,
   pauseDelayS: 20,
   offRouteM: 50,
   offRouteDelayS: 20,
-  massKg: 85,
+  massKg: 75,
   checkpointRadiusM: 30,
 };
 
@@ -329,6 +334,8 @@ export interface SessionInfo {
   endedAt: number | null;
   /** Direct simulé (cycliste virtuel) : accélération du temps ; absent ou null pour une vraie sortie. */
   simFactor?: number | null;
+  /** Sport de la sortie (vélo pour les anciennes). */
+  sport?: Sport;
 }
 
 export interface SessionSummary {

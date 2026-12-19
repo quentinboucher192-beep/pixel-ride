@@ -5,6 +5,9 @@
 // (clés « strava.* », jamais renvoyées au client), chiffrés avec une clé tirée d'un secret du
 // Worker : une copie de la base seule ne permet pas de s'en servir.
 import {
+  asSport,
+  SPORT_INFO,
+  type Sport,
   buildGpx,
   decodeTrack,
   shiftTrackToEnd,
@@ -331,7 +334,7 @@ export async function finishedTrack(env: Env, s: SessionRow): Promise<TrackPoint
 }
 
 export const sessionGpxName = (s: SessionRow) =>
-  `${stravaActivityName(s.route_name, s.sim_factor)} — ${new Date(s.started_at).toISOString().slice(0, 10)}`;
+  `${stravaActivityName(s.route_name, s.sim_factor, asSport(s.sport))} — ${new Date(s.started_at).toISOString().slice(0, 10)}`;
 export const sessionGpxFile = (s: SessionRow) =>
   `${s.route_slug}-${new Date(s.started_at).toISOString().slice(0, 10)}${s.sim_factor != null ? '-simulation' : ''}.gpx`;
 
@@ -376,6 +379,9 @@ export async function assertCanUpload(env: Env, siteUrl: string): Promise<void> 
 
 const stripHtml = (s: string) => s.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
+/** Type de la trace GPX (lu par Strava et Garmin Connect). */
+export const GPX_TYPE: Record<Sport, string> = { bike: 'cycling', trail: 'running', hike: 'hiking' };
+
 /** Faut-il envoyer cette sortie automatiquement ? */
 async function wantsAutoUpload(env: Env, s: SessionRow, job: StravaJob): Promise<boolean> {
   if (job.want === false) return false;
@@ -384,6 +390,7 @@ async function wantsAutoUpload(env: Env, s: SessionRow, job: StravaJob): Promise
   const summary = sessionSummary(s);
   if (!summary || summary.distM < AUTO_MIN_DIST_M) return false;
   if (s.sim_factor == null) return job.want ?? prefs.rides;
+  if (!SPORT_INFO[asSport(s.sport)].strava.sim) return false;
   // Simulation : seulement si le cycliste virtuel est allé au bout.
   return summary.arrived && (job.want ?? prefs.sims);
 }
@@ -404,7 +411,8 @@ async function uploadStep(env: Env, s: SessionRow, job: StravaJob): Promise<Stra
   const sim = s.sim_factor != null;
   const site = env.PUBLIC_URL?.replace(/\/+$/, '');
   const replayUrl = site && (sim || settings.visibility === 'public') ? `${site}/replay/${s.id}` : null;
-  const name = stravaActivityName(s.route_name, s.sim_factor);
+  const sport = asSport(s.sport);
+  const name = stravaActivityName(s.route_name, s.sim_factor, sport);
   const description = summary
     ? stravaDescription({
         routeName: s.route_name,
@@ -413,10 +421,11 @@ async function uploadStep(env: Env, s: SessionRow, job: StravaJob): Promise<Stra
         summary,
         simFactor: s.sim_factor,
         replayUrl,
+        sport,
       })
     : '';
   const form = new FormData();
-  form.append('file', new File([await gzip(buildGpx(name, points, { type: 'cycling' }))], `${s.id}.gpx.gz`, { type: 'application/gzip' }));
+  form.append('file', new File([await gzip(buildGpx(name, points, { type: GPX_TYPE[sport] }))], `${s.id}.gpx.gz`, { type: 'application/gzip' }));
   form.append('data_type', 'gpx.gz');
   form.append('name', name);
   form.append('description', description);
@@ -459,7 +468,8 @@ async function pollStep(env: Env, s: SessionRow, job: StravaJob): Promise<Strava
 async function updateStep(env: Env, s: SessionRow, job: StravaJob): Promise<StravaJobResult> {
   const sim = s.sim_factor != null;
   // Type de sport fixé explicitement ; une simulation reste hors du fil des abonnés.
-  const body = sim ? { sport_type: 'VirtualRide', hide_from_home: true } : { sport_type: 'Ride' };
+  const types = SPORT_INFO[asSport(s.sport)].strava;
+  const body = sim ? { sport_type: types.sim ?? types.real, hide_from_home: true } : { sport_type: types.real };
   try {
     await stravaApi(env, `/api/v3/activities/${encodeURIComponent(job.activityId!)}`, {
       method: 'PUT',
@@ -482,6 +492,10 @@ export async function runStravaJob(env: Env, job: StravaJob): Promise<StravaJobR
   if (!s || s.status !== 'finished') return { done: true };
   try {
     if (job.step === 'upload') {
+      if (s.sim_factor != null && !SPORT_INFO[asSport(s.sport)].strava.sim) {
+        if (job.manual) await setSessionStrava(env, s.id, 'error', null, "Strava n'a pas de randonnée virtuelle : les simulations de rando n'y sont pas envoyées.");
+        return { done: true };
+      }
       if (!job.manual && !(await wantsAutoUpload(env, s, job))) return { done: true };
       return await uploadStep(env, s, job);
     }

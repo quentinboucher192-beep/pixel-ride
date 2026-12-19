@@ -1,5 +1,5 @@
 // SÉLECTION DU NIVEAU : les parcours en cartes rétro.
-import { fmtKm, fmtMeters } from '@pixel-ride/shared';
+import { asSport, fmtKm, fmtMeters, SPORT_INFO } from '@pixel-ride/shared';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RouteInfo } from '../live/player';
 import { api, errorText } from '../lib/api';
@@ -85,8 +85,11 @@ export function LevelsPage() {
           <div class="cards">
             {routes.map((r, i) => (
               <a key={r.id} class="card panel" {...linkProps(`/routes/${r.slug}`)}>
-                <span class="chip sun" style={{ alignSelf: 'flex-start' }}>
-                  NIVEAU {i + 1}
+                <span class="row" style={{ gap: '6px' }}>
+                  <span class="chip sun">NIVEAU {i + 1}</span>
+                  <span class="chip" title={SPORT_INFO[asSport(r.sport)].label}>
+                    {SPORT_INFO[asSport(r.sport)].emoji} {SPORT_INFO[asSport(r.sport)].label.toUpperCase()}
+                  </span>
                 </span>
                 <span class="card-title">{r.name}</span>
                 <MiniProfile mini={r.mini} color={r.color} />

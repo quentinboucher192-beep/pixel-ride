@@ -60,7 +60,7 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
     <div class="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="modal panel accent stack alerts-modal" role="dialog" aria-modal="true" aria-labelledby="alerts-title">
         <h2 id="alerts-title">🔔 ALERTES</h2>
-        <p class="wrap">Recevez une notification sur ce téléphone ou cet ordinateur quand la sortie commence, à l'arrivée, et quand le cycliste vous écrit.</p>
+        <p class="wrap">Recevez une notification sur ce téléphone ou cet ordinateur quand la sortie commence, à l'arrivée, et quand la personne suivie vous écrit.</p>
         {state === null && <div class="blink">…</div>}
         {state === 'on' && <div class="ok-box wrap">Alertes activées sur {device}.</div>}
         {(state === 'off' || state === 'ios-install') && <p class="wrap">Alertes désactivées sur {device}.</p>}

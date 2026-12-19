@@ -1,6 +1,6 @@
 // Météo du départ : prévisions des 7 prochains jours le long du parcours. Pour chaque heure de départ,
-// ce que le cycliste rencontrera à l'heure où il passera à chaque endroit (vent de face ou de dos selon sa
-// direction, pluie reçue, températures), noté de 0 à 100 en moyenne sur le temps passé en selle ; meilleurs
+// ce que le sportif rencontrera à l'heure où il passera à chaque endroit (vent de face ou de dos selon sa
+// direction, pluie reçue, températures), noté de 0 à 100 en moyenne sur le temps passé en route ; meilleurs
 // départs et détail du départ choisi.
 import {
   bestDepartures,
@@ -9,6 +9,8 @@ import {
   departureVerdict,
   fmtDistance,
   HOUR_MS,
+  SPORT_INFO,
+  type Sport,
   type DepartureForecast,
   type RouteForecast,
   type RouteProfile,
@@ -17,8 +19,14 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { errorText } from '../lib/api';
 import { adminApi, Field } from './ui';
 
-const SPEEDS = Array.from({ length: 21 }, (_, i) => 15 + i);
-const SPEED_KEY = 'qdw.forecast.speed';
+/** Vitesses moyennes proposées selon le sport (km/h, pauses comprises). */
+const SPEEDS: Record<Sport, number[]> = {
+  bike: Array.from({ length: 21 }, (_, i) => 15 + i),
+  trail: Array.from({ length: 11 }, (_, i) => 4 + i),
+  hike: Array.from({ length: 9 }, (_, i) => 2 + i / 2),
+};
+/** Dernière vitesse choisie, retenue pour chaque sport (le vélo garde l'ancienne clé). */
+const speedKey = (sport: Sport) => (sport === 'bike' ? 'qdw.forecast.speed' : `qdw.forecast.speed.${sport}`);
 
 const fmtDay = (t: number) => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtDayShort = (t: number) => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' });
@@ -45,7 +53,7 @@ function rainText(d: DepartureForecast): string {
   return `≈ ${d.rainMm.toLocaleString('fr-FR')} mm en route · ${pct(d.wetShare)} du parcours sous la pluie`;
 }
 
-/** Flèche du vent par rapport au cycliste (vers le haut : il pousse vers l'avant). */
+/** Flèche du vent par rapport au sportif (vers le haut : il pousse vers l'avant). */
 function RelArrow({ deg, label }: { deg: number; label: string }) {
   return (
     <span class="fc-arrow" style={{ transform: `rotate(${deg}deg)` }} aria-hidden="true" title={label}>
@@ -54,14 +62,22 @@ function RelArrow({ deg, label }: { deg: number; label: string }) {
   );
 }
 
-export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; profile: RouteProfile; onClose: () => void }) {
+export function ForecastPanel({ routeId, profile, sport, onClose }: { routeId: string; profile: RouteProfile; sport: Sport; onClose: () => void }) {
   const [data, setData] = useState<RouteForecast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState(0);
-  const [speed, setSpeed] = useState(() => {
-    const v = Number(localStorage.getItem(SPEED_KEY));
-    return SPEEDS.includes(v) ? v : 25;
-  });
+  const speeds = SPEEDS[sport];
+  const storedSpeed = () => {
+    let v = NaN;
+    try {
+      v = Number(localStorage.getItem(speedKey(sport)));
+    } catch {
+      // Stockage indisponible : vitesse habituelle du sport.
+    }
+    return speeds.includes(v) ? v : SPORT_INFO[sport].typicalKmh;
+  };
+  const [speed, setSpeed] = useState(storedSpeed);
+  useEffect(() => setSpeed(storedSpeed()), [sport]);
   const [chosen, setChosen] = useState<number | null>(null);
 
   useEffect(() => {
@@ -100,7 +116,7 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
   const changeSpeed = (v: number) => {
     setSpeed(v);
     try {
-      localStorage.setItem(SPEED_KEY, String(v));
+      localStorage.setItem(speedKey(sport), String(v));
     } catch {
       // Stockage indisponible : réglage gardé pour cette page seulement.
     }
@@ -111,7 +127,7 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
       <h3>MÉTÉO DU DÉPART · 7 PROCHAINS JOURS</h3>
       <p class="muted">
         Pour chaque heure de départ : le vent (de face ou de dos selon votre direction), la pluie et la température à l’heure où vous passerez à chaque
-        endroit du parcours, à votre vitesse moyenne. La note (de 0, à éviter, à 100, idéal) est la moyenne, sur tout le temps passé en selle, de la
+        endroit du parcours, à votre vitesse moyenne. La note (de 0, à éviter, à 100, idéal) est la moyenne, sur tout le temps passé en route, de la
         note des conditions à chaque instant.
       </p>
       {!data && !error && (
@@ -134,9 +150,9 @@ export function ForecastPanel({ routeId, profile, onClose }: { routeId: string; 
           <div class="form-grid">
             <Field label="Vitesse moyenne (pauses comprises)">
               <select value={speed} onChange={(e) => changeSpeed(Number((e.target as HTMLSelectElement).value))}>
-                {SPEEDS.map((v) => (
+                {speeds.map((v) => (
                   <option key={v} value={v}>
-                    {v} km/h
+                    {v.toLocaleString('fr-FR')} km/h
                   </option>
                 ))}
               </select>

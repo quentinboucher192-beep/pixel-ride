@@ -40,6 +40,7 @@ import fr.pixelride.app.util.openUrl
 import fr.pixelride.app.util.shareLiveLink
 import fr.pixelride.core.api.ApiException
 import fr.pixelride.core.format.Fmt
+import fr.pixelride.core.model.Sport
 import fr.pixelride.core.model.ServerSession
 import fr.pixelride.core.model.StravaStatus
 import kotlinx.coroutines.Dispatchers
@@ -313,7 +314,7 @@ private fun ServerSessionCard(
             style = PxText.BodyS,
             modifier = Modifier.padding(top = 4.dp),
         )
-        val kind = if (s.isSimulation) "SIMULATION ×${s.simFactor?.toInt()}" else "VRAIE SORTIE"
+        val kind = Sport.of(s.sport).label + " · " + if (s.isSimulation) "SIMULATION ×${s.simFactor?.toInt()}" else "VRAIE SORTIE"
         Text(
             kind + if (!finished) " · INTERROMPUE" else "",
             style = PxText.Label.copy(color = if (s.isSimulation) Px.Yellow else Px.Green),
@@ -337,7 +338,7 @@ private fun ServerSessionCard(
             val url = st.url
             if (st.sent && url != null) {
                 PixelButton("VOIR SUR STRAVA", { onOpenStrava(url) }, color = Px.Orange, modifier = Modifier.weight(1f))
-            } else if (finished && canUpload && !st.inProgress && !st.sent) {
+            } else if (finished && canUpload && !st.inProgress && !st.sent && (!s.isSimulation || Sport.of(s.sport).stravaSim)) {
                 PixelButton(
                     if (busy) "ENVOI…" else if (st.status == "error") "RÉESSAYER STRAVA" else "ENVOYER SUR STRAVA",
                     onStrava,

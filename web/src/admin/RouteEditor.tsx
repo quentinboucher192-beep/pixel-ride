@@ -1,6 +1,8 @@
 // Éditeur d'un parcours : infos, GPX, checkpoints (clic / glisser), segments (profil / 2 clics / découpage
 // automatique), montées proposées.
 import {
+  asSport,
+  type Sport,
   CHECKPOINT_KINDS,
   RouteMatcher,
   SEGMENT_KINDS,
@@ -33,7 +35,7 @@ import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
 import { TrackEditor } from './TrackEditor';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
-import { adminApi, Field, useAction, useLoad, val } from './ui';
+import { adminApi, Field, SportField, useAction, useLoad, val } from './ui';
 
 interface EditorData {
   route: RouteCard;
@@ -332,7 +334,7 @@ export function RouteEditor({ id }: { id: string }) {
             </div>
           )}
 
-          {forecastOpen && <ForecastPanel routeId={route.id} profile={profile} onClose={() => setForecastOpen(false)} />}
+          {forecastOpen && <ForecastPanel routeId={route.id} profile={profile} sport={asSport(route.sport)} onClose={() => setForecastOpen(false)} />}
 
           {climbsOpen && (
             <ClimbsPanel
@@ -465,7 +467,7 @@ export function RouteEditor({ id }: { id: string }) {
 
         <div class="stack">
           <RouteMeta route={route} onSaved={reload} />
-          <SimLive routeId={route.id} routeName={route.name} distanceM={route.distanceM} />
+          <SimLive routeId={route.id} routeName={route.name} distanceM={route.distanceM} sport={asSport(route.sport)} />
 
           {climbs.length > 0 && (
             <section class="panel stack">
@@ -569,6 +571,7 @@ function RouteMeta({ route, onSaved }: { route: RouteCard; onSaved: () => Promis
   const [name, setName] = useState(route.name);
   const [description, setDescription] = useState(route.description);
   const [color, setColor] = useState(route.color);
+  const [sport, setSport] = useState<Sport>(asSport(route.sport));
   const [file, setFile] = useState<File | null>(null);
   return (
     <section class="panel stack">
@@ -577,7 +580,7 @@ function RouteMeta({ route, onSaved }: { route: RouteCard; onSaved: () => Promis
         class="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await act.run(() => adminApi(`/routes/${route.id}`, { method: 'PATCH', body: { name, description, color } }), 'Infos enregistrées.')) await onSaved();
+          if (await act.run(() => adminApi(`/routes/${route.id}`, { method: 'PATCH', body: { name, description, color, sport } }), 'Infos enregistrées.')) await onSaved();
         }}
       >
         <div class="form-grid">
@@ -587,6 +590,7 @@ function RouteMeta({ route, onSaved }: { route: RouteCard; onSaved: () => Promis
           <Field label="Couleur">
             <input type="color" value={color} onInput={(e) => setColor(val(e))} />
           </Field>
+          <SportField value={sport} onChange={setSport} />
           <Field label="Description" full>
             <textarea rows={2} maxLength={500} value={description} onInput={(e) => setDescription(val(e))} />
           </Field>

@@ -1,10 +1,11 @@
 import './styles.css';
 import { loadFonts } from './lib/fonts';
 
-import type { SessionInfo, SessionSummary } from '@pixel-ride/shared';
+import { asSport, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
 import { render } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PlayerScreen } from './live/PlayerScreen';
+import { virtualName } from './live/player';
 import { StageClear } from './live/StageClear';
 import { api, errorText } from './lib/api';
 import { setAdminFlag } from './lib/admin';
@@ -90,7 +91,7 @@ function InvitationScreen({ onToken }: { onToken: () => void }) {
       </h1>
       <div class="panel accent stack" style={{ maxWidth: '520px', width: '100%' }}>
         <h2 class="blink">UN LIVE EST EN COURS</h2>
-        <p>Accès sur invitation : ouvrez le lien que le cycliste vous a envoyé, ou collez-le ci-dessous.</p>
+        <p>Accès sur invitation : ouvrez le lien qu’on vous a envoyé, ou collez-le ci-dessous.</p>
         <form class="stack" onSubmit={submit}>
           <label>
             <span class="lbl">Lien d'invitation</span>
@@ -114,9 +115,10 @@ function StageClearScreen({ state, onContinue }: { state: SiteState; onContinue:
       <StageClear
         summary={state.summary!}
         routeName={s.routeName}
-        riderName={s.simFactor ? 'Le cycliste virtuel' : state.riderName}
+        riderName={s.simFactor ? `Le ${virtualName(asSport(s.sport)).toLowerCase()}` : state.riderName}
         arrived={!!state.summary?.arrived}
         sim={!!s.simFactor}
+        sport={s.sport}
       >
         <div class="row">
           <button class="btn go" onClick={() => navigate(`/replay/${s.id}`)}>

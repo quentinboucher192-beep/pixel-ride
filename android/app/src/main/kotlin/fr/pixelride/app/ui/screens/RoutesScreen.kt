@@ -39,6 +39,7 @@ import fr.pixelride.app.ui.theme.Px
 import fr.pixelride.app.ui.theme.PxText
 import fr.pixelride.core.api.ApiException
 import fr.pixelride.core.format.Fmt
+import fr.pixelride.core.model.Sport
 import fr.pixelride.core.format.Labels
 import fr.pixelride.core.model.CurrentSessionResponse
 import fr.pixelride.core.model.RouteSummary
@@ -251,7 +252,7 @@ private fun RouteCard(route: RouteSummary, onClick: () -> Unit) {
                 Text(route.name, style = PxText.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "${Fmt.km(route.distanceM)} · D+ ${Fmt.meters(route.gainM)}",
+                    "${Sport.of(route.sport).label} · ${Fmt.km(route.distanceM)} · D+ ${Fmt.meters(route.gainM)}",
                     style = PxText.Body,
                 )
                 Text(Labels.stars(route.stars), style = PxText.Body.copy(color = Px.Yellow))

@@ -1,5 +1,10 @@
 // Sorties : en cours / terminées, arrêt forcé, lien de partage, export GPX, envoi Strava, suppression.
-import { fmtChrono, fmtDate, fmtKm, fmtSpeed, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
+import { asSport, fmtChrono, fmtDate, fmtKm, fmtPaceOrSpeed, SPORT_INFO, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
+
+const speedText = (kmh: number, sport: unknown) => {
+  const v = fmtPaceOrSpeed(kmh, SPORT_INFO[asSport(sport)].pace);
+  return `${v.value} ${v.unit}`;
+};
 import { useEffect, useState } from 'preact/hooks';
 import type { StravaStatus } from './StravaPanel';
 import { adminApi, useAction, useLoad } from './ui';
@@ -90,13 +95,16 @@ export function SessionsPage() {
           return (
             <div class="list-item" key={s.id}>
               <span class={`chip ${st.cls}`}>{st.label}</span>
+              <span class="chip" title={SPORT_INFO[asSport(s.sport)].label}>
+                {SPORT_INFO[asSport(s.sport)].emoji}
+              </span>
               {s.simFactor != null && <span class="chip sun">SIMULATION ×{s.simFactor}</span>}
               <span class="grow">
                 <strong>{s.routeName}</strong> · {fmtDate(s.startedAt)}
                 {s.summary && (
                   <span class="muted">
                     <br />
-                    {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {fmtSpeed(s.summary.avgMovingKmh)} km/h · {s.summary.messagesCount} message(s)
+                    {fmtKm(s.summary.distM)} · {fmtChrono(s.summary.elapsedS)} · {speedText(s.summary.avgMovingKmh, s.sport)} · {s.summary.messagesCount} message(s)
                   </span>
                 )}
                 {s.strava.status === 'error' && s.strava.error && (

@@ -1,11 +1,11 @@
 // Simulation diffusée : un cycliste virtuel roule le parcours sur le serveur ; tout le site affiche ce direct.
-import type { SessionInfo } from '@pixel-ride/shared';
+import { simSpeedLabel, SPORT_INFO, type SessionInfo, type Sport } from '@pixel-ride/shared';
+import { virtualName } from '../live/player';
 import { useEffect, useState } from 'preact/hooks';
 import type { StravaStatus } from './StravaPanel';
 import { adminApi, Field, useAction, useLoad } from './ui';
 
 const FACTORS = [1, 10, 30, 60, 120, 300];
-const SPEEDS = [15, 20, 25, 30, 35, 40];
 
 interface LiveState {
   session: SessionInfo | null;
@@ -24,15 +24,18 @@ function fmtMinutes(m: number): string {
   return `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')}`;
 }
 
-export function SimLive({ routeId, routeName, distanceM }: { routeId: string; routeName: string; distanceM: number }) {
+export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: string; routeName: string; distanceM: number; sport: Sport }) {
   const live = useLoad<LiveState>('/live');
   const act = useAction();
   const [factor, setFactor] = useState(60);
-  const [kmh, setKmh] = useState(25);
+  const [kmh, setKmh] = useState(SPORT_INFO[sport].simFlatKmh);
+  // Sport du parcours changé dans l'éditeur : vitesse par défaut du nouveau sport.
+  useEffect(() => setKmh(SPORT_INFO[sport].simFlatKmh), [sport]);
+  const who = virtualName(sport).toLowerCase();
   // Envoi de l'activité sur Strava à l'arrivée (compte relié) : par défaut selon les préférences.
   const strava = useLoad<StravaStatus>('/strava');
   const [toStrava, setToStrava] = useState<boolean | null>(null);
-  const canStrava = !!strava.data?.canUpload;
+  const canStrava = !!strava.data?.canUpload && SPORT_INFO[sport].strava.sim != null;
   const sendStrava = toStrava ?? strava.data?.prefs.sims ?? false;
 
   // Suit la fin de la simulation (arrivée, arrêt, vraie sortie lancée depuis l'application).
@@ -52,7 +55,7 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
       : '';
     if (
       !confirm(
-        `${msg}Lancer un direct simulé sur « ${routeName} » ?\n\nTout le site (page d'accueil comprise) affichera ce direct à tous les visiteurs, avec la mention SIMULATION, jusqu'à l'arrivée du cycliste virtuel ou jusqu'à son arrêt. Une vraie sortie lancée depuis l'application l'arrête aussitôt.`,
+        `${msg}Lancer un direct simulé sur « ${routeName} » ?\n\nTout le site (page d'accueil comprise) affichera ce direct à tous les visiteurs, avec la mention SIMULATION, jusqu'à l'arrivée du ${who} ou jusqu'à son arrêt. Une vraie sortie lancée depuis l'application l'arrête aussitôt.`,
       )
     )
       return;
@@ -69,8 +72,8 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
     <section class="panel stack" aria-label="Simuler en direct">
       <h3>SIMULER EN DIRECT</h3>
       <p class="muted wrap">
-        Un cycliste virtuel roule ce parcours en temps accéléré (ralenti en montée, arrêts aux ravitos et aux sommets). C'est un vrai direct : n'importe quel PC ou téléphone
-        qui ouvre le site voit le même écran que vos amis verront.
+        Un {who} parcourt ce tracé en temps accéléré (ralenti en montée, arrêts aux ravitos et aux sommets). C'est un vrai direct : n'importe quel PC ou téléphone qui
+        ouvre le site voit le même écran que vos amis verront.
       </p>
       {live.error && <div class="error-box">{live.error}</div>}
       {active && isSim && (
@@ -111,9 +114,9 @@ export function SimLive({ routeId, routeName, distanceM }: { routeId: string; ro
             </Field>
             <Field label="Vitesse sur le plat">
               <select value={kmh} onChange={(e) => setKmh(Number((e.target as HTMLSelectElement).value))}>
-                {SPEEDS.map((v) => (
+                {SPORT_INFO[sport].simSpeeds.map((v) => (
                   <option key={v} value={v}>
-                    {v} km/h
+                    {simSpeedLabel(sport, v)}
                   </option>
                 ))}
               </select>

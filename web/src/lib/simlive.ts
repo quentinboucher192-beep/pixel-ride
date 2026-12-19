@@ -1,4 +1,6 @@
 // Lancement d'une simulation diffusée (admin) depuis le site public : page d'un parcours ou aperçu local.
+import { SPORT_INFO, type Sport } from '@pixel-ride/shared';
+import { virtualName } from '../live/player';
 import { api } from './api';
 
 /** Accélérations acceptées par le serveur. */
@@ -15,12 +17,12 @@ export function nearestSimFactor(speed: number): number {
  * Demande confirmation puis lance le direct simulé sur le serveur et ouvre l'accueil, qui l'affiche
  * comme tous les visiteurs le verront. Renvoie false si l'admin a annulé ; lève une ApiError sinon.
  */
-export async function broadcastSimulation(routeId: string, routeName: string, factor: number, flatKmh: number): Promise<boolean> {
+export async function broadcastSimulation(routeId: string, routeName: string, factor: number, flatKmh: number, sport: Sport): Promise<boolean> {
   if (
     !confirm(
-      `Diffuser une simulation sur « ${routeName} » (temps ×${factor}, ${flatKmh} km/h sur le plat) ?\n\n` +
+      `Diffuser une simulation sur « ${routeName} » (${SPORT_INFO[sport].label.toLowerCase()}, temps ×${factor}, ${flatKmh.toLocaleString('fr-FR')} km/h sur le plat) ?\n\n` +
         "Tout le site (page d'accueil comprise) affichera ce direct simulé à tous les visiteurs, sur n'importe quel PC ou téléphone, " +
-        "jusqu'à l'arrivée du cycliste virtuel ou jusqu'à son arrêt depuis l'administration. Une vraie sortie lancée depuis l'application l'arrête aussitôt.",
+        `jusqu'à l'arrivée du ${virtualName(sport).toLowerCase()} ou jusqu'à son arrêt depuis l'administration. Une vraie sortie lancée depuis l'application l'arrête aussitôt.`,
     )
   )
     return false;

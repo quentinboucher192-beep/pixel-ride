@@ -1,6 +1,6 @@
 // Points d'entrée Strava partagés par l'admin et l'application (réglages, liaison, envoi d'une
 // sortie, export GPX) et page de retour de Strava après l'autorisation.
-import { buildGpx } from '@pixel-ride/shared';
+import { asSport, buildGpx } from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { getSession } from '../lib/db';
@@ -21,6 +21,7 @@ import {
   stravaStatus,
   unlinkStrava,
   type LinkOrigin,
+  GPX_TYPE,
 } from '../lib/strava';
 import { fail, publicUrl } from '../lib/util';
 import { liveStub } from './public';
@@ -78,7 +79,7 @@ export async function exportSessionGpx(c: Context<AppEnv>) {
   const s = await endedSession(c, false);
   const points = await finishedTrack(c.env, s);
   if (!points) fail(404, 'Trace introuvable.');
-  return gpxResponse(buildGpx(sessionGpxName(s), points, { type: 'cycling' }), sessionGpxFile(s));
+  return gpxResponse(buildGpx(sessionGpxName(s), points, { type: GPX_TYPE[asSport(s.sport)] }), sessionGpxFile(s));
 }
 
 const esc = (s: string) => s.replace(/[<>&"']/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[ch]!);

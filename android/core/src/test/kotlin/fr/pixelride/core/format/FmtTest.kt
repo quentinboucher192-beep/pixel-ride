@@ -25,6 +25,7 @@ class FmtTest {
     @Test fun entiers() = check("int") { Fmt.int(it) }
     @Test fun decimales() = check("dec1") { Fmt.dec1(it) }
     @Test fun vitesses() = check("speed") { Fmt.speed(it) }
+    @Test fun allures() = check("pace") { Fmt.pace(it) }
     @Test fun distances() = check("distance") { Fmt.distance(it) }
     @Test fun kilometres() = check("km") { Fmt.km(it) }
     @Test fun metres() = check("meters") { Fmt.meters(it) }

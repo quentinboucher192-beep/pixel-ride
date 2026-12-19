@@ -214,11 +214,11 @@ class PixelRideApiTest {
         assertEquals("/api/device/sessions/s_1/export.gpx", server.takeRequest().path)
 
         server.enqueue(json(201, """{"session":{"id":"s_3","routeId":"r","routeName":"Col","status":"live","startedAt":5,"simFactor":60},"shareUrl":"https://x/"}"""))
-        val sim = api.simulate("r", 60, 25, strava = true)
+        val sim = api.simulate("r", 60, 4.8, strava = true)
         assertEquals(60.0, sim.session!!.simFactor!!, 0.0)
         server.takeRequest().let {
             assertEquals("/api/device/routes/r/simulate", it.path)
-            assertEquals("""{"factor":60,"flatKmh":25,"strava":true}""", it.body.readUtf8())
+            assertEquals("""{"factor":60,"flatKmh":4.8,"strava":true}""", it.body.readUtf8())
         }
 
         server.enqueue(json(200, """{"session":null}"""))
@@ -227,13 +227,13 @@ class PixelRideApiTest {
 
         server.enqueue(json(409, """{"error":"Un vrai direct est en cours sur « Col » : impossible de lancer une simulation."}"""))
         try {
-            api.simulate("r", 60, 25, strava = null)
+            api.simulate("r", 60, 25.0, strava = null)
             fail("409 attendu")
         } catch (e: ApiException.Http) {
             assertEquals(409, e.code)
             assertTrue(e.userMessage.contains("vrai direct"))
         }
-        assertEquals("""{"factor":60,"flatKmh":25}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"factor":60,"flatKmh":25.0}""", server.takeRequest().body.readUtf8())
 
         server.enqueue(json(200, """{"ok":true,"session":null}"""))
         api.stopSimulation()

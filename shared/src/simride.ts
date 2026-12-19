@@ -3,9 +3,12 @@
 // envoyé au serveur : le site rejoue ces points dans le même moteur que le vrai direct.
 import { destination } from './geo';
 import { profileAt, routeHeadingAt } from './profile';
+import { SPORT_INFO, sportSpeedFactor, type Sport } from './sport';
 import type { Checkpoint, RouteProfile, TrackPoint } from './types';
 
 export interface SimRideOptions {
+  /** Sport du parcours (vélo par défaut) : vitesse sur le plat et effet de la pente. */
+  sport?: Sport;
   /** Vitesse sur le plat (km/h). */
   flatKmh?: number;
   /** Un point toutes les stepS secondes (temps simulé). */
@@ -18,9 +21,8 @@ export interface SimRideOptions {
 }
 
 /** Facteur de vitesse selon la pente (%) : lent en montée, rapide en descente (comme le simulateur en ligne de commande). */
-export function simSpeedFactor(grade: number): number {
-  if (grade > 0) return Math.max(0.3, 1 - grade * 0.075);
-  return Math.min(1.7, 1 - grade * 0.05);
+export function simSpeedFactor(grade: number, sport: Sport = 'bike'): number {
+  return sportSpeedFactor(sport, grade);
 }
 
 /** Générateur pseudo-aléatoire reproductible (mulberry32). */
@@ -37,7 +39,8 @@ function rng(seed: number): () => number {
 
 /** Points d'une sortie simulée sur tout le parcours, à partir de l'instant t0 (ms). */
 export function planRide(profile: RouteProfile, checkpoints: Checkpoint[], t0: number, opts: SimRideOptions = {}): TrackPoint[] {
-  const flat = Math.max(5, Math.min(60, opts.flatKmh ?? 25)) / 3.6;
+  const sport = opts.sport ?? 'bike';
+  const flat = Math.max(2, Math.min(60, opts.flatKmh ?? SPORT_INFO[sport].simFlatKmh)) / 3.6;
   const stepS = Math.max(1, opts.stepS ?? 2);
   const random = rng(opts.seed ?? 1);
   const stops = checkpoints
@@ -49,7 +52,7 @@ export function planRide(profile: RouteProfile, checkpoints: Checkpoint[], t0: n
   let bat = 96;
   let t = t0;
   let d = 0;
-  let v = flat * simSpeedFactor(profileAt(profile, 0).grade);
+  let v = flat * simSpeedFactor(profileAt(profile, 0).grade, sport);
   const emit = (dist: number, speed: number) => {
     const at = profileAt(profile, dist);
     const heading = routeHeadingAt(profile, dist);
@@ -78,7 +81,7 @@ export function planRide(profile: RouteProfile, checkpoints: Checkpoint[], t0: n
       next++;
     }
     emit(d, v);
-    const target = Math.max(1.5, flat * simSpeedFactor(profileAt(profile, d).grade) * (0.92 + random() * 0.16));
+    const target = Math.max(sport === 'bike' ? 1.5 : 0.6, flat * simSpeedFactor(profileAt(profile, d).grade, sport) * (0.92 + random() * 0.16));
     v += (target - v) * 0.35; // pas d'à-coups : la vitesse rejoint la cible en quelques secondes
     d = Math.min(profile.totalDist, d + v * stepS);
     t += stepS * 1000;

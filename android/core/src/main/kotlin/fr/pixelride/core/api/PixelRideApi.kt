@@ -213,7 +213,7 @@ class PixelRideApi(
 
     // --- Simulation ---
 
-    suspend fun simulate(routeId: String, factor: Int, flatKmh: Int, strava: Boolean?): SimulationResponse = post(
+    suspend fun simulate(routeId: String, factor: Int, flatKmh: Double, strava: Boolean?): SimulationResponse = post(
         url("api", "device", "routes", routeId, "simulate"),
         SimulateRequest.serializer(),
         SimulateRequest(factor, flatKmh, strava),

@@ -1,6 +1,7 @@
 import { bearing, haversine } from './geo';
 import { RouteMatcher } from './matcher';
 import { profileAt, routeHeadingAt } from './profile';
+import { footEnergyJ, SPORT_INFO } from './sport';
 import {
   DEFAULT_ENGINE_SETTINGS,
   isClimbKind,
@@ -38,8 +39,14 @@ export class LiveEngine {
   private speedWindow: { t: number; v: number; dt: number }[] = [];
   private speed = 0;
   private maxSpeed = 0;
-  /** Travail mécanique cumulé (J), pour l'estimation des kcal. */
+  /** Travail mécanique cumulé à vélo (J), pour l'estimation des kcal. */
   private work = 0;
+  /** Énergie métabolique cumulée à pied (J). */
+  private footJ = 0;
+  /** Vitesse au-delà de laquelle un tronçon est un saut GPS (m/s). */
+  private readonly maxV: number;
+  /** Seuil de pause (m/s). */
+  private readonly pauseV: number;
   private paused = false;
   private manual = false;
   private pauseStart = 0;
@@ -67,6 +74,9 @@ export class LiveEngine {
     settings: Partial<EngineSettings> = {},
   ) {
     this.settings = { ...DEFAULT_ENGINE_SETTINGS, ...settings };
+    const sport = SPORT_INFO[this.settings.sport] ?? SPORT_INFO.bike;
+    this.maxV = sport.maxSpeedKmh / 3.6;
+    this.pauseV = (this.settings.sport === 'bike' ? this.settings.pauseSpeedKmh : Math.min(this.settings.pauseSpeedKmh, sport.pauseSpeedKmh)) / 3.6;
     this.matcher = new RouteMatcher(profile);
     this.cps = [...checkpoints].sort((a, b) => a.distM - b.distM);
     this.segs = [...segments].sort((a, b) => a.startM - b.startM);
@@ -101,13 +111,18 @@ export class LiveEngine {
    */
   private addWork(d: number, dt: number, a: TrackPoint, b: TrackPoint, fromM: number, fromOffset: number) {
     const v = d / Math.max(1, dt);
-    if (v > 120 / 3.6) return; // saut GPS
+    if (v > this.maxV) return; // saut GPS
     const off = this.settings.offRouteM;
     let dh = 0;
     if (fromOffset <= off && this.offset <= off) dh = profileAt(this.profile, this.distOnRoute).ele - profileAt(this.profile, fromM).ele;
     else if (a.ele != null && b.ele != null) dh = b.ele - a.ele;
     dh = Math.max(-0.3 * d, Math.min(0.3 * d, dh));
-    const m = this.settings.massKg;
+    const sport = this.settings.sport;
+    const m = this.settings.massKg + (SPORT_INFO[sport] ?? SPORT_INFO.bike).gearKg;
+    if (sport !== 'bike') {
+      this.footJ += footEnergyJ(sport, m, d, dh);
+      return;
+    }
     const G = 9.81;
     const CRR = 0.005; // pneus route, bon revêtement
     const CDA = 0.32; // position mains sur les cocottes
@@ -143,7 +158,7 @@ export class LiveEngine {
     const dt = Math.max(0.001, (p.t - fromT) / 1000);
     const d = haversine(last.lat, last.lon, p.lat, p.lon);
     const vInst = p.spd != null && p.spd >= 0 ? p.spd : d / Math.max(0.001, (p.t - last.t) / 1000);
-    const pauseSpeed = this.settings.pauseSpeedKmh / 3.6;
+    const pauseSpeed = this.pauseV;
     /** Distance comptée pour ce point (0 en pause). */
     let moved = 0;
     let span = 0;
@@ -202,7 +217,7 @@ export class LiveEngine {
       // Vitesse max : moyenne sur au moins 3 s de trajet (un pic GPS isolé ne compte pas),
       // que les points arrivent toutes les secondes ou toutes les 5 s.
       if (span >= 3 && !this.paused) {
-        this.maxSpeed = Math.max(this.maxSpeed, Math.min(this.speed, 120 / 3.6));
+        this.maxSpeed = Math.max(this.maxSpeed, Math.min(this.speed, this.maxV));
       }
     }
 
@@ -429,7 +444,7 @@ export class LiveEngine {
       avgMovingKmh: r1(avgMovingMs * 3.6),
       avgTotalKmh: r1(elapsedS > 0 ? (this.distDone / elapsedS) * 3.6 : 0),
       // Rendement musculaire ≈ 24 % : 1 kJ de travail ≈ 1 kcal dépensée.
-      kcal: Math.round(this.work / 4184 / 0.24),
+      kcal: Math.round(this.work / 4184 / 0.24 + this.footJ / 4184),
       elapsedS: Math.round(elapsedS),
       movingS: Math.round(movingS),
       pauseS: Math.round(pauseS),

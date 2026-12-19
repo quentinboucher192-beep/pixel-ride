@@ -1,5 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  asSport,
+  type Sport,
   DEFAULT_SETTINGS,
   encodeTrack,
   haversine,
@@ -38,6 +40,8 @@ export interface LiveMeta {
   routeSlug: string;
   routeName: string;
   profileKey: string;
+  /** Sport du parcours au départ (absent des directs lancés avant son ajout : vélo). */
+  sport?: Sport;
   startedAt: number;
   status: SessionStatus;
   /**
@@ -236,7 +240,11 @@ export class LiveSession extends DurableObject<Env> {
 
   private engineSettings() {
     const st = this.config.settings;
-    return { pauseSpeedKmh: st.pauseSpeedKmh, pauseDelayS: st.pauseDelayS, massKg: st.massKg ?? DEFAULT_SETTINGS.massKg };
+    return { sport: this.sport, pauseSpeedKmh: st.pauseSpeedKmh, pauseDelayS: st.pauseDelayS, massKg: st.massKg ?? DEFAULT_SETTINGS.massKg };
+  }
+
+  private get sport(): Sport {
+    return asSport(this.meta?.sport ?? this.kvGet<LiveMeta>('meta')?.sport);
   }
 
   /** Rejoue le stockage dans l'ordre chronologique (points jusqu'à maxPointT, commandes jusqu'à maxCtlT). */
@@ -547,7 +555,7 @@ export class LiveSession extends DurableObject<Env> {
   private async feedSim(now: number): Promise<boolean> {
     const m = this.meta!;
     const sim = m.sim!;
-    this.simPlan ??= planRide(this.profile, this.config.checkpoints, m.startedAt, { flatKmh: sim.flatKmh, seed: sim.seed, stepS: SIM_STEP_S });
+    this.simPlan ??= planRide(this.profile, this.config.checkpoints, m.startedAt, { sport: asSport(m.sport), flatKmh: sim.flatKmh, seed: sim.seed, stepS: SIM_STEP_S });
     const plan = this.simPlan;
     const clock = this.simClock(now);
     const due = plan.filter((p) => p.t > this.st.lastT && p.t <= clock);

@@ -1,4 +1,5 @@
 import {
+  asSport,
   DEFAULT_SETTINGS,
   decodeProfile,
   difficultyStars,
@@ -13,6 +14,7 @@ import {
   type SessionStatus,
   type SessionSummary,
   type Settings,
+  type Sport,
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
 
@@ -31,6 +33,8 @@ export interface RouteRow {
   gpx_key: string;
   profile_key: string;
   mini: string;
+  /** 'bike' | 'trail' | 'hike' (migration 0006). */
+  sport?: string;
   created_at: number;
   updated_at: number;
 }
@@ -50,6 +54,7 @@ export interface RouteSummary {
   bbox: [number, number, number, number];
   /** 64 altitudes régulièrement espacées (mini-profil des cartes). */
   mini: number[];
+  sport: Sport;
   updatedAt: number;
 }
 
@@ -77,6 +82,7 @@ export function routeSummary(r: RouteRow): RouteSummary {
     stars: difficultyStars(r.distance_m, r.gain_m),
     bbox: JSON.parse(r.bbox),
     mini: parseMini(r.mini),
+    sport: asSport(r.sport),
     updatedAt: r.updated_at,
   };
 }
@@ -171,6 +177,7 @@ export interface SessionRow {
   strava_status?: string | null;
   strava_activity_id?: string | null;
   strava_error?: string | null;
+  sport?: string;
   route_slug: string;
   route_name: string;
 }
@@ -188,6 +195,7 @@ export function sessionInfo(s: SessionRow): SessionInfo {
     startedAt: s.started_at,
     endedAt: s.ended_at,
     simFactor: s.sim_factor ?? null,
+    sport: asSport(s.sport),
   };
 }
 

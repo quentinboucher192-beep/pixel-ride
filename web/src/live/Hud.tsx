@@ -1,5 +1,9 @@
 // HUD façon jeu : toutes les valeurs du direct (ou de l'instant rembobiné).
 import {
+  asSport,
+  fmtPace,
+  SPORT_INFO,
+  type Sport,
   compassLabel,
   fmtChrono,
   fmtClock,
@@ -33,8 +37,10 @@ export interface HudProps {
   sim?: boolean;
   /** Direct simulé diffusé par le serveur : accélération du temps (×N). */
   simFactor?: number | null;
-  /** Poids cycliste + vélo de l'estimation des kcal. */
+  /** Poids de la personne pour l'estimation des kcal. */
   massKg?: number;
+  /** Sport de la sortie : allure (min/km) à pied, vitesse à vélo. */
+  sport?: Sport;
   /** Le parcours a-t-il des montées (segments) ? Sinon, pas de tuile « prochaine montée ». */
   climbs?: boolean;
 }
@@ -105,13 +111,14 @@ function NextClimbTile({ stats, climbs }: { stats: LiveStats; climbs: boolean })
   );
 }
 
-export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor, massKg, climbs }: HudProps) {
+export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim, simFactor, massKg, climbs, sport }: HudProps) {
+  const info = SPORT_INFO[asSport(sport)];
   if (!stats) {
     return (
       <div class="hud">
         <div class="hud-tile wide">
           <div class="lbl">EN ATTENTE</div>
-          <div class="sub wrap">Le cycliste n'a pas encore envoyé de position.</div>
+          <div class="sub wrap">{info.athlete} n'a pas encore envoyé de position.</div>
         </div>
       </div>
     );
@@ -133,12 +140,25 @@ export function Hud({ stats, weather, live, extraS, ageS, viewers, delayMin, sim
 
   return (
     <div class="hud" aria-live="off">
-      <Tile id="speed" label="VITESSE" sub={`max ${fmtSpeed(stats.maxSpeedKmh)} km/h`}>
-        {hidden ? dash : `${fmtSpeed(stats.speedKmh)}`} <span class="small">km/h</span>
-      </Tile>
-      <Tile id="avg" label="MOY. MOUV. / GLOB." sub={`globale ${fmtSpeed(stats.avgTotalKmh)} km/h`}>
-        {fmtSpeed(stats.avgMovingKmh)} <span class="small">km/h</span>
-      </Tile>
+      {info.pace ? (
+        <>
+          <Tile id="speed" label="ALLURE" sub={`meilleure ${fmtPace(stats.maxSpeedKmh)} /km`}>
+            {hidden ? dash : fmtPace(stats.speedKmh)} <span class="small">/km</span>
+          </Tile>
+          <Tile id="avg" label="ALLURE MOY. / GLOB." sub={`globale ${fmtPace(stats.avgTotalKmh)} /km`}>
+            {fmtPace(stats.avgMovingKmh)} <span class="small">/km</span>
+          </Tile>
+        </>
+      ) : (
+        <>
+          <Tile id="speed" label="VITESSE" sub={`max ${fmtSpeed(stats.maxSpeedKmh)} km/h`}>
+            {hidden ? dash : `${fmtSpeed(stats.speedKmh)}`} <span class="small">km/h</span>
+          </Tile>
+          <Tile id="avg" label="MOY. MOUV. / GLOB." sub={`globale ${fmtSpeed(stats.avgTotalKmh)} km/h`}>
+            {fmtSpeed(stats.avgMovingKmh)} <span class="small">km/h</span>
+          </Tile>
+        </>
+      )}
       <Tile id="grade" label="PENTE" color={hidden ? undefined : gradeColor(stats.gradePct)} sub={stats.eleM != null && !hidden ? `alt. ${fmtMeters(stats.eleM)}` : ' '}>
         {hidden ? dash : fmtGrade(stats.gradePct)}
       </Tile>

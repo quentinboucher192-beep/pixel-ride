@@ -1,17 +1,24 @@
 // Écran STAGE CLEAR : récapitulatif de la sortie, temps par segment, passages aux checkpoints.
-import { fmtChrono, fmtClock, fmtDuration, fmtInt, fmtKm, fmtMeters, fmtSpeed, type SessionSummary } from '@pixel-ride/shared';
+import { asSport, fmtChrono, fmtClock, fmtDuration, fmtInt, fmtKm, fmtMeters, fmtPaceOrSpeed, SPORT_INFO, type SessionSummary, type Sport } from '@pixel-ride/shared';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 
-export function SummaryTable({ summary }: { summary: SessionSummary }) {
+/** « 12,4 km/h » ou, à pied, « 6'12 /km ». */
+export function speedText(kmh: number, sport: Sport | undefined): string {
+  const f = fmtPaceOrSpeed(kmh, SPORT_INFO[asSport(sport)].pace);
+  return `${f.value} ${f.unit}`;
+}
+
+export function SummaryTable({ summary, sport }: { summary: SessionSummary; sport?: Sport }) {
+  const pace = SPORT_INFO[asSport(sport)].pace;
   const rows: [string, string][] = [
     ['Distance', fmtKm(summary.distM)],
     ['Temps total', fmtChrono(summary.elapsedS)],
     ['En mouvement', fmtChrono(summary.movingS)],
     ['Pauses', `${fmtDuration(summary.pauseS)} (${summary.pauseCount})`],
-    ['Moyenne (mouvement)', `${fmtSpeed(summary.avgMovingKmh)} km/h`],
-    ['Moyenne (globale)', `${fmtSpeed(summary.avgTotalKmh)} km/h`],
-    ['Vitesse max', `${fmtSpeed(summary.maxSpeedKmh)} km/h`],
+    [pace ? 'Allure (mouvement)' : 'Moyenne (mouvement)', speedText(summary.avgMovingKmh, sport)],
+    [pace ? 'Allure (globale)' : 'Moyenne (globale)', speedText(summary.avgTotalKmh, sport)],
+    [pace ? 'Meilleure allure' : 'Vitesse max', speedText(summary.maxSpeedKmh, sport)],
     ['D+', fmtMeters(summary.gainDoneM)],
     ...(summary.kcal != null ? ([['Énergie (estimation)', `~${fmtInt(summary.kcal)} kcal`]] as [string, string][]) : []),
     ['Messages reçus', String(summary.messagesCount)],
@@ -50,7 +57,7 @@ function SortTh(props: { label: string; title: string; col: ResultSort['key']; s
   );
 }
 
-export function SegmentsTable({ summary }: { summary: SessionSummary }) {
+export function SegmentsTable({ summary, sport }: { summary: SessionSummary; sport?: Sport }) {
   const [sort, setSort] = useState<ResultSort>({ key: 'ordre', desc: false });
   if (!summary.segments.length) return null;
   const rows = summary.segments.map((s, i) => ({ s, i }));
@@ -62,7 +69,15 @@ export function SegmentsTable({ summary }: { summary: SessionSummary }) {
         <tr>
           <SortTh label="SEGMENT" title="Trier dans l'ordre du parcours" col="ordre" sort={sort} onSort={setSort} />
           <SortTh label="TEMPS" title="Trier par temps" col="temps" sort={sort} onSort={setSort} num />
-          <SortTh label="MOY." title="Trier par vitesse moyenne (la plus rapide d'abord)" col="moy" sort={sort} onSort={setSort} num firstDesc />
+          <SortTh
+            label={SPORT_INFO[asSport(sport)].pace ? 'ALLURE' : 'MOY.'}
+            title="Trier par vitesse moyenne (la plus rapide d'abord)"
+            col="moy"
+            sort={sort}
+            onSort={setSort}
+            num
+            firstDesc
+          />
         </tr>
       </thead>
       <tbody>
@@ -73,7 +88,7 @@ export function SegmentsTable({ summary }: { summary: SessionSummary }) {
               {s.name}
             </td>
             <td class="num">{fmtChrono(s.durationS)}</td>
-            <td class="num">{fmtSpeed(s.avgSpeedKmh)}</td>
+            <td class="num">{speedText(s.avgSpeedKmh, sport)}</td>
           </tr>
         ))}
       </tbody>
@@ -112,6 +127,7 @@ export function StageClear(props: {
   arrived: boolean;
   /** Fin d'un direct simulé (cycliste virtuel). */
   sim?: boolean;
+  sport?: Sport;
   children?: ComponentChildren;
 }) {
   const { summary } = props;
@@ -127,8 +143,8 @@ export function StageClear(props: {
         <p class="center">
           {props.riderName} {props.arrived ? 'a bouclé' : 'a terminé sa sortie sur'} <strong>{props.routeName}</strong>.
         </p>
-        <SummaryTable summary={summary} />
-        <SegmentsTable summary={summary} />
+        <SummaryTable summary={summary} sport={props.sport} />
+        <SegmentsTable summary={summary} sport={props.sport} />
         <PassesTable summary={summary} />
         {props.children}
       </div>
