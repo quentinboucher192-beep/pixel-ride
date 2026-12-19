@@ -5,7 +5,8 @@ import { PixelSurface, hash2 } from '../live/canvas';
 import { altitudeAt, altitudeM, drawClimber, gradePct, landmarks, M_PER_PX, slopeAt, SUMMIT_U } from '../lib/climb';
 import { C, gradeColor } from '../lib/palette';
 import { pixelText, pixelTextWidth } from '../lib/pixels';
-import { navigate } from '../lib/router';
+import { personPath, type PublicAthlete } from '../lib/athletes';
+import { linkProps, navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
 import { AlertsButton } from '../live/Alerts';
 import { MusicButton, SoundButton } from './Layout';
@@ -249,15 +250,29 @@ function TitleScene() {
   return <canvas ref={ref} class="title-canvas" aria-hidden="true" />;
 }
 
-export function TitleScreen() {
+/** Personnes suivies (s'il y en a plusieurs) : un lien vers la page de chacune. */
+function PeopleLinks({ athletes }: { athletes: PublicAthlete[] }) {
+  if (athletes.length < 2) return null;
+  return (
+    <nav class="people-chips" aria-label="Personnes suivies">
+      {athletes.map((a) => (
+        <a key={a.id} class="btn small secondary" {...linkProps(personPath(a.slug))}>
+          <span class="swatch" style={{ background: a.color }} aria-hidden="true" /> {a.name}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function TitleScreen({ athletes = [] }: { athletes?: PublicAthlete[] }) {
   const start = () => {
     sfx.start();
     navigate('/niveaux');
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Entrée / espace sur un autre bouton (MUSIQUE) : c'est ce bouton qui répond.
-      if ((e.target as HTMLElement | null)?.closest?.('button:not(.press)')) return;
+      // Entrée / espace sur un autre bouton (MUSIQUE) ou un lien (personne) : c'est lui qui répond.
+      if ((e.target as HTMLElement | null)?.closest?.('button:not(.press), a')) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         start();
@@ -278,6 +293,7 @@ export function TitleScreen() {
         PRESS START
       </button>
       <p class="muted">Aucun direct en cours. Choisissez un niveau pour voir les parcours et les replays.</p>
+      <PeopleLinks athletes={athletes} />
       <div class="title-sound">
         <AlertsButton />
         <SoundButton />

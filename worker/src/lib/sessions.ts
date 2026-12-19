@@ -4,15 +4,20 @@ import { asSport, fmtDec1, SPORT_INFO, type Settings } from '@pixel-ride/shared'
 import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { liveStub } from '../routes/public';
-import type { AthleteRow } from './athletes';
+import { MAIN_ATHLETE, type AthleteRow } from './athletes';
 import { getActiveSession, getSession, getSettings, listCheckpoints, listOpenSessions, listSegments, type RouteRow, type SessionRow } from './db';
 import { notifyRide } from './push';
 import { fail, newId, publicUrl, randomToken } from './util';
 
-/** Lien à envoyer : celui du site pour une simulation (visible de tous), le lien d'invitation sinon. */
+/**
+ * Lien à envoyer : celui du site pour une simulation (visible de tous), le lien d'invitation sinon.
+ * Pour une autre personne que la principale, le lien mène à sa page (/p/<slug>).
+ */
 export function shareUrl(env: Env, reqUrl: string, s: SessionRow): string {
-  if (s.sim_factor != null) return `${publicUrl(env, reqUrl)}/`;
-  return `${publicUrl(env, reqUrl)}/live?k=${encodeURIComponent(s.share_token)}`;
+  const site = publicUrl(env, reqUrl);
+  const page = s.athlete_id && s.athlete_id !== MAIN_ATHLETE && s.athlete_slug ? `/p/${encodeURIComponent(s.athlete_slug)}` : null;
+  if (s.sim_factor != null) return `${site}${page ?? '/'}`;
+  return `${site}${page ?? '/live'}?k=${encodeURIComponent(s.share_token)}`;
 }
 
 export interface SimOptions {

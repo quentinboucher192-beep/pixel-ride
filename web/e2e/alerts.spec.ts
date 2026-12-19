@@ -53,18 +53,20 @@ test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ p
   await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'CONNEXION' }).click();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
-  await page.goto('/admin/#/settings');
-  const panel = page.getByRole('region', { name: 'Alertes des amis' });
+  await page.goto('/admin/#/people');
+  const card = page.locator('.person-card').first();
+  await card.getByRole('button', { name: 'ALERTES', exact: true }).click();
+  const panel = card.getByRole('region', { name: 'Alertes des amis' });
   await expect(panel.getByText(/1\s+appareil abonné/)).toBeVisible();
   const sims = panel.getByLabel('Aussi pour les simulations');
   await expect(sims).not.toBeChecked();
   await sims.check();
   await expect(panel.getByText('Préférence enregistrée.')).toBeVisible();
   await sims.uncheck();
-  await panel.getByLabel('Message à tous les abonnés').fill('Je passe au col dans 10 min !');
+  await panel.getByLabel('Message à ses abonnés').fill('Je passe au col dans 10 min !');
   await panel.getByRole('button', { name: 'ENVOYER LA NOTIFICATION' }).click();
   await expect(panel.getByText('Notification envoyée.')).toBeVisible();
-  await panel.getByLabel('Message à tous les abonnés').fill('Encore un ?');
+  await panel.getByLabel('Message à ses abonnés').fill('Encore un ?');
   await panel.getByRole('button', { name: 'ENVOYER LA NOTIFICATION' }).click();
   await expect(panel.getByText(/Patientez \d+ s/)).toBeVisible();
 

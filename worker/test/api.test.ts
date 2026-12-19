@@ -1541,6 +1541,7 @@ describe('plusieurs personnes', () => {
     const hid = hers.body.session.id;
     expect(hid).not.toBe(mid);
     expect(hers.body.session).toMatchObject({ athleteId: zoe.id, athleteSlug: 'zoe-trail', athleteName: 'Zoé Trail', athleteColor: '#37e8a0' });
+    expect(hers.body.shareUrl).toBe(`https://velo.test/p/zoe-trail?k=${encodeURIComponent(hers.body.shareToken)}`);
     await sendPoints(hid, ride(ROUTE, 3, Date.now() - 3600_000, 0, 1500), Z);
 
     // Chacun ne voit et ne touche que ses sorties.
@@ -1579,6 +1580,11 @@ describe('plusieurs personnes', () => {
     expect((await json('/api/device/sessions', { headers: Z })).body.sessions.map((s: Json) => s.id)).toEqual([hid]);
     expect((await json('/api/device/sessions', { headers: DEVICE })).body.sessions.map((s: Json) => s.id)).not.toContain(hid);
     expect((await meta('/p/zoe-trail')).title).toBe('Zoé Trail — Que des watts');
+    // Page de Zoé : ses replays seulement (les vraies sorties pour l'admin ou si le direct est public).
+    const zpage = await json('/api/athletes/zoe-trail', { headers: A });
+    expect(zpage.body.athlete.id).toBe(zoe.id);
+    expect(zpage.body.sessions.map((s: Json) => s.id)).toEqual([hid]);
+    expect((await json('/api/athletes/personne')).status).toBe(404);
 
     // Strava : les clés et la liaison de Zoé sont les siennes.
     const before = (await json('/api/device/strava', { headers: DEVICE })).body;

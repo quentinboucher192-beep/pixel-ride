@@ -97,7 +97,7 @@ export async function stravaCallbackPage(c: Context<AppEnv>) {
   const back =
     res.origin === 'app'
       ? '<a class="btn" href="quedeswatts://strava">REVENIR DANS L’APPLICATION</a>'
-      : '<a class="btn" href="/admin#/settings">RETOUR AUX RÉGLAGES</a>';
+      : '<a class="btn" href="/admin#/people">RETOUR AUX PERSONNES</a>';
   const html = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Strava · Que des watts</title>

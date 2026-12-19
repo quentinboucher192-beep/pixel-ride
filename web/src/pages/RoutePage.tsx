@@ -24,6 +24,7 @@ import { ProfileView } from '../live/ProfileView';
 import type { RouteMapProps } from '../live/RouteMap';
 import { api, errorText } from '../lib/api';
 import { CHECKPOINT_COLORS, CHECKPOINT_LABELS, SEGMENT_LABELS } from '../lib/palette';
+import { useAthletes } from '../lib/athletes';
 import { linkProps } from '../lib/router';
 import { setAdminFlag } from '../lib/admin';
 import { broadcastSimulation } from '../lib/simlive';
@@ -47,6 +48,7 @@ function kmText(m: number): string {
 }
 
 export function RoutePage({ slug }: { slug: string }) {
+  const athletes = useAthletes();
   const [data, setData] = useState<{ detail: RouteDetail; profile: RouteProfile } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [MapComp, setMapComp] = useState<FunctionComponent<RouteMapProps> | null>(null);
@@ -98,6 +100,8 @@ export function RoutePage({ slug }: { slug: string }) {
 
   const d = data?.detail;
   const sport = asSport(d?.route.sport);
+  // Plusieurs personnes suivies : chaque sortie dit de qui elle est.
+  const several = (athletes?.length ?? 0) > 1;
   const speedLine = (kmh: number) => {
     const v = fmtPaceOrSpeed(kmh, SPORT_INFO[sport].pace);
     return `${v.value} ${v.unit}`;
@@ -218,6 +222,11 @@ export function RoutePage({ slug }: { slug: string }) {
                       {s.simFactor ? (
                         <>
                           <span class="chip sun">SIMULATION</span>{' '}
+                        </>
+                      ) : null}
+                      {several && s.athleteName && !s.simFactor ? (
+                        <>
+                          <span class="swatch" style={{ background: s.athleteColor }} aria-hidden="true" /> <strong>{s.athleteName}</strong> ·{' '}
                         </>
                       ) : null}
                       <strong>{fmtDate(s.startedAt)}</strong>

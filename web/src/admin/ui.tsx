@@ -8,6 +8,9 @@ export function adminApi<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   return api<T>(`/api/admin${path}`, { ...opts, noToken: true });
 }
 
+/** Paramètre « ?athlete= » des routes de l'admin par personne (rien pour la personne principale). */
+export const athleteQuery = (id: string) => (id === 'main' ? '' : `?athlete=${encodeURIComponent(id)}`);
+
 /** Charge une ressource et expose { data, error, reload }. */
 export function useLoad<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);

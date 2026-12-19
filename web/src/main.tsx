@@ -1,14 +1,16 @@
 import './styles.css';
 import { loadFonts } from './lib/fonts';
 
-import { asSport, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
+import { asSport, type AthleteInfo, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
 import { render } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { MultiLiveScreen } from './live/MultiLive';
 import { PlayerScreen } from './live/PlayerScreen';
 import { virtualName } from './live/player';
 import { StageClear } from './live/StageClear';
 import { api, errorText } from './lib/api';
 import { setAdminFlag } from './lib/admin';
+import { personPath, personSlug, type PublicAthlete } from './lib/athletes';
 import { initMusic } from './lib/music';
 import { applyCrt } from './lib/prefs';
 import { syncAlerts } from './lib/alerts';
@@ -18,6 +20,7 @@ import { captureLiveToken, getLiveToken, setLiveToken, shareLink } from './lib/t
 import { LevelsPage } from './pages/Levels';
 import { Footer } from './pages/Layout';
 import { PairPage } from './pages/Pair';
+import { PersonPage } from './pages/Person';
 import { RoutePage } from './pages/RoutePage';
 import { TitleScreen } from './pages/Title';
 
@@ -32,20 +35,31 @@ export interface SiteState {
   isAdmin: boolean;
   delayMin: number;
   riderName: string;
+  /** Tous les directs en cours (session à null : direct privé, il faut le lien d'invitation). */
+  lives?: { session: SessionInfo | null; needsToken: boolean; shareToken?: string | null }[];
+  athletes?: PublicAthlete[];
+  /** Personne de la page (/p/<slug>), sinon null. */
+  athlete?: AthleteInfo | null;
 }
 
 const POLL_MS = 30_000;
 const DISMISS_KEY = 'pixelride.stageClearSeen';
 
-function useSiteState() {
+/** État du site (ou de la page d'une personne), relu toutes les 30 s et au retour sur l'onglet. */
+function useSiteState(slug: string | null) {
   const [state, setState] = useState<SiteState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    setState(null);
+    setError(null);
+  }, [slug]);
+
   const refresh = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     try {
-      const s = await api<SiteState>('/api/state');
+      const s = await api<SiteState>(slug ? `/api/state?athlete=${encodeURIComponent(slug)}` : '/api/state');
       setAdminFlag(!!s.isAdmin);
       setState(s);
       setError(null);
@@ -54,7 +68,7 @@ function useSiteState() {
     } finally {
       timer.current = setTimeout(() => void refresh(), POLL_MS);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     void refresh();
@@ -115,7 +129,7 @@ function StageClearScreen({ state, onContinue }: { state: SiteState; onContinue:
       <StageClear
         summary={state.summary!}
         routeName={s.routeName}
-        riderName={s.simFactor ? `Le ${virtualName(asSport(s.sport)).toLowerCase()}` : state.riderName}
+        riderName={s.simFactor ? `Le ${virtualName(asSport(s.sport)).toLowerCase()}` : s.athleteName || state.riderName}
         arrived={!!state.summary?.arrived}
         sim={!!s.simFactor}
         sport={s.sport}
@@ -137,7 +151,8 @@ function StageClearScreen({ state, onContinue }: { state: SiteState; onContinue:
 
 function App() {
   const path = usePath();
-  const { state, error, refresh } = useSiteState();
+  const person = personSlug(path);
+  const { state, error, refresh } = useSiteState(person);
   const [seen, setSeen] = useState<string | null>(() => sessionStorage.getItem(DISMISS_KEY));
 
   // Appairage du téléphone : jamais caché par un direct ou un écran de fin.
@@ -154,9 +169,16 @@ function App() {
         {error ? (
           <>
             <div class="error-box">{error}</div>
-            <button class="btn" onClick={() => void refresh()}>
-              RÉESSAYER
-            </button>
+            <div class="row" style={{ justifyContent: 'center' }}>
+              <button class="btn" onClick={() => void refresh()}>
+                RÉESSAYER
+              </button>
+              {person && (
+                <button class="btn secondary" onClick={() => navigate('/')}>
+                  ACCUEIL
+                </button>
+              )}
+            </div>
           </>
         ) : (
           <div class="title blink">CHARGEMENT…</div>
@@ -165,19 +187,28 @@ function App() {
     );
   }
 
-  // Prise de focus : pendant un direct, tout le site n'affiche que le direct.
+  // Prise de focus : pendant un direct, tout le site n'affiche que le direct ; plusieurs personnes en
+  // direct : la carte commune, puis le direct de chacun sur sa page.
   if (state.mode === 'live') {
+    const lives = state.lives ?? [];
+    const visible = lives.map((l) => l.session).filter((s): s is SessionInfo => !!s);
+    if (!person && visible.length >= 2) return <MultiLiveScreen sessions={visible} privateCount={lives.length - visible.length} onChange={() => void refresh()} />;
     if (state.needsToken || !state.session) return <InvitationScreen onToken={() => void refresh()} />;
     const token = state.shareToken ?? getLiveToken();
+    const s = state.session;
+    const othersLive = (state.athletes ?? []).some((a) => a.live && a.id !== s.athleteId);
+    // Lien partagé : la page de la personne (celui de l'accueil pour la personne principale, comme avant).
+    const page = s.athleteSlug && (person || s.athleteId !== 'main') ? personPath(s.athleteSlug) : null;
     return (
       <PlayerScreen
-        key={state.session.id}
-        sessionId={state.session.id}
+        key={s.id}
+        sessionId={s.id}
         messagesEnabled={state.messagesEnabled}
         turnstileSiteKey={state.turnstileSiteKey}
-        shareUrl={shareLink(token)}
+        shareUrl={shareLink(token, page)}
         onFinished={() => void refresh()}
         onForbidden={() => void refresh()}
+        backLink={person && othersLive ? { label: '◀ TOUS LES DIRECTS', onClick: () => navigate('/') } : undefined}
       />
     );
   }
@@ -189,7 +220,7 @@ function App() {
         onContinue={() => {
           sessionStorage.setItem(DISMISS_KEY, state.session!.id);
           setSeen(state.session!.id);
-          navigate('/', true);
+          navigate(person ? personPath(person) : '/', true);
         }}
       />
     );
@@ -225,7 +256,8 @@ function App() {
   const route = /^\/routes\/([A-Za-z0-9_-]+)\/?$/.exec(path);
   if (route) return <RoutePage slug={route[1]} />;
   if (path === '/niveaux' || path === '/niveaux/') return <LevelsPage />;
-  return <TitleScreen />;
+  if (person) return <PersonPage slug={person} />;
+  return <TitleScreen athletes={state.athletes ?? []} />;
 }
 
 loadFonts();

@@ -59,6 +59,19 @@ async function publicAthletes(env: Env, open: SessionRow[]) {
 
 publicRoutes.get('/athletes', async (c) => c.json({ athletes: await publicAthletes(c.env, await listOpenSessions(c.env)) }));
 
+/** Page d'une personne : ses replays (les vraies sorties si le direct est public ou pour l'admin, les simulations toujours). */
+publicRoutes.get('/athletes/:slug', async (c) => {
+  const a = await getAthleteBySlug(c.env, c.req.param('slug'));
+  if (!a) fail(404, 'Personne introuvable.');
+  const [settings, admin] = await Promise.all([getSettings(c.env), identifyAdmin(c)]);
+  const showReal = settings.visibility === 'public' || !!admin;
+  const sessions = (await listSessions(c.env, { athleteId: a.id }))
+    .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
+    .slice(0, 50)
+    .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
+  return c.json({ athlete: athleteInfo(a), sessions });
+});
+
 export function liveStub(env: Env, sessionId: string) {
   return env.LIVE.get(env.LIVE.idFromName(sessionId));
 }

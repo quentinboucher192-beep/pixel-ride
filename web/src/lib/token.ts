@@ -30,6 +30,8 @@ export function captureLiveToken() {
   }
 }
 
-export function shareLink(token: string | null): string {
-  return token ? `${location.origin}/live?k=${encodeURIComponent(token)}` : `${location.origin}/`;
+/** Lien du direct à partager ; `page` : page de la personne (/p/<slug>), sinon l'accueil. */
+export function shareLink(token: string | null, page: string | null = null): string {
+  if (token) return `${location.origin}${page ?? '/live'}?k=${encodeURIComponent(token)}`;
+  return `${location.origin}${page ?? '/'}`;
 }

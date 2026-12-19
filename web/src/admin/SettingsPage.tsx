@@ -1,4 +1,5 @@
-// Réglages : visibilité, zones de confidentialité, délai de diffusion, pauses, messages, STAGE CLEAR.
+// Réglages du site : visibilité, zones de confidentialité, délai de diffusion, pauses, messages, STAGE CLEAR.
+// Le nom, le poids, le téléphone, Strava et les alertes se règlent par personne (onglet PERSONNES).
 import type { PrivacyZone, Settings } from '@pixel-ride/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { EditorMap } from './EditorMap';
@@ -24,9 +25,11 @@ export function SettingsPage() {
   const save = async (e: Event) => {
     e.preventDefault();
     await act.run(async () => {
-      const saved = await adminApi<Settings>('/settings', { method: 'PUT', body: s });
+      // Le nom et le poids appartiennent aux personnes (onglet PERSONNES) : pas renvoyés d'ici.
+      const { riderName: _n, massKg: _m, ...site } = s;
+      const saved = await adminApi<Settings>('/settings', { method: 'PUT', body: site });
       setS(saved);
-    }, 'Réglages enregistrés (appliqués aussi au direct en cours).');
+    }, 'Réglages enregistrés (appliqués aussi aux directs en cours).');
   };
 
   return (
@@ -37,9 +40,6 @@ export function SettingsPage() {
           <section class="panel stack">
             <h3>DIRECT</h3>
             <div class="form-grid">
-              <Field label="Nom affiché (titre du direct, réponses aux messages)">
-                <input value={s.riderName} maxLength={30} required onInput={(e) => set('riderName', val(e))} />
-              </Field>
               <Field label="Visibilité du direct">
                 <select value={s.visibility} onChange={(e) => set('visibility', val(e) as Settings['visibility'])}>
                   <option value="secret">Lien secret (par défaut)</option>
@@ -71,16 +71,9 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section class="panel stack">
-            <h3>ÉNERGIE (KCAL)</h3>
-            <p class="muted">
-              Les kcal affichées sont une estimation (roulement, air, dénivelé), sans capteur de puissance ni cardio. Elles dépendent du poids de la personne et de son matériel ; le nouveau poids compte
-              à partir de la prochaine sortie.
-            </p>
-            <Field label={`Poids de la personne : ${s.massKg} kg (+ vélo 9 kg, sac de trail 1 kg ou de rando 5 kg)`}>
-              <input type="range" min={40} max={150} step={1} value={s.massKg} onInput={(e) => set('massKg', num(e))} />
-            </Field>
-          </section>
+          <p class="muted wrap">
+            Nom affiché, poids (kcal), téléphone, Strava et alertes : onglet <a href="#/people">PERSONNES</a>, pour chaque personne suivie.
+          </p>
         </div>
 
         <section class="panel stack">

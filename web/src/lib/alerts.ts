@@ -1,10 +1,31 @@
-// Alertes (notifications Web Push) de ce navigateur : départ, arrivée, messages du cycliste.
+// Alertes (notifications Web Push) de ce navigateur : départ, arrivée, messages envoyés aux amis,
+// pour tout le monde ou seulement certaines personnes (choix gardé sur cet appareil).
 import { useEffect, useState } from 'preact/hooks';
 import { api } from './api';
 
 export type AlertState = 'unsupported' | 'ios-install' | 'denied' | 'off' | 'on';
 
 const SYNC_KEY = 'qdw-alerts-sync';
+const WHO_KEY = 'qdw-alerts-who';
+
+/** Personnes suivies par ce navigateur : null = tout le monde. */
+export function alertsWho(): string[] | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(WHO_KEY) ?? 'null') as unknown;
+    return Array.isArray(v) && v.length && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setAlertsWho(who: string[] | null) {
+  try {
+    if (who?.length) localStorage.setItem(WHO_KEY, JSON.stringify(who));
+    else localStorage.removeItem(WHO_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+}
 
 export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 /**
@@ -50,13 +71,14 @@ async function subscribe(publicKey: string): Promise<PushSubscription> {
     sub = null;
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(publicKey) as BufferSource });
-  await api('/api/push/subscribe', { body: sub.toJSON(), noToken: true });
+  await api('/api/push/subscribe', { body: { ...sub.toJSON(), athletes: alertsWho() }, noToken: true });
   localStorage.setItem(SYNC_KEY, String(Date.now()));
   return sub;
 }
 
-/** À appeler depuis un clic (demande d'autorisation du navigateur). */
-export async function enableAlerts(): Promise<void> {
+/** À appeler depuis un clic (demande d'autorisation du navigateur). `who` : personnes suivies (null = tout le monde). */
+export async function enableAlerts(who: string[] | null = alertsWho()): Promise<void> {
+  setAlertsWho(who);
   const perm = await Notification.requestPermission();
   if (perm === 'denied') throw new Error('Notifications refusées : autorisez-les pour ce site dans les réglages du navigateur.');
   if (perm !== 'granted') throw new Error('Notifications non autorisées.');
@@ -67,6 +89,15 @@ export async function enableAlerts(): Promise<void> {
     if (e instanceof Error && e.name !== 'Error') throw new Error('Le navigateur n’a pas pu s’abonner aux notifications. Réessayez plus tard.');
     throw e;
   }
+  notify();
+}
+
+/** Change les personnes suivies d'un navigateur déjà abonné. */
+export async function changeAlertsWho(who: string[] | null): Promise<void> {
+  setAlertsWho(who);
+  if (!(await currentSubscription())) return;
+  const { publicKey } = await api<{ publicKey: string }>('/api/push', { noToken: true });
+  await subscribe(publicKey);
   notify();
 }
 

@@ -3,13 +3,12 @@ import { simSpeedLabel, SPORT_INFO, type SessionInfo, type Sport } from '@pixel-
 import { virtualName } from '../live/player';
 import { useEffect, useState } from 'preact/hooks';
 import type { StravaStatus } from './StravaPanel';
-import { adminApi, Field, useAction, useLoad } from './ui';
+import { adminApi, athleteQuery, Field, useAction, useLoad } from './ui';
 
 const FACTORS = [1, 10, 30, 60, 120, 300];
 
 interface LiveState {
-  session: SessionInfo | null;
-  shareUrl?: string;
+  sessions: { session: SessionInfo; shareUrl: string }[];
 }
 
 /** Durée réelle approximative d'une sortie simulée (minutes), pour aider à choisir l'accélération. */
@@ -26,6 +25,8 @@ function fmtMinutes(m: number): string {
 
 export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: string; routeName: string; distanceM: number; sport: Sport }) {
   const live = useLoad<LiveState>('/live');
+  const people = useLoad<{ athletes: { id: string; name: string }[] }>('/athletes');
+  const [aid, setAid] = useState('main');
   const act = useAction();
   const [factor, setFactor] = useState(60);
   const [kmh, setKmh] = useState(SPORT_INFO[sport].simFlatKmh);
@@ -33,13 +34,17 @@ export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: str
   useEffect(() => setKmh(SPORT_INFO[sport].simFlatKmh), [sport]);
   const who = virtualName(sport).toLowerCase();
   // Envoi de l'activité sur Strava à l'arrivée (compte relié) : par défaut selon les préférences.
-  const strava = useLoad<StravaStatus>('/strava');
+  const strava = useLoad<StravaStatus>(`/strava${athleteQuery(aid)}`);
   const [toStrava, setToStrava] = useState<boolean | null>(null);
   const canStrava = !!strava.data?.canUpload && SPORT_INFO[sport].strava.sim != null;
   const sendStrava = toStrava ?? strava.data?.prefs.sims ?? false;
 
   // Suit la fin de la simulation (arrivée, arrêt, vraie sortie lancée depuis l'application).
-  const active = live.data?.session ?? null;
+  // Direct en cours de la personne choisie (chacun peut avoir le sien).
+  const mine = live.data?.sessions.find((x) => (x.session.athleteId || 'main') === aid) ?? null;
+  const active = mine?.session ?? null;
+  const several = (people.data?.athletes.length ?? 0) > 1;
+  const personName = people.data?.athletes.find((a) => a.id === aid)?.name ?? '';
   useEffect(() => {
     if (!active) return;
     const id = setInterval(() => void live.reload(), 10_000);
@@ -59,7 +64,8 @@ export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: str
       )
     )
       return;
-    if (await act.run(() => adminApi(`/routes/${routeId}/simulate`, { method: 'POST', body: { factor, flatKmh: kmh, ...(canStrava ? { strava: sendStrava } : {}) } }), 'Simulation lancée : ouvrez le site sur n’importe quel appareil pour la voir.'))
+    const body = { factor, flatKmh: kmh, ...(canStrava ? { strava: sendStrava } : {}), ...(aid !== 'main' ? { athleteId: aid } : {}) };
+    if (await act.run(() => adminApi(`/routes/${routeId}/simulate`, { method: 'POST', body }), 'Simulation lancée : ouvrez le site sur n’importe quel appareil pour la voir.'))
       await live.reload();
   };
 
@@ -76,19 +82,30 @@ export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: str
         ouvre le site voit le même écran que vos amis verront.
       </p>
       {live.error && <div class="error-box">{live.error}</div>}
+      {several && (
+        <Field label="Simulation au nom de (ses alertes, son Strava)">
+          <select value={aid} onChange={(e) => setAid((e.target as HTMLSelectElement).value)}>
+            {people.data!.athletes.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {active && isSim && (
         <div class="stack">
           <p class="wrap">
             <span class="chip red">EN DIRECT</span> <span class="chip sun">SIMULATION ×{active.simFactor}</span>{' '}
             {thisRoute ? 'sur ce parcours' : <>sur « {active.routeName} »</>}
           </p>
-          {live.data?.shareUrl && (
+          {mine?.shareUrl && (
             <p class="muted wrap">
-              Visible à l'adresse : <a href={live.data.shareUrl} target="_blank" rel="noopener">{live.data.shareUrl}</a>
+              Visible à l'adresse : <a href={mine.shareUrl} target="_blank" rel="noopener">{mine.shareUrl}</a>
             </p>
           )}
           <div class="row">
-            <a class="btn small blue" href="/" target="_blank" rel="noopener">
+            <a class="btn small blue" href={mine?.shareUrl ?? '/'} target="_blank" rel="noopener">
               OUVRIR LE DIRECT
             </a>
             <button class="btn small danger" disabled={act.busy} onClick={() => void stop()}>
@@ -98,7 +115,9 @@ export function SimLive({ routeId, routeName, distanceM, sport }: { routeId: str
         </div>
       )}
       {active && !isSim ? (
-        <div class="warn-box wrap">Un vrai direct est en cours sur « {active.routeName} » : impossible de lancer une simulation.</div>
+        <div class="warn-box wrap">
+          {several ? `${personName} est en vrai direct` : 'Un vrai direct est en cours'} sur « {active.routeName} » : impossible de lancer une simulation.
+        </div>
       ) : (
         <>
           <div class="form-grid">

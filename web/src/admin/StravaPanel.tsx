@@ -1,8 +1,9 @@
-// Réglages → STRAVA : clés de l'application Strava, liaison du compte, envoi automatique des sorties.
+// PERSONNES → STRAVA : clés de l'application Strava de la personne, liaison de son compte, envoi
+// automatique de ses sorties (chacun relie son propre compte, aussi depuis l'appli).
 // Garmin Connect n'a pas d'API d'envoi pour les particuliers : les sorties s'y importent en GPX.
 import { fmtDate } from '@pixel-ride/shared';
 import { useEffect, useState } from 'preact/hooks';
-import { adminApi, Field, useAction, useLoad, val } from './ui';
+import { adminApi, athleteQuery, Field, useAction, useLoad, val } from './ui';
 
 export interface StravaStatus {
   configured: boolean;
@@ -15,8 +16,9 @@ export interface StravaStatus {
   callbackDomain: string;
 }
 
-export function StravaPanel() {
-  const { data, error, setData } = useLoad<StravaStatus>('/strava');
+export function StravaPanel({ athleteId = 'main' }: { athleteId?: string }) {
+  const q = athleteQuery(athleteId);
+  const { data, error, setData } = useLoad<StravaStatus>(`/strava${q}`);
   const act = useAction();
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
@@ -34,7 +36,7 @@ export function StravaPanel() {
   const saveKeys = async () => {
     await act.run(async () => {
       setData(
-        await adminApi<StravaStatus>('/strava/app', {
+        await adminApi<StravaStatus>(`/strava/app${q}`, {
           method: 'PUT',
           body: { clientId: clientId.trim(), clientSecret: secret.trim() },
         }),
@@ -46,7 +48,7 @@ export function StravaPanel() {
 
   const link = async () => {
     await act.run(async () => {
-      const { url } = await adminApi<{ url: string }>('/strava/link', {
+      const { url } = await adminApi<{ url: string }>(`/strava/link${q}`, {
         method: 'POST',
       });
       window.location.assign(url);
@@ -55,13 +57,13 @@ export function StravaPanel() {
 
   const unlink = async () => {
     if (!confirm('Délier le compte Strava ? Les prochaines sorties ne seront plus envoyées.')) return;
-    await act.run(async () => setData(await adminApi<StravaStatus>('/strava', { method: 'DELETE' })), 'Compte Strava délié.');
+    await act.run(async () => setData(await adminApi<StravaStatus>(`/strava${q}`, { method: 'DELETE' })), 'Compte Strava délié.');
   };
 
   const setPref = async (key: 'rides' | 'sims', value: boolean) => {
     // Case cochée tout de suite ; l'état du serveur fait foi ensuite.
     setData({ ...st, prefs: { ...st.prefs, [key]: value } });
-    const ok = await act.run(async () => setData(await adminApi<StravaStatus>('/strava/prefs', { method: 'PUT', body: { [key]: value } })), 'Préférence Strava enregistrée.');
+    const ok = await act.run(async () => setData(await adminApi<StravaStatus>(`/strava/prefs${q}`, { method: 'PUT', body: { [key]: value } })), 'Préférence Strava enregistrée.');
     if (!ok) setData(st);
   };
 

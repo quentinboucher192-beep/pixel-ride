@@ -11,10 +11,8 @@ import { MessagesPage } from './MessagesPage';
 import { RouteEditor } from './RouteEditor';
 import { RoutesPage } from './RoutesPage';
 import { SessionsPage } from './SessionsPage';
-import { AlertsPanel } from './AlertsPanel';
-import { PhonePanel } from './PhonePanel';
+import { PeoplePage } from './PeoplePage';
 import { SettingsPage } from './SettingsPage';
-import { StravaPanel } from './StravaPanel';
 
 type Mode = 'access' | 'password' | 'none';
 
@@ -86,6 +84,7 @@ function Nav({ hash, mode, onLogout }: { hash: string; mode: Mode; onLogout: () 
       {tab('/', 'PARCOURS')}
       {tab('/sessions', 'SORTIES')}
       {tab('/messages', 'MESSAGES')}
+      {tab('/people', 'PERSONNES')}
       {tab('/settings', 'RÉGLAGES')}
       <span class="spacer" />
       <SoundButton />
@@ -186,15 +185,8 @@ function AdminApp() {
   if (editor) page = <RouteEditor key={editor[1]} id={editor[1]} />;
   else if (hash.startsWith('/sessions')) page = <SessionsPage />;
   else if (hash.startsWith('/messages')) page = <MessagesPage />;
-  else if (hash.startsWith('/settings'))
-    page = (
-      <div class="stack">
-        <SettingsPage />
-        <PhonePanel />
-        <AlertsPanel />
-        <StravaPanel />
-      </div>
-    );
+  else if (hash.startsWith('/people')) page = <PeoplePage />;
+  else if (hash.startsWith('/settings')) page = <SettingsPage />;
   else page = <RoutesPage />;
 
   return (

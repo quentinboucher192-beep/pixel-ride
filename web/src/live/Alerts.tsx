@@ -2,8 +2,44 @@
 // et quand le cycliste écrit. Sur iPhone, Apple ne les permet que depuis l'icône de l'écran
 // d'accueil (pas dans un onglet Safari) : ACTIVER y guide alors l'installation.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { disableAlerts, enableAlerts, isIos, isIosInApp, testAlert, useAlertState } from '../lib/alerts';
+import { alertsWho, changeAlertsWho, disableAlerts, enableAlerts, isIos, isIosInApp, testAlert, useAlertState } from '../lib/alerts';
 import { errorText } from '../lib/api';
+import { useAthletes, type PublicAthlete } from '../lib/athletes';
+
+/** Choix des personnes suivies (s'il y en a plusieurs) : tout le monde, ou une sélection. */
+function WhoPicker({ athletes, who, onChange, disabled }: { athletes: PublicAthlete[]; who: string[] | null; onChange: (w: string[] | null) => void; disabled: boolean }) {
+  const all = who === null;
+  const toggle = (id: string, on: boolean) => {
+    const next = new Set(who ?? []);
+    if (on) next.add(id);
+    else next.delete(id);
+    onChange([...next]);
+  };
+  return (
+    <fieldset class="stack who-picker">
+      <legend class="lbl">Qui suivre ?</legend>
+      <label class="check">
+        <input type="radio" name="alerts-who" checked={all} disabled={disabled} onChange={() => onChange(null)} />
+        <span>Tout le monde (et les personnes ajoutées plus tard)</span>
+      </label>
+      <label class="check">
+        <input type="radio" name="alerts-who" checked={!all} disabled={disabled} onChange={() => onChange(who ?? [])} />
+        <span>Seulement :</span>
+      </label>
+      {!all && (
+        <div class="stack who-list">
+          {athletes.map((a) => (
+            <label class="check" key={a.id}>
+              <input type="checkbox" checked={who.includes(a.id)} disabled={disabled} onChange={(e) => toggle(a.id, (e.target as HTMLInputElement).checked)} />
+              <span class="swatch" style={{ background: a.color }} aria-hidden="true" />
+              <span class="wrap">{a.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
 
 export function AlertsButton() {
   const [state] = useAlertState();
@@ -33,6 +69,14 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
   const ios = isIos();
   const device = ios ? (/iPad/.test(navigator.userAgent) || !/iPhone|iPod/.test(navigator.userAgent) ? 'cet iPad' : 'cet iPhone') : 'cet appareil';
   const closeBtn = useRef<HTMLButtonElement>(null);
+  const athletes = useAthletes();
+  const [who, setWho] = useState<string[] | null>(() => alertsWho());
+  const saved = JSON.stringify(alertsWho());
+  const several = !!athletes && athletes.length > 1;
+  // Personnes encore existantes seulement ; une sélection vide n'est pas un choix valable.
+  const chosen = who === null ? null : who.filter((id) => athletes?.some((a) => a.id === id));
+  const emptyChoice = several && chosen !== null && chosen.length === 0;
+  const changed = several && JSON.stringify(chosen) !== saved;
 
   useEffect(() => {
     closeBtn.current?.focus();
@@ -60,7 +104,9 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
     <div class="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="modal panel accent stack alerts-modal" role="dialog" aria-modal="true" aria-labelledby="alerts-title">
         <h2 id="alerts-title">🔔 ALERTES</h2>
-        <p class="wrap">Recevez une notification sur ce téléphone ou cet ordinateur quand la sortie commence, à l'arrivée, et quand la personne suivie vous écrit.</p>
+        <p class="wrap">Recevez une notification sur ce téléphone ou cet ordinateur quand une sortie commence, à l'arrivée, et quand la personne suivie vous écrit.</p>
+        {several && (state === 'off' || state === 'on') && <WhoPicker athletes={athletes} who={chosen} onChange={setWho} disabled={busy} />}
+        {emptyChoice && <div class="warn-box wrap">Choisissez au moins une personne.</div>}
         {state === null && <div class="blink">…</div>}
         {state === 'on' && <div class="ok-box wrap">Alertes activées sur {device}.</div>}
         {(state === 'off' || state === 'ios-install') && <p class="wrap">Alertes désactivées sur {device}.</p>}
@@ -104,8 +150,13 @@ function AlertsModal({ onClose }: { onClose: () => void }) {
             </button>
           )}
           {state === 'off' && (
-            <button class="btn go" disabled={busy} onClick={() => void run(enableAlerts, 'C’est fait : vous serez prévenu.')}>
+            <button class="btn go" disabled={busy || emptyChoice} onClick={() => void run(() => enableAlerts(several ? chosen : null), 'C’est fait : vous serez prévenu.')}>
               ACTIVER LES ALERTES
+            </button>
+          )}
+          {state === 'on' && changed && (
+            <button class="btn small go" disabled={busy || emptyChoice} onClick={() => void run(() => changeAlertsWho(chosen), 'Choix enregistré.')}>
+              ENREGISTRER LE CHOIX
             </button>
           )}
           {state === 'on' && (

@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test';
 import { ADMIN_PASSWORD } from './helpers';
 
-// Réglages → TÉLÉPHONE : QR code d'appairage, page /appairer qui ouvre l'appli, code à usage unique.
+// PERSONNES → TÉLÉPHONE : QR code d'appairage, page /appairer qui ouvre l'appli, code à usage unique.
 test('Téléphone : QR code d’appairage et page qui ouvre l’appli', async ({ page }) => {
   await page.goto('/admin/');
   await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'CONNEXION' }).click();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
-  await page.goto('/admin/#/settings');
-  const panel = page.getByRole('region', { name: 'Téléphone' });
+  await page.goto('/admin/#/people');
+  const panel = page.locator('.person-card').first();
+  await panel.getByRole('button', { name: 'TÉLÉPHONE', exact: true }).click();
   await panel.getByRole('button', { name: "AFFICHER LE QR CODE D'APPAIRAGE" }).click();
-  const qr = panel.getByRole('img', { name: "QR code d'appairage du téléphone" });
+  const qr = panel.getByRole('img', { name: /QR code d'appairage du téléphone/ });
   await expect(qr).toBeVisible();
   const pageUrl = (await qr.getAttribute('data-qr'))!;
   const code = pageUrl.split('#')[1];
@@ -27,7 +28,9 @@ test('Téléphone : QR code d’appairage et page qui ouvre l’appli', async ({
   // L'appli échange le code contre le jeton, une seule fois.
   const first = await page.request.post('/api/pair', { data: { code } });
   expect(first.status()).toBe(200);
-  expect((await first.json()).token).toBeTruthy();
+  const claimed = await first.json();
+  expect(claimed.token).toBeTruthy();
+  expect(claimed.athlete.main).toBe(true);
   expect((await page.request.post('/api/pair', { data: { code } })).status()).toBe(404);
 
   await page.goto('/appairer');
