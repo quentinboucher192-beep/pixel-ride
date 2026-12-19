@@ -1,9 +1,10 @@
 // Aperçu des liens partagés : balises Open Graph de chaque page (selon le direct en cours et ce
 // que le visiteur a le droit de voir) et image pixel-art générée à la volée.
-import { decodeProfile, fmtDuration, fmtKm, fmtMeters, fmtSpeed } from '@pixel-ride/shared';
+import { asSport, decodeProfile, fmtDuration, fmtKm, fmtMeters, fmtSpeed, SPORT_INFO } from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
-import { getActiveSession, getRoute, getSession, getSettings, loadCompactProfile, sessionSummary, type RouteRow, type SessionRow } from '../lib/db';
+import { getAthleteBySlug, type AthleteRow } from '../lib/athletes';
+import { getRoute, getSession, getSettings, listOpenSessions, loadCompactProfile, sessionSummary, type RouteRow, type SessionRow } from '../lib/db';
 import { encodePng, renderOgScene, type OgBadge, type OgScene } from '../lib/ogimage';
 import { safeEqual } from '../lib/util';
 
@@ -40,6 +41,16 @@ function genericMeta(): PageMeta {
   return { title: SITE_NAME, description: GENERIC_DESCRIPTION, image: siteImage(null), imageAlt: SITE_ALT };
 }
 
+/** Page d'une personne quand elle n'est pas en direct. */
+function personMeta(a: AthleteRow): PageMeta {
+  return {
+    title: `${a.name} — ${SITE_NAME}`,
+    description: `Suivez les sorties de ${a.name} en direct, façon jeu vidéo rétro : carte, profil, vent et messages.`,
+    image: siteImage(null),
+    imageAlt: SITE_ALT,
+  };
+}
+
 /** Le lien porte-t-il le jeton de partage de ce direct (?k=) ? */
 async function tokenOk(c: Context<AppEnv>, s: SessionRow): Promise<boolean> {
   const k = c.req.query('k');
@@ -49,9 +60,13 @@ async function tokenOk(c: Context<AppEnv>, s: SessionRow): Promise<boolean> {
 /** Balises de la page demandée (chemin du site, sans /api). null : page inconnue. */
 export async function pageMeta(c: Context<AppEnv>, path: string): Promise<PageMeta | null> {
   const p = path.replace(/\/+$/, '') || '/';
-  if (p === '/' || p === '/live') {
-    const active = await getActiveSession(c.env);
-    if (!active) return genericMeta();
+  const pm = /^\/p\/([a-z0-9-]{1,40})$/.exec(p);
+  if (p === '/' || p === '/live' || pm) {
+    const person = pm ? await getAthleteBySlug(c.env, pm[1]) : null;
+    if (pm && !person) return genericMeta();
+    const open = await listOpenSessions(c.env);
+    const active = person ? open.find((s) => s.athlete_id === person.id) : open[0];
+    if (!active) return person ? personMeta(person) : genericMeta();
     const settings = await getSettings(c.env);
     const sim = active.sim_factor != null;
     // Même règle que le direct : public, simulation, ou lien d'invitation. Sinon on ne dit pas quel parcours.
@@ -65,7 +80,8 @@ export async function pageMeta(c: Context<AppEnv>, path: string): Promise<PageMe
         imageAlt: SITE_ALT,
       };
     }
-    const who = settings.riderName.trim() || 'Le cycliste';
+    const sport = SPORT_INFO[asSport(active.sport)];
+    const who = active.athlete_name?.trim() || sport.athlete;
     return sim
       ? {
           title: `SIMULATION EN DIRECT : ${route.name} — ${SITE_NAME}`,
@@ -75,7 +91,7 @@ export async function pageMeta(c: Context<AppEnv>, path: string): Promise<PageMe
         }
       : {
           title: `EN DIRECT : ${route.name} — ${SITE_NAME}`,
-          description: `${who} roule en ce moment : ${route.name}, ${routeInfo(route)}. Suivez la sortie en direct, façon jeu vidéo rétro.`,
+          description: `${who} ${sport.verb} en ce moment : ${route.name}, ${routeInfo(route)}. Suivez la sortie en direct, façon jeu vidéo rétro.`,
           image: routeImage(route, 'live'),
           imageAlt: routeAlt(route),
         };

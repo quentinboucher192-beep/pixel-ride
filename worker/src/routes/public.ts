@@ -12,14 +12,15 @@ import {
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { adminMode, identifyAdmin } from '../lib/auth';
+import { athleteInfo, getAthleteBySlug, listAthletes, mainAthlete } from '../lib/athletes';
 import {
-  getActiveSession,
   getLastFinishedSession,
   getRoute,
   getSession,
   getSettings,
   isBanned,
   listCheckpoints,
+  listOpenSessions,
   listRoutes,
   listSegments,
   listSessions,
@@ -46,9 +47,17 @@ publicRoutes.post('/pair', async (c) => {
     if (!success) fail(429, 'Trop de tentatives, réessayez dans une minute.');
   }
   const { code } = await readJson(c, pairClaimSchema);
-  const token = await claimPairing(c.env, code);
-  return c.json({ token, server: publicUrl(c.env, c.req.url) });
+  const { token, athlete } = await claimPairing(c.env, code);
+  return c.json({ token, server: publicUrl(c.env, c.req.url), athlete });
 });
+
+/** Personnes suivies (nom, page, couleur) et qui est en direct en ce moment. */
+async function publicAthletes(env: Env, open: SessionRow[]) {
+  const athletes = await listAthletes(env);
+  return athletes.map((a) => ({ ...athleteInfo(a), live: open.some((s) => s.athlete_id === a.id) }));
+}
+
+publicRoutes.get('/athletes', async (c) => c.json({ athletes: await publicAthletes(c.env, await listOpenSessions(c.env)) }));
 
 export function liveStub(env: Env, sessionId: string) {
   return env.LIVE.get(env.LIVE.idFromName(sessionId));
@@ -76,38 +85,50 @@ async function canSee(c: Context<AppEnv>, s: SessionRow, settings: Settings): Pr
 
 const SIM_STAGE_CLEAR_MS = 15 * 60_000;
 
+/**
+ * État du site : les directs en cours (plusieurs personnes peuvent rouler en même temps), sinon le
+ * STAGE CLEAR de la dernière sortie, sinon rien. « ?athlete=<page> » : seulement cette personne.
+ * « session » est le direct mis en avant (une vraie sortie avant une simulation).
+ */
 publicRoutes.get('/state', async (c) => {
-  const [active, settings, admin] = await Promise.all([getActiveSession(c.env), getSettings(c.env), identifyAdmin(c)]);
+  const slug = c.req.query('athlete');
+  const person = slug ? await getAthleteBySlug(c.env, slug) : null;
+  if (slug && !person) fail(404, 'Personne introuvable.');
+  const [open, settings, admin, main] = await Promise.all([listOpenSessions(c.env), getSettings(c.env), identifyAdmin(c), mainAthlete(c.env)]);
   const base = {
     messagesEnabled: settings.messagesEnabled,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
     isAdmin: !!admin,
     adminMode: adminMode(c.env),
     delayMin: settings.broadcastDelayMin,
-    riderName: settings.riderName,
+    riderName: (person ?? main).name,
+    athlete: person ? athleteInfo(person) : null,
+    athletes: await publicAthletes(c.env, open),
   };
   const token = liveToken(c);
   const tokenOk = async (s: SessionRow) =>
     !!admin || settings.visibility === 'public' || s.sim_factor != null || (!!token && (await safeEqual(token, s.share_token)));
-  if (active) {
-    const ok = await tokenOk(active);
-    return c.json({
-      mode: 'live',
-      session: ok ? sessionInfo(active) : null,
-      needsToken: !ok,
-      shareToken: admin ? active.share_token : null,
-      ...base,
-    });
+  const mine = person ? open.filter((s) => s.athlete_id === person.id) : open;
+  if (mine.length) {
+    const lives = await Promise.all(
+      mine.map(async (s) => {
+        const ok = await tokenOk(s);
+        return { session: ok ? sessionInfo(s) : null, needsToken: !ok, shareToken: admin ? s.share_token : null };
+      }),
+    );
+    // Mis en avant : le premier direct visible (les vraies sorties passent avant les simulations).
+    const featured = lives.find((l) => l.session) ?? lives[0];
+    return c.json({ mode: 'live', ...featured, lives, ...base });
   }
   // Après une simulation, son STAGE CLEAR ne reste affiché qu'un quart d'heure (puis celui de la dernière vraie sortie).
-  const [lastReal, lastSim] = await Promise.all([getLastFinishedSession(c.env), getLastFinishedSession(c.env, true)]);
+  const [lastReal, lastSim] = await Promise.all([getLastFinishedSession(c.env, false, person?.id), getLastFinishedSession(c.env, true, person?.id)]);
   const now = Date.now();
   const simFresh = lastSim?.ended_at && now - lastSim.ended_at < SIM_STAGE_CLEAR_MS && (!lastReal?.ended_at || lastSim.ended_at > lastReal.ended_at);
   const last = simFresh ? lastSim : lastReal;
   if (last?.ended_at && now - last.ended_at < settings.stageClearHours * 3600_000 && (await tokenOk(last))) {
-    return c.json({ mode: 'stage_clear', session: sessionInfo(last), summary: sessionSummary(last), needsToken: false, ...base });
+    return c.json({ mode: 'stage_clear', session: sessionInfo(last), summary: sessionSummary(last), needsToken: false, lives: [], ...base });
   }
-  return c.json({ mode: 'idle', session: null, needsToken: false, ...base });
+  return c.json({ mode: 'idle', session: null, needsToken: false, lives: [], ...base });
 });
 
 publicRoutes.get('/routes', async (c) => {
@@ -135,7 +156,7 @@ publicRoutes.get('/routes/:slug', async (c) => {
   ]);
   // Replays : les vraies sorties si le direct est public (ou pour l'admin), les simulations terminées toujours.
   const showReal = settings.visibility === 'public' || !!admin;
-  const sessions = (await listSessions(c.env, route.id))
+  const sessions = (await listSessions(c.env, { routeId: route.id }))
     .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
     .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
   return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, isAdmin: !!admin });
@@ -209,7 +230,13 @@ publicRoutes.get('/sessions/:id', async (c) => {
     profile,
     checkpoints,
     segments,
-    settings: { pauseSpeedKmh: settings.pauseSpeedKmh, pauseDelayS: settings.pauseDelayS, riderName: settings.riderName, massKg: settings.massKg },
+    // Nom et poids de la personne de la sortie (calcul des watts et des kcal du replay).
+    settings: {
+      pauseSpeedKmh: settings.pauseSpeedKmh,
+      pauseDelayS: settings.pauseDelayS,
+      riderName: s.athlete_name ?? settings.riderName,
+      massKg: s.athlete_mass_kg ?? settings.massKg,
+    },
   });
 });
 

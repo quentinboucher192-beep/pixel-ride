@@ -85,12 +85,12 @@ async function openWs(path: string, headers: Record<string, string> = {}) {
   };
 }
 
-async function sendPoints(sessionId: string, points: TrackPoint[]) {
+async function sendPoints(sessionId: string, points: TrackPoint[], headers: Record<string, string> = DEVICE) {
   let last: Json = {};
   for (let i = 0; i < points.length; i += 400) {
     const r = await json(`/api/device/sessions/${sessionId}/points`, {
       method: 'POST',
-      headers: DEVICE,
+      headers,
       json: { points: points.slice(i, i + 400) },
     });
     expect(r.status).toBe(200);
@@ -1231,14 +1231,22 @@ describe('Appairage du téléphone', () => {
     expect((await json('/api/pair', { method: 'POST', json: { code: 'A'.repeat(32) } })).status).toBe(404);
     const claimed = await json('/api/pair', { method: 'POST', json: { code } });
     expect(claimed.status).toBe(200);
-    expect(claimed.body).toEqual({ token: 'jeton-appareil-de-test', server: 'https://velo.test' });
+    // Sans précision : la personne principale ; le téléphone reçoit un jeton propre (pas le secret DEVICE_TOKEN).
+    expect(claimed.body).toMatchObject({ server: 'https://velo.test', athlete: { id: 'main', main: true } });
+    const token = claimed.body.token as string;
+    expect(token).toMatch(/^qdw_[A-Za-z0-9_-]{40,}$/);
+    expect((await json('/api/device/ping', { headers: { Authorization: `Bearer ${token}` } })).body.athlete.id).toBe('main');
     expect((await json('/api/pair', { method: 'POST', json: { code } })).status).toBe(404);
 
-    // Un nouveau code remplace l'ancien.
+    // Un nouveau code remplace l'ancien ; le nouveau téléphone déconnecte l'ancien (DEVICE_TOKEN reste valable).
     const first = (await json('/api/admin/device/pairing', { method: 'POST', headers: adminHeaders(cookie) })).body.code as string;
     const second = (await json('/api/admin/device/pairing', { method: 'POST', headers: adminHeaders(cookie) })).body.code as string;
     expect((await json('/api/pair', { method: 'POST', json: { code: first } })).status).toBe(404);
     expect((await json('/api/pair', { method: 'POST', json: { code: second } })).status).toBe(200);
+    const old = await json('/api/device/ping', { headers: { Authorization: `Bearer ${token}` } });
+    expect(old.status).toBe(401);
+    expect(old.body.error).toContain('QR code');
+    expect((await json('/api/device/ping', { headers: DEVICE })).status).toBe(200);
   });
 });
 
@@ -1353,7 +1361,7 @@ describe('Notifications', () => {
     expect(manual.body.subscribers).toBe(45);
     expect((await json('/api/admin/push', { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Encore ?' } })).status).toBe(429);
     expect(await until(() => sent().length === 45)).toBe(true);
-    expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: expect.stringMatching(/ 🚴$/), body: 'Je passe au col dans 10 min !', tag: 'manual' });
+    expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: expect.stringMatching(/ 📣$/), body: 'Je passe au col dans 10 min !', tag: 'manual' });
     expect(sent().find((p) => p.url === me)!.headers.urgency).toBe('high');
     // L'abonnement retiré (410) est oublié ; la panne est comptée.
     expect((await json('/api/admin/push', { headers: adminHeaders(cookie) })).body.subscribers).toBe(44);
@@ -1383,6 +1391,30 @@ describe('Notifications', () => {
     await until(() => false);
     expect(sent()).toHaveLength(0);
     await json('/api/admin/push/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { start: true } });
+
+    // Plusieurs personnes : un ami ne suit que Bea ; les alertes de Bea vont à lui et à ceux qui suivent tout le monde.
+    const bea = (await json('/api/admin/athletes', { method: 'POST', headers: adminHeaders(cookie), json: { name: 'Bea Alertes' } })).body.athlete;
+    const onlyBea = 'https://fcm.googleapis.com/fcm/send/que-bea';
+    const elsewhere = { 'CF-Connecting-IP': '203.0.113.9' }; // un ami chez lui
+    expect((await json('/api/push/subscribe', { method: 'POST', headers: elsewhere, json: { ...sub(onlyBea), athletes: ['a_inconnue0000'] } })).status).toBe(400);
+    expect((await json('/api/push/subscribe', { method: 'POST', headers: elsewhere, json: { ...sub(onlyBea), athletes: [bea.id, 'a_inconnue0000', bea.id] } })).status).toBe(201);
+    expect((await db.prepare('SELECT athletes FROM push_subscriptions WHERE endpoint = ?').bind(onlyBea).first<{ athletes: string }>())!.athletes).toBe(JSON.stringify([bea.id]));
+    expect((await json('/api/device/push', { headers: DEVICE })).body.subscribers).toBe(44);
+    expect((await json(`/api/admin/push?athlete=${bea.id}`, { headers: adminHeaders(cookie) })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: false } });
+    expect((await json('/api/admin/push?athlete=a_inconnue0000', { headers: adminHeaders(cookie) })).status).toBe(404);
+    // Préférences propres à chacun.
+    await json(`/api/admin/push/prefs?athlete=${bea.id}`, { method: 'PUT', headers: adminHeaders(cookie), json: { finish: false } });
+    expect((await json('/api/device/push', { headers: DEVICE })).body.prefs.finish).toBe(true);
+    g.__push = [];
+    const beaMsg = await json(`/api/admin/push?athlete=${bea.id}`, { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Bea part !' } });
+    expect(beaMsg.body.subscribers).toBe(45);
+    expect(await until(() => sent().length === 45)).toBe(true);
+    expect(await decrypt(sent().find((p) => p.url === onlyBea)!.body, browser)).toMatchObject({ title: 'Bea Alertes 📣', url: `/p/${bea.slug}`, tag: 'manual' });
+    // Au plus un message toutes les 15 s, pour chaque personne.
+    expect((await json(`/api/admin/push?athlete=${bea.id}`, { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Encore Bea' } })).status).toBe(429);
+    await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(onlyBea).run();
+    expect((await json(`/api/admin/athletes/${bea.id}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM settings WHERE key LIKE ?').bind(`%@${bea.id}`).first<{ n: number }>())!.n).toBe(0);
 
     // Désabonnement.
     expect((await json('/api/push/unsubscribe', { method: 'POST', json: { endpoint: me } })).body).toEqual({ ok: true });
@@ -1454,5 +1486,118 @@ describe('mise à jour de l’appli', () => {
     await bucket.put('app/latest.json', '{"versionCode":"x"}');
     expect((await json('/api/device/app', { headers: DEVICE })).body.latest).toBeNull();
     await bucket.delete(['app/latest.json', 'app/que-des-watts-12.apk']);
+  });
+});
+
+describe('plusieurs personnes', () => {
+  it('une fiche et un QR code par personne, directs simultanés, chacun ses sorties, son poids et son Strava', async () => {
+    const cookie = await editorAdminCookie();
+    const A = adminHeaders(cookie);
+    const db = (env as unknown as { DB: D1Database }).DB;
+
+    // Liste : la personne principale d'abord ; création, adresse de page unique, suppression.
+    expect((await json('/api/admin/athletes')).status).toBe(401);
+    expect((await json('/api/admin/athletes', { headers: A })).body.athletes[0]).toMatchObject({ id: 'main', main: true });
+    expect((await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name: ' ' } })).status).toBe(400);
+    const made = await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name: 'Zoé Trail', color: '#37e8a0', massKg: 58 } });
+    expect(made.status).toBe(201);
+    const zoe = made.body.athlete;
+    expect(zoe).toMatchObject({ slug: 'zoe-trail', name: 'Zoé Trail', color: '#37e8a0', main: false });
+    expect(zoe.id).toMatch(/^a_[A-Za-z0-9_-]{8,}$/);
+    const twin = (await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name: 'Zoé Trail' } })).body.athlete;
+    expect(twin.slug).toBe('zoe-trail-2');
+    expect((await json(`/api/admin/athletes/${twin.id}`, { method: 'PATCH', headers: A, json: { slug: 'zoe-trail' } })).status).toBe(409);
+    const renamed = await json(`/api/admin/athletes/${twin.id}`, { method: 'PATCH', headers: A, json: { slug: 'Zozo 2' } });
+    expect(renamed.body.athletes.find((a: Json) => a.id === twin.id)).toMatchObject({ slug: 'zozo-2', pageUrl: 'https://velo.test/p/zozo-2' });
+    expect((await json(`/api/admin/athletes/${twin.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect((await json('/api/admin/athletes/main', { method: 'DELETE', headers: A })).status).toBe(409);
+    expect((await json('/api/athletes')).body.athletes.map((a: Json) => a.slug)).toContain('zoe-trail');
+
+    // QR code de Zoé : son téléphone reçoit son propre jeton, dont seule l'empreinte est gardée.
+    expect((await json('/api/admin/device/pairing', { method: 'POST', headers: A, json: { athleteId: 'a_inconnue0000' } })).status).toBe(404);
+    const pairing = await json('/api/admin/device/pairing', { method: 'POST', headers: A, json: { athleteId: zoe.id } });
+    expect(pairing.body.athlete.id).toBe(zoe.id);
+    const claimed = await json('/api/pair', { method: 'POST', json: { code: pairing.body.code } });
+    expect(claimed.body.athlete).toMatchObject({ id: zoe.id, slug: 'zoe-trail' });
+    const Z = { Authorization: `Bearer ${claimed.body.token}` };
+    expect((await json('/api/device/ping', { headers: Z })).body.athlete.id).toBe(zoe.id);
+    const row = (await db.prepare('SELECT token_hash, paired_at FROM athletes WHERE id = ?').bind(zoe.id).first<{ token_hash: string; paired_at: number }>())!;
+    expect(row.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.paired_at).toBeGreaterThan(0);
+    expect((await json('/api/admin/athletes', { headers: A })).body.athletes.find((a: Json) => a.id === zoe.id).pairedAt).toBe(row.paired_at);
+
+    // Poids réglé depuis l'appli.
+    expect((await json('/api/device/me', { headers: Z })).body).toMatchObject({ massKg: 58, pageUrl: 'https://velo.test/p/zoe-trail', athlete: { id: zoe.id } });
+    expect((await json('/api/device/me', { method: 'PUT', headers: Z, json: { massKg: 10 } })).status).toBe(400);
+    expect((await json('/api/device/me', { method: 'PUT', headers: Z, json: { massKg: 61.5 } })).body.massKg).toBe(61.5);
+
+    // Deux directs en même temps, sur le même parcours.
+    const route = (await createRoute(cookie, 'Col à deux')).body.route;
+    const mine = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    const hers = await json('/api/device/sessions', { method: 'POST', headers: Z, json: { routeId: route.id } });
+    expect(mine.status).toBe(201);
+    expect(hers.status).toBe(201);
+    const mid = mine.body.session.id;
+    const hid = hers.body.session.id;
+    expect(hid).not.toBe(mid);
+    expect(hers.body.session).toMatchObject({ athleteId: zoe.id, athleteSlug: 'zoe-trail', athleteName: 'Zoé Trail', athleteColor: '#37e8a0' });
+    await sendPoints(hid, ride(ROUTE, 3, Date.now() - 3600_000, 0, 1500), Z);
+
+    // Chacun ne voit et ne touche que ses sorties.
+    expect((await json('/api/device/session', { headers: Z })).body.session.id).toBe(hid);
+    expect((await json('/api/device/session', { headers: DEVICE })).body.session.id).toBe(mid);
+    expect((await json(`/api/device/sessions/${mid}/points`, { method: 'POST', headers: Z, json: { points: ride(ROUTE, 3, Date.now() - 600_000, 0, 60) } })).status).toBe(404);
+    expect((await json(`/api/device/sessions/${mid}/stop`, { method: 'POST', headers: Z })).status).toBe(404);
+    expect((await api(`/api/device/sessions/${mid}/ws`, { headers: { ...Z, Upgrade: 'websocket' } })).status).toBe(404);
+
+    // Site : les deux directs ensemble, ou la page de Zoé seule.
+    const state = await json('/api/state', { headers: A });
+    expect(state.body.mode).toBe('live');
+    expect(state.body.lives.map((l: Json) => l.session.athleteId).sort()).toEqual(['main', zoe.id].sort());
+    expect(state.body.athletes.find((a: Json) => a.id === zoe.id)).toMatchObject({ live: true, slug: 'zoe-trail' });
+    const page = await json('/api/state?athlete=zoe-trail', { headers: A });
+    expect(page.body).toMatchObject({ mode: 'live', riderName: 'Zoé Trail', athlete: { id: zoe.id }, session: { id: hid } });
+    expect(page.body.lives).toHaveLength(1);
+    expect((await json('/api/state?athlete=personne')).status).toBe(404);
+    const metaApp = new Hono<AppEnv>();
+    metaApp.get('*', async (c) => c.json(await pageMeta(c, new URL(c.req.url).pathname)));
+    const meta = async (path: string) => (await (await metaApp.fetch(new Request(BASE + path), env as any)).json()) as Json;
+    expect((await meta('/p/zoe-trail')).title).toContain('EN DIRECT');
+    expect((await meta('/p/personne')).title).toBe('Que des watts');
+    // Le replay garde le nom et le poids de sa personne.
+    expect((await json(`/api/sessions/${hid}`, { headers: A })).body.settings).toMatchObject({ riderName: 'Zoé Trail', massKg: 61.5 });
+
+    // Admin : tous les directs ; pas de simulation pour Zoé pendant son vrai direct.
+    expect((await json('/api/admin/live', { headers: A })).body.sessions).toHaveLength(2);
+    const blocked = await json(`/api/admin/routes/${route.id}/simulate`, { method: 'POST', headers: A, json: { factor: 300, flatKmh: 25, athleteId: zoe.id } });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toContain('Zoé Trail');
+    expect((await json(`/api/admin/athletes/${zoe.id}`, { method: 'DELETE', headers: A })).status).toBe(409);
+
+    expect((await json(`/api/device/sessions/${hid}/stop`, { method: 'POST', headers: Z })).status).toBe(200);
+    expect((await json(`/api/device/sessions/${mid}/stop`, { method: 'POST', headers: DEVICE })).status).toBe(200);
+    expect((await json('/api/device/sessions', { headers: Z })).body.sessions.map((s: Json) => s.id)).toEqual([hid]);
+    expect((await json('/api/device/sessions', { headers: DEVICE })).body.sessions.map((s: Json) => s.id)).not.toContain(hid);
+    expect((await meta('/p/zoe-trail')).title).toBe('Zoé Trail — Que des watts');
+
+    // Strava : les clés et la liaison de Zoé sont les siennes.
+    const before = (await json('/api/device/strava', { headers: DEVICE })).body;
+    expect((await json('/api/device/strava', { headers: Z })).body).toMatchObject({ configured: false, linked: false });
+    const app = await json('/api/device/strava/app', { method: 'PUT', headers: Z, json: { clientId: '424242', clientSecret: 'secretdezoe1234567890' } });
+    expect(app.body).toMatchObject({ configured: true, clientId: '424242' });
+    expect((await json('/api/device/strava', { headers: DEVICE })).body.clientId).toBe(before.clientId);
+    expect((await json(`/api/admin/strava?athlete=${zoe.id}`, { headers: A })).body.clientId).toBe('424242');
+    const stored = (await db.prepare('SELECT value FROM settings WHERE key = ?').bind(`strava.app@${zoe.id}`).first<{ value: string }>())!.value;
+    expect(stored).not.toContain('secretdezoe');
+    const link = await json('/api/device/strava/link', { method: 'POST', headers: Z });
+    const state2 = new URL(link.body.url).searchParams.get('state')!;
+    expect(state2.startsWith(`strava-link:app:${zoe.id}.`)).toBe(true);
+    // Un état trafiqué (autre personne) est refusé.
+    const forged = state2.replace(zoe.id, 'a_inconnue0000');
+    expect((await api(`/api/strava/callback?code=x&scope=read,activity:write&state=${encodeURIComponent(forged)}`)).status).toBe(400);
+
+    // Téléphone déconnecté par l'admin.
+    expect((await json(`/api/admin/athletes/${zoe.id}/unpair`, { method: 'POST', headers: A })).status).toBe(200);
+    expect((await json('/api/device/ping', { headers: Z })).status).toBe(401);
   });
 });

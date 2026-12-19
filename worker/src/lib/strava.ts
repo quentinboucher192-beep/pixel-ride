@@ -18,12 +18,15 @@ import {
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
 import { getRoute, getSession, getSettings, sessionSummary, type SessionRow } from './db';
+import { athleteKey, getAthlete, MAIN_ATHLETE } from './athletes';
 import { deleteKey, readKey, seal, serverSecret, unseal, writeKey } from './stored';
 import { fail, signToken, verifyToken } from './util';
 
-const KEY_APP = 'strava.app';
-const KEY_AUTH = 'strava.auth';
-const KEY_PREFS = 'strava.prefs';
+// Une liaison par personne : chacune entre les clés de sa propre application Strava (une application
+// Strava neuve n'accepte qu'un seul compte) et relie son compte depuis l'appli.
+const KEY_APP = (aid: string) => athleteKey(aid, 'strava.app');
+const KEY_AUTH = (aid: string) => athleteKey(aid, 'strava.auth');
+const KEY_PREFS = (aid: string) => athleteKey(aid, 'strava.prefs');
 /** Droit d'envoyer des activités (case « Importer vos activités » sur la page Strava). */
 export const STRAVA_WRITE_SCOPE = 'activity:write';
 const STRAVA_SCOPE = `read,${STRAVA_WRITE_SCOPE}`;
@@ -123,12 +126,12 @@ function stravaBase(env: Env): string {
 
 // ---------- État, clés et préférences ----------
 
-export async function stravaPrefs(env: Env): Promise<StravaPrefs> {
-  return { ...DEFAULT_STRAVA_PREFS, ...((await readKey<Partial<StravaPrefs>>(env, KEY_PREFS)) ?? {}) };
+export async function stravaPrefs(env: Env, aid: string): Promise<StravaPrefs> {
+  return { ...DEFAULT_STRAVA_PREFS, ...((await readKey<Partial<StravaPrefs>>(env, KEY_PREFS(aid))) ?? {}) };
 }
 
-export async function stravaStatus(env: Env, siteUrl: string): Promise<StravaStatus> {
-  const [app, auth, prefs] = await Promise.all([readKey<StoredApp>(env, KEY_APP), readKey<StoredAuth>(env, KEY_AUTH), stravaPrefs(env)]);
+export async function stravaStatus(env: Env, siteUrl: string, aid: string): Promise<StravaStatus> {
+  const [app, auth, prefs] = await Promise.all([readKey<StoredApp>(env, KEY_APP(aid)), readKey<StoredAuth>(env, KEY_AUTH(aid)), stravaPrefs(env, aid)]);
   const linked = !!(app && auth);
   return {
     configured: !!app,
@@ -145,24 +148,24 @@ export async function stravaStatus(env: Env, siteUrl: string): Promise<StravaSta
 const scopeAllowsUpload = (scope: string) => scope.split(/[ ,]+/).includes(STRAVA_WRITE_SCOPE);
 
 /** Enregistre les clés de l'application Strava ; un secret vide garde le précédent. */
-export async function saveStravaApp(env: Env, clientId: string, clientSecret: string): Promise<void> {
-  const prev = await readKey<StoredApp>(env, KEY_APP);
+export async function saveStravaApp(env: Env, aid: string, clientId: string, clientSecret: string): Promise<void> {
+  const prev = await readKey<StoredApp>(env, KEY_APP(aid));
   if (!clientSecret && !prev) fail(400, 'Entrez le Client Secret de votre application Strava.');
   const secret = clientSecret ? await seal(env, clientSecret) : prev!.secret;
-  await writeKey(env, KEY_APP, { clientId, secret } satisfies StoredApp);
+  await writeKey(env, KEY_APP(aid), { clientId, secret } satisfies StoredApp);
   // Les jetons appartiennent à l'ancienne application : il faudra relier le compte.
-  if (prev && prev.clientId !== clientId) await deleteKey(env, KEY_AUTH);
+  if (prev && prev.clientId !== clientId) await deleteKey(env, KEY_AUTH(aid));
 }
 
-export async function saveStravaPrefs(env: Env, patch: Partial<StravaPrefs>): Promise<StravaPrefs> {
-  const prefs = { ...(await stravaPrefs(env)), ...patch };
-  await writeKey(env, KEY_PREFS, prefs);
+export async function saveStravaPrefs(env: Env, aid: string, patch: Partial<StravaPrefs>): Promise<StravaPrefs> {
+  const prefs = { ...(await stravaPrefs(env, aid)), ...patch };
+  await writeKey(env, KEY_PREFS(aid), prefs);
   return prefs;
 }
 
 /** Oublie le compte relié (et retire l'autorisation chez Strava si possible). */
-export async function unlinkStrava(env: Env): Promise<void> {
-  const tokens = await storedTokens(env);
+export async function unlinkStrava(env: Env, aid: string): Promise<void> {
+  const tokens = await storedTokens(env, aid);
   if (tokens) {
     try {
       await stravaFetch(env, '/oauth/deauthorize', { method: 'POST', body: new URLSearchParams({ access_token: tokens.accessToken }) });
@@ -170,13 +173,13 @@ export async function unlinkStrava(env: Env): Promise<void> {
       /* sans gravité : l'autorisation se retire aussi depuis strava.com */
     }
   }
-  await deleteKey(env, KEY_AUTH);
+  await deleteKey(env, KEY_AUTH(aid));
 }
 
 /** Supprime aussi les clés de l'application. */
-export async function forgetStravaApp(env: Env): Promise<void> {
-  await unlinkStrava(env);
-  await deleteKey(env, KEY_APP);
+export async function forgetStravaApp(env: Env, aid: string): Promise<void> {
+  await unlinkStrava(env, aid);
+  await deleteKey(env, KEY_APP(aid));
 }
 
 // ---------- Liaison du compte (OAuth) ----------
@@ -187,10 +190,11 @@ const stateSecret = (env: Env) => `pixel-ride-strava-state:${serverSecret(env)}`
 export const stravaCallbackUrl = (siteUrl: string) => `${siteUrl}/api/strava/callback`;
 
 /** Adresse de la page d'autorisation Strava (à ouvrir dans le navigateur). */
-export async function stravaAuthorizeUrl(env: Env, siteUrl: string, origin: LinkOrigin): Promise<string> {
-  const app = await readKey<StoredApp>(env, KEY_APP);
+export async function stravaAuthorizeUrl(env: Env, siteUrl: string, origin: LinkOrigin, aid: string): Promise<string> {
+  const app = await readKey<StoredApp>(env, KEY_APP(aid));
   if (!app) fail(409, "Entrez d'abord le Client ID et le Client Secret de votre application Strava.");
-  const state = await signToken(stateSecret(env), `strava-link:${origin}`, STATE_TTL_MS);
+  // La personne voyage dans l'état signé : le retour de Strava range la liaison chez elle.
+  const state = await signToken(stateSecret(env), statePayload(origin, aid), STATE_TTL_MS);
   const q = new URLSearchParams({
     client_id: app.clientId,
     redirect_uri: stravaCallbackUrl(siteUrl),
@@ -202,6 +206,8 @@ export async function stravaAuthorizeUrl(env: Env, siteUrl: string, origin: Link
   return `${stravaBase(env)}/oauth/authorize?${q}`;
 }
 
+const statePayload = (origin: LinkOrigin, aid: string) => (aid === MAIN_ATHLETE ? `strava-link:${origin}` : `strava-link:${origin}:${aid}`);
+
 export interface CallbackResult {
   ok: boolean;
   origin: LinkOrigin | null;
@@ -211,8 +217,10 @@ export interface CallbackResult {
 /** Retour de Strava après l'autorisation : vérifie l'état signé, échange le code contre des jetons. */
 export async function stravaCallback(env: Env, query: URLSearchParams): Promise<CallbackResult> {
   const state = query.get('state') ?? '';
-  const origin = (/^strava-link:(admin|app)\./.exec(state)?.[1] ?? null) as LinkOrigin | null;
-  if (!origin || !(await verifyToken(stateSecret(env), state, `strava-link:${origin}`))) {
+  const m = /^strava-link:(admin|app)(?::(a_[A-Za-z0-9_-]+))?\./.exec(state);
+  const origin = (m?.[1] ?? null) as LinkOrigin | null;
+  const aid = m?.[2] ?? MAIN_ATHLETE;
+  if (!origin || !(await verifyToken(stateSecret(env), state, statePayload(origin, aid))) || (aid !== MAIN_ATHLETE && !(await getAthlete(env, aid)))) {
     return { ok: false, origin, message: 'Lien expiré ou invalide : recommencez la liaison depuis les réglages.' };
   }
   if (query.get('error')) return { ok: false, origin, message: 'Liaison annulée sur Strava.' };
@@ -222,7 +230,7 @@ export async function stravaCallback(env: Env, query: URLSearchParams): Promise<
   if (!scopeAllowsUpload(scope)) {
     return { ok: false, origin, message: 'Cochez « Importer vos activités » sur la page Strava : sans ce droit, impossible de créer les activités.' };
   }
-  const app = await readKey<StoredApp>(env, KEY_APP);
+  const app = await readKey<StoredApp>(env, KEY_APP(aid));
   const secret = app ? await unseal(env, app.secret) : null;
   if (!app || !secret) return { ok: false, origin, message: 'Clés de l’application Strava absentes : entrez-les de nouveau dans les réglages.' };
   let data: TokenResponse;
@@ -233,7 +241,7 @@ export async function stravaCallback(env: Env, query: URLSearchParams): Promise<
   }
   const a = data.athlete ?? {};
   const athleteName = [a.firstname, a.lastname].filter(Boolean).join(' ').trim() || 'Compte Strava';
-  await writeKey(env, KEY_AUTH, {
+  await writeKey(env, KEY_AUTH(aid), {
     athleteId: Number(a.id) || 0,
     athleteName: athleteName.slice(0, 80),
     scope,
@@ -259,16 +267,16 @@ async function tokenRequest(env: Env, form: Record<string, string>): Promise<Tok
   return data as TokenResponse;
 }
 
-async function storedTokens(env: Env): Promise<StoredTokens | null> {
-  const auth = await readKey<StoredAuth>(env, KEY_AUTH);
+async function storedTokens(env: Env, aid: string): Promise<StoredTokens | null> {
+  const auth = await readKey<StoredAuth>(env, KEY_AUTH(aid));
   const raw = auth ? await unseal(env, auth.tokens) : null;
   return raw ? (JSON.parse(raw) as StoredTokens) : null;
 }
 
 /** Jeton d'accès valide (rafraîchi s'il expire dans moins de 5 minutes). */
-async function accessToken(env: Env, forceRefresh = false): Promise<string> {
-  const [app, auth] = await Promise.all([readKey<StoredApp>(env, KEY_APP), readKey<StoredAuth>(env, KEY_AUTH)]);
-  const tokens = auth ? await storedTokens(env) : null;
+async function accessToken(env: Env, aid: string, forceRefresh = false): Promise<string> {
+  const [app, auth] = await Promise.all([readKey<StoredApp>(env, KEY_APP(aid)), readKey<StoredAuth>(env, KEY_AUTH(aid))]);
+  const tokens = auth ? await storedTokens(env, aid) : null;
   if (!app || !auth || !tokens) throw new StravaError('Compte Strava non relié : reliez-le dans les réglages.', false);
   if (!forceRefresh && tokens.expiresAt - 300 > Date.now() / 1000) return tokens.accessToken;
   const secret = await unseal(env, app.secret);
@@ -280,7 +288,7 @@ async function accessToken(env: Env, forceRefresh = false): Promise<string> {
     if (e instanceof StravaError && e.transient) throw e;
     throw new StravaError('Liaison Strava expirée ou retirée : reliez de nouveau votre compte dans les réglages.', false);
   }
-  await writeKey(env, KEY_AUTH, { ...auth, tokens: await seal(env, JSON.stringify(tokensOf(data))) } satisfies StoredAuth);
+  await writeKey(env, KEY_AUTH(aid), { ...auth, tokens: await seal(env, JSON.stringify(tokensOf(data))) } satisfies StoredAuth);
   return data.access_token;
 }
 
@@ -305,16 +313,16 @@ async function stravaFetch(env: Env, path: string, init: RequestInit): Promise<R
   throw new StravaError(`erreur ${res.status}${detail ? ` (${detail})` : ''}`, transient, res.status);
 }
 
-/** Appel à l'API avec le jeton du compte ; un 401 rafraîchit le jeton une fois. */
-async function stravaApi(env: Env, path: string, init: RequestInit): Promise<Response> {
+/** Appel à l'API avec le jeton du compte de la personne ; un 401 rafraîchit le jeton une fois. */
+async function stravaApi(env: Env, aid: string, path: string, init: RequestInit): Promise<Response> {
   const call = async (token: string) => stravaFetch(env, path, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } });
   try {
-    return await call(await accessToken(env));
+    return await call(await accessToken(env, aid));
   } catch (e) {
     if (!(e instanceof StravaError) || e.status !== 401) throw e;
   }
   try {
-    return await call(await accessToken(env, true));
+    return await call(await accessToken(env, aid, true));
   } catch (e) {
     if (e instanceof StravaError && e.status === 401) {
       throw new StravaError('Strava a refusé l’accès : reliez de nouveau votre compte dans les réglages.', false, 401);
@@ -369,8 +377,8 @@ export async function markStravaQueued(env: Env, id: string): Promise<void> {
 }
 
 /** Envoi demandé à la main : le compte doit être relié avec le droit d'envoi. */
-export async function assertCanUpload(env: Env, siteUrl: string): Promise<void> {
-  const st = await stravaStatus(env, siteUrl);
+export async function assertCanUpload(env: Env, siteUrl: string, aid: string): Promise<void> {
+  const st = await stravaStatus(env, siteUrl, aid);
   if (!st.linked) fail(409, "Reliez d'abord votre compte Strava (Réglages → STRAVA).");
   if (!st.canUpload) fail(409, 'Le compte Strava relié n’autorise pas l’envoi d’activités : reliez-le de nouveau.');
 }
@@ -385,7 +393,7 @@ export const GPX_TYPE: Record<Sport, string> = { bike: 'cycling', trail: 'runnin
 /** Faut-il envoyer cette sortie automatiquement ? */
 async function wantsAutoUpload(env: Env, s: SessionRow, job: StravaJob): Promise<boolean> {
   if (job.want === false) return false;
-  const [auth, prefs] = await Promise.all([readKey<StoredAuth>(env, KEY_AUTH), stravaPrefs(env)]);
+  const [auth, prefs] = await Promise.all([readKey<StoredAuth>(env, KEY_AUTH(s.athlete_id)), stravaPrefs(env, s.athlete_id)]);
   if (!auth || !scopeAllowsUpload(auth.scope)) return false;
   const summary = sessionSummary(s);
   if (!summary || summary.distM < AUTO_MIN_DIST_M) return false;
@@ -431,7 +439,7 @@ async function uploadStep(env: Env, s: SessionRow, job: StravaJob): Promise<Stra
   form.append('description', description);
   form.append('external_id', `qdw-${s.id}`);
   await setSessionStrava(env, s.id, 'uploading', null, null);
-  const res = await stravaApi(env, '/api/v3/uploads', { method: 'POST', body: form });
+  const res = await stravaApi(env, s.athlete_id, '/api/v3/uploads', { method: 'POST', body: form });
   const up = (await res.json()) as { id_str?: string; id?: number; error?: string | null; activity_id?: number | null };
   const uploadId = up.id_str ?? (up.id != null ? String(up.id) : '');
   if (up.error) return uploadFailed(env, s, up.error);
@@ -453,7 +461,7 @@ async function uploadFailed(env: Env, s: SessionRow, error: string): Promise<Str
 }
 
 async function pollStep(env: Env, s: SessionRow, job: StravaJob): Promise<StravaJobResult> {
-  const res = await stravaApi(env, `/api/v3/uploads/${encodeURIComponent(job.uploadId!)}`, { method: 'GET' });
+  const res = await stravaApi(env, s.athlete_id, `/api/v3/uploads/${encodeURIComponent(job.uploadId!)}`, { method: 'GET' });
   const up = (await res.json()) as { error?: string | null; activity_id?: number | null; status?: string };
   if (up.error) return uploadFailed(env, s, up.error);
   if (up.activity_id) return { job: { ...job, step: 'update', activityId: String(up.activity_id), tries: 0 }, retryInMs: 500 };
@@ -471,7 +479,7 @@ async function updateStep(env: Env, s: SessionRow, job: StravaJob): Promise<Stra
   const types = SPORT_INFO[asSport(s.sport)].strava;
   const body = sim ? { sport_type: types.sim ?? types.real, hide_from_home: true } : { sport_type: types.real };
   try {
-    await stravaApi(env, `/api/v3/activities/${encodeURIComponent(job.activityId!)}`, {
+    await stravaApi(env, s.athlete_id, `/api/v3/activities/${encodeURIComponent(job.activityId!)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

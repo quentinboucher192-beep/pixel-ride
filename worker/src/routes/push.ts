@@ -1,6 +1,7 @@
 // Notifications Web Push : abonnement des visiteurs (public), envoi et préférences (appli et admin).
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
+import { requestAthlete } from '../lib/athletes';
 import { addSubscription, pushStatus, removeSubscription, savePushPrefs, sendBatch, sendManualPush, vapidKeys, type PushMessage } from '../lib/push';
 import { pushEndpointSchema, pushPrefsSchema, pushSendSchema, pushSubscribeSchema, readJson } from '../lib/schemas';
 import { cleanText, fail, publicUrl } from '../lib/util';
@@ -22,8 +23,8 @@ pushPublicRoutes.get('/', async (c) => c.json({ publicKey: (await vapidKeys(c.en
 pushPublicRoutes.post('/subscribe', async (c) => {
   const ipHash = await ipHashOf(c);
   await limited(c, `push:${ipHash}`);
-  const { endpoint, keys } = await readJson(c, pushSubscribeSchema);
-  await addSubscription(c.env, { endpoint, p256dh: keys.p256dh, auth: keys.auth }, ipHash);
+  const { endpoint, keys, athletes } = await readJson(c, pushSubscribeSchema);
+  await addSubscription(c.env, { endpoint, p256dh: keys.p256dh, auth: keys.auth }, ipHash, athletes ?? null);
   return c.json({ ok: true }, 201);
 });
 
@@ -39,7 +40,7 @@ pushPublicRoutes.post('/test', async (c) => {
   const msg: PushMessage = {
     kind: 'test',
     title: '🔔 ALERTES ACTIVÉES',
-    body: 'Vous serez prévenu au départ, à l’arrivée et quand le cycliste vous écrit.',
+    body: 'Vous serez prévenu des départs, des arrivées et des messages envoyés aux amis.',
     url: '/',
     createdAt: Date.now(),
     ttl: 600,
@@ -53,19 +54,21 @@ pushPublicRoutes.post('/test', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Routes de l'appli (/api/device/push) et de l'admin (/api/admin/push). */
+/** Routes de l'appli (/api/device/push) et de l'admin (/api/admin/push?athlete=<id>) : par personne. */
 export function pushSettingsRoutes() {
   const r = new Hono<AppEnv>();
-  r.get('/', async (c) => c.json(await pushStatus(c.env)));
+  r.get('/', async (c) => c.json(await pushStatus(c.env, (await requestAthlete(c)).id)));
   r.put('/prefs', async (c) => {
-    await savePushPrefs(c.env, await readJson(c, pushPrefsSchema));
-    return c.json(await pushStatus(c.env));
+    const a = await requestAthlete(c);
+    await savePushPrefs(c.env, a.id, await readJson(c, pushPrefsSchema));
+    return c.json(await pushStatus(c.env, a.id));
   });
   r.post('/', async (c) => {
+    const a = await requestAthlete(c);
     const { text } = await readJson(c, pushSendSchema);
     const clean = cleanText(text);
     if (!clean) fail(400, 'Écrivez un message.');
-    const subscribers = await sendManualPush(c.env, clean, site(c));
+    const subscribers = await sendManualPush(c.env, a, clean, site(c));
     return c.json({ subscribers }, 202);
   });
   return r;

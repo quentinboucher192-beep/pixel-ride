@@ -1,3 +1,4 @@
+import type { AthleteRow } from './lib/athletes';
 import type { LiveSession } from './live/LiveSession';
 import type { PushHub } from './live/PushHub';
 
@@ -11,7 +12,7 @@ export interface Env {
   MSG_LIMITER?: RateLimit;
   LOGIN_LIMITER?: RateLimit;
 
-  /** Jeton de l'appareil (secret). */
+  /** Jeton du téléphone de la personne principale (secret) ; les autres téléphones ont le leur. */
   DEVICE_TOKEN?: string;
   /** Mot de passe admin (secret) — utilisé seulement si Cloudflare Access n'est pas configuré. */
   ADMIN_PASSWORD?: string;
@@ -44,6 +45,8 @@ export type AppEnv = {
   Variables: {
     admin: AdminIdentity | null;
     ipHash: string;
+    /** Personne du téléphone authentifié (routes /api/device). */
+    athlete: AthleteRow;
   };
 };
 

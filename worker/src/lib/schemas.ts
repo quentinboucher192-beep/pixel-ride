@@ -100,7 +100,30 @@ export const simulationSchema = z.object({
   flatKmh: z.number().min(2.5, 'Vitesse trop faible.').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
   /** Envoyer l'activité sur Strava à l'arrivée (sinon : préférences Strava). */
   strava: z.boolean().optional(),
+  /** Personne simulée (admin seulement ; l'appli simule toujours sa propre personne). */
+  athleteId: z.string().max(40).optional(),
 });
+
+const athleteId = z.string().regex(/^(main|a_[A-Za-z0-9_-]{8,40})$/, 'Personne inconnue.');
+const massKg = z.number().min(30, 'Poids : 30 kg au moins.').max(200, 'Poids : 200 kg au plus.');
+
+export const athleteCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom est obligatoire.').max(30, '30 caractères au plus.'),
+  color: hex.optional(),
+  massKg: massKg.optional(),
+});
+
+export const athletePatchSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom est obligatoire.').max(30, '30 caractères au plus.').optional(),
+  slug: z.string().trim().min(1).max(40).optional(),
+  color: hex.optional(),
+  massKg: massKg.optional(),
+});
+
+/** Réglage fait depuis l'appli par la personne elle-même. */
+export const deviceMeSchema = z.object({ massKg });
+
+export const pairingCreateSchema = z.object({ athleteId: athleteId.optional() }).nullable().optional();
 
 export const stravaAppSchema = z.object({
   clientId: z.string().trim().regex(/^\d{1,12}$/, 'Client ID invalide : un nombre (ex. 123456).'),
@@ -128,6 +151,8 @@ export const pushSubscribeSchema = z.object({
     p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}={0,1}$/, 'Clé du navigateur invalide.'),
     auth: z.string().regex(/^[A-Za-z0-9_-]{22}={0,2}$/, 'Secret du navigateur invalide.'),
   }),
+  /** Personnes suivies (absent ou null : toutes). */
+  athletes: z.array(athleteId).max(30).nullable().optional(),
 });
 
 export const pushEndpointSchema = z.object({ endpoint: z.string().min(10).max(1024) });

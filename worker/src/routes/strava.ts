@@ -3,6 +3,7 @@
 import { asSport, buildGpx } from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
+import { requestAthlete } from '../lib/athletes';
 import { getSession } from '../lib/db';
 import { readJson, stravaAppSchema, stravaPrefsSchema } from '../lib/schemas';
 import {
@@ -28,27 +29,32 @@ import { liveStub } from './public';
 
 const site = (c: Context<AppEnv>) => publicUrl(c.env, c.req.url);
 
-/** /strava : état, clés de l'application, préférences, liaison et retrait du compte. */
+/** /strava : état, clés de l'application, préférences, liaison et retrait du compte (par personne). */
 export function stravaSettingsRoutes(origin: LinkOrigin) {
   const r = new Hono<AppEnv>();
-  r.get('/', async (c) => c.json(await stravaStatus(c.env, site(c))));
+  const status = async (c: Context<AppEnv>, aid: string) => c.json(await stravaStatus(c.env, site(c), aid));
+  r.get('/', async (c) => status(c, (await requestAthlete(c)).id));
   r.put('/app', async (c) => {
+    const a = await requestAthlete(c);
     const { clientId, clientSecret } = await readJson(c, stravaAppSchema);
-    await saveStravaApp(c.env, clientId, clientSecret);
-    return c.json(await stravaStatus(c.env, site(c)));
+    await saveStravaApp(c.env, a.id, clientId, clientSecret);
+    return status(c, a.id);
   });
   r.delete('/app', async (c) => {
-    await forgetStravaApp(c.env);
-    return c.json(await stravaStatus(c.env, site(c)));
+    const a = await requestAthlete(c);
+    await forgetStravaApp(c.env, a.id);
+    return status(c, a.id);
   });
   r.put('/prefs', async (c) => {
-    await saveStravaPrefs(c.env, await readJson(c, stravaPrefsSchema));
-    return c.json(await stravaStatus(c.env, site(c)));
+    const a = await requestAthlete(c);
+    await saveStravaPrefs(c.env, a.id, await readJson(c, stravaPrefsSchema));
+    return status(c, a.id);
   });
-  r.post('/link', async (c) => c.json({ url: await stravaAuthorizeUrl(c.env, site(c), origin) }));
+  r.post('/link', async (c) => c.json({ url: await stravaAuthorizeUrl(c.env, site(c), origin, (await requestAthlete(c)).id) }));
   r.delete('/', async (c) => {
-    await unlinkStrava(c.env);
-    return c.json(await stravaStatus(c.env, site(c)));
+    const a = await requestAthlete(c);
+    await unlinkStrava(c.env, a.id);
+    return status(c, a.id);
   });
   return r;
 }
@@ -64,7 +70,8 @@ async function endedSession(c: Context<AppEnv>, onlyFinished: boolean) {
 /** POST /sessions/:id/strava : (r)envoyer une sortie terminée sur Strava. */
 export async function queueSessionStrava(c: Context<AppEnv>) {
   const s = await endedSession(c, true);
-  await assertCanUpload(c.env, site(c));
+  // La sortie part sur le compte Strava de la personne qui l'a faite.
+  await assertCanUpload(c.env, site(c), s.athlete_id);
   const st = sessionStrava(s);
   if (st.status === 'queued' || st.status === 'uploading') return c.json({ strava: st }, 202);
   if (st.status === 'done') fail(409, 'Cette sortie est déjà sur Strava.', { strava: st });

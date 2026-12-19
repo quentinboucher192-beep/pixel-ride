@@ -32,12 +32,13 @@ export class PushHub extends DurableObject<Env> {
     return { pending: this.pending() };
   }
 
-  /** Notification manuelle permise ? (au plus une toutes les 15 s) */
-  async allowManual(now: number): Promise<{ ok: boolean; waitMs: number }> {
-    const row = this.sql.exec<{ value: string }>("SELECT value FROM kv WHERE key = 'manual'").toArray()[0];
+  /** Notification manuelle permise ? (au plus une toutes les 15 s par personne) */
+  async allowManual(now: number, athleteId = 'main'): Promise<{ ok: boolean; waitMs: number }> {
+    const key = athleteId === 'main' ? 'manual' : `manual:${athleteId}`;
+    const row = this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key).toArray()[0];
     const last = row ? Number(row.value) : 0;
     if (now - last < MANUAL_GAP_MS) return { ok: false, waitMs: MANUAL_GAP_MS - (now - last) };
-    this.sql.exec("INSERT INTO kv (key, value) VALUES ('manual', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(now));
+    this.sql.exec('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(now));
     return { ok: true, waitMs: 0 };
   }
 

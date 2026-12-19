@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { AdminIdentity, AppEnv, Env } from '../env';
+import { athleteForToken } from './athletes';
 import { fail, getCookie, safeEqual, signToken, verifyToken } from './util';
 
 export const ADMIN_COOKIE = 'pr_admin';
@@ -82,12 +83,13 @@ export function logoutCookie(): string {
   return `${ADMIN_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
 }
 
+/** Téléphone : jeton de sa personne (ou secret DEVICE_TOKEN de la personne principale). */
 export const requireDevice: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const expected = c.env.DEVICE_TOKEN;
-  if (!expected) fail(503, "Le jeton d'appareil n'est pas configuré (secret DEVICE_TOKEN).");
   const auth = c.req.header('Authorization') ?? '';
   const m = /^Bearer\s+(.+)$/i.exec(auth);
-  const token = m?.[1] ?? c.req.query('token') ?? '';
-  if (!token || !(await safeEqual(token, expected))) fail(401, "Jeton d'appareil invalide.");
+  const token = (m?.[1] ?? c.req.query('token') ?? '').trim();
+  const athlete = token.length >= 8 && token.length <= 200 ? await athleteForToken(c.env, token) : null;
+  if (!athlete) fail(401, "Jeton d'appareil invalide : reliez de nouveau le téléphone (QR code de l'admin).");
+  c.set('athlete', athlete);
   await next();
 };

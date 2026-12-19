@@ -336,6 +336,21 @@ export interface SessionInfo {
   simFactor?: number | null;
   /** Sport de la sortie (vélo pour les anciennes). */
   sport?: Sport;
+  /** Personne suivie (la personne principale pour les anciennes sorties). */
+  athleteId?: string;
+  athleteSlug?: string;
+  athleteName?: string;
+  athleteColor?: string;
+}
+
+/** Personne suivie, telle que le site la montre (page /p/<slug>). */
+export interface AthleteInfo {
+  id: string;
+  slug: string;
+  name: string;
+  color: string;
+  /** Personne principale (celle du secret DEVICE_TOKEN). */
+  main: boolean;
 }
 
 export interface SessionSummary {

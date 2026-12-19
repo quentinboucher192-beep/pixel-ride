@@ -44,6 +44,19 @@ Colonnes encodées en **deltas entiers** : on additionne les valeurs successives
 `e` (altitude en dm, absolue, `null` possible), `s` (vitesse en 0,1 km/h, `null` possible),
 `b` (batterie %, `null` possible).
 
+### Personnes suivies
+
+Plusieurs personnes peuvent être suivies, chacune avec sa page (`/p/<slug>`), sa couleur, son poids,
+son téléphone (relié par son QR code), son compte Strava et ses réglages d'alertes. La personne
+principale (`id: "main"`) existe toujours ; c'est elle que vise le secret `DEVICE_TOKEN`.
+Chaque personne a au plus une sortie en cours, et plusieurs personnes peuvent être en direct à la fois.
+
+```json
+{ "id": "a_Xq3…", "slug": "zoe", "name": "Zoé", "color": "#37e8a0", "main": false }
+```
+
+`SessionInfo` porte la personne de la sortie : `athleteId`, `athleteSlug`, `athleteName`, `athleteColor`.
+
 ### ChatMessage
 
 ```json
@@ -60,26 +73,27 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/api/state` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session, summary?, needsToken, shareToken, messagesEnabled, turnstileSiteKey, isAdmin, adminMode, delayMin, riderName }`. `shareToken` n'est renseigné que pour l'admin connecté (bouton PARTAGER). |
+| GET | `/api/state?athlete=<slug>` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session, summary?, needsToken, shareToken, lives: { session, needsToken, shareToken }[], athletes: (Athlete & { live })[], athlete, messagesEnabled, turnstileSiteKey, isAdmin, adminMode, delayMin, riderName }`. `lives` : tous les directs en cours (les vraies sorties d'abord) ; `session` est le direct mis en avant. Avec `athlete`, seulement cette personne (404 si inconnue). `shareToken` n'est renseigné que pour l'admin connecté (bouton PARTAGER). |
+| GET | `/api/athletes` | `{ athletes: (Athlete & { live })[] }` : personnes suivies, la principale d'abord |
 | GET | `/api/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[] }` |
-| GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS } }` |
+| GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS, riderName, massKg } }` (nom et poids de la personne de la sortie) |
 | GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
 | GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
 | GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
 | GET | `/api/push` | `{ publicKey }` : clé publique VAPID du serveur (`applicationServerKey`), créée au premier appel |
-| POST | `/api/push/subscribe` | `PushSubscription.toJSON()` : `{ endpoint, keys: { p256dh, auth } }` → 201. Adresse limitée aux services des navigateurs (HTTPS) ; 20 abonnements par connexion |
+| POST | `/api/push/subscribe` | `PushSubscription.toJSON()` : `{ endpoint, keys: { p256dh, auth }, athletes? }` → 201. `athletes` : identifiants des personnes suivies (absent ou `null` : tout le monde ; inconnus ignorés, 400 s'il n'en reste aucune). De nouveau sur le même navigateur : met à jour le choix. Adresse limitée aux services des navigateurs (HTTPS) ; 20 abonnements par connexion |
 | POST | `/api/push/unsubscribe` | `{ endpoint }` → `{ ok }` |
 | POST | `/api/push/test` | `{ endpoint }` : notification d'essai à ce seul abonnement (404 inconnu, 410 expiré) |
-| POST | `/api/pair` | Appairage du téléphone : `{ code }` (QR code de l'admin, usage unique, 10 min) → `{ token, server }`. Un mauvais code ne grille pas le bon ; 404 si expiré ou déjà utilisé ; limité par adresse IP |
+| POST | `/api/pair` | Appairage du téléphone : `{ code }` (QR code de l'admin, usage unique, 10 min) → `{ token, server, athlete }`. Le jeton (`qdw_…`) est propre au téléphone de cette personne : seule son empreinte est rangée, un nouvel appairage déconnecte l'ancien téléphone. Un mauvais code ne grille pas le bon ; 404 si expiré ou déjà utilisé ; limité par adresse IP |
 | POST | `/api/live/:id/messages` | `{ author (1–24), text (1–140), turnstileToken?, pass? }` → `{ message, pass }` |
 | GET | `/og/site.png?b=live\|sim\|replay` | Image d'aperçu des liens (PNG 1200 × 630, pixel-art) : logo, accroche, badge facultatif |
 | GET | `/og/route/:slug.png?b=…&v=<updatedAt>` | Image d'aperçu d'un parcours : nom, distance, D+ et profil coloré selon la pente (mise en cache un jour ; `v` change quand le parcours change) |
 
 ### Aperçu des liens partagés (Open Graph)
 
-Les pages du site (`/`, `/live`, `/niveaux`, `/routes/:slug`, `/simulation/:slug`, `/replay/:id`) passent par
+Les pages du site (`/`, `/live`, `/p/:slug`, `/niveaux`, `/routes/:slug`, `/simulation/:slug`, `/replay/:id`) passent par
 le worker, qui remplace le titre, la description et les balises `og:*` / `twitter:*` du HTML selon la page.
 Pendant un direct secret, l'aperçu dit seulement « EN DIRECT » ; le nom du parcours n'apparaît qu'avec le
 lien d'invitation (`?k=`), les mêmes règles que le direct lui-même. `robots.txt` laisse passer les robots
@@ -133,11 +147,16 @@ points plus vieux que ce délai ; les messages, eux, restent instantanés.
 
 ## Appareil (APK)
 
-En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
+En-tête obligatoire : `Authorization: Bearer <jeton>` : le jeton reçu à l'appairage (QR code de la
+personne dans l'admin), ou le secret `DEVICE_TOKEN` pour la personne principale. Le téléphone ne voit et
+ne touche que les sorties de sa personne (404 pour celles des autres) ; Strava et les alertes sont les
+siens.
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/api/device/ping` | `{ ok: true, name: "Que des watts", time }` : test de connexion |
+| GET | `/api/device/ping` | `{ ok: true, name: "Que des watts", time, athlete }` : test de connexion |
+| GET | `/api/device/me` | `{ athlete, massKg, pageUrl }` : personne de ce téléphone |
+| PUT | `/api/device/me` | `{ massKg }` (30–200) : poids réglé depuis l'appli (le direct en cours en tient compte aussitôt) → même réponse |
 | GET | `/api/device/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/device/routes/:id` | `{ route, profile: CompactProfile, checkpoints, segments }` |
 | GET | `/api/device/session` | Session en cours : `{ session: SessionInfo \| null, shareUrl? }` (reprise après redémarrage) |
@@ -154,13 +173,13 @@ En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
 | GET | `/api/device/sessions/:id/export.gpx` | GPX de la sortie (type selon le sport du parcours : cycling, running ou hiking ; simulation recalée pour finir à son heure de fin) : à importer dans Garmin Connect |
 | GET | `/api/device/push` | Alertes : `{ subscribers, prefs: { start, finish, sims } }` |
 | PUT | `/api/device/push/prefs` | `{ start?, finish?, sims? }` → même réponse |
-| POST | `/api/device/push` | `{ text }` (1–140) : notification à tous les abonnés → 202 `{ subscribers }` ; 429 si moins de 15 s depuis la précédente |
-| POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation (201), comme l'admin ; `flatKmh` dans les bornes du sport du parcours (vélo 10–45, trail 5–20, rando 2,5–8) ; 409 pendant une vraie sortie |
+| POST | `/api/device/push` | `{ text }` (1–140) : notification aux abonnés qui suivent cette personne (ou tout le monde) → 202 `{ subscribers }` ; 429 si moins de 15 s depuis la précédente de cette personne |
+| POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation de cette personne (201), comme l'admin ; `flatKmh` dans les bornes du sport du parcours (vélo 10–45, trail 5–20, rando 2,5–8) ; 409 pendant une vraie sortie de cette personne |
 | GET | `/api/device/simulation` | Simulation en cours : `{ session \| null, shareUrl?, stats?: LiveStats }` |
 | POST | `/api/device/simulation/stop` | Arrête la simulation en cours (elle devient un replay) |
 | GET | `/api/device/app` | Mise à jour de l'appli : `{ latest: { versionCode, versionName, size, sha256, publishedAt } \| null }` |
 | GET | `/api/device/app/:versionCode/apk` | APK de la dernière version publiée (404 pour toute autre version) |
-| GET, PUT, POST, DELETE | `/api/device/strava…` | Mêmes réglages Strava que l'admin (ci-dessous), lien d'autorisation qui revient vers l'application |
+| GET, PUT, POST, DELETE | `/api/device/strava…` | Mêmes réglages Strava que l'admin (ci-dessous), pour la personne du téléphone ; lien d'autorisation qui revient vers l'application |
 
 ### TrackPoint
 
@@ -209,8 +228,8 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | PUT | `/api/admin/routes/:id/climbs` | `{ streets, climbs: FoundClimb[] }` (≤ 5000 côtes, 8 Mo) : remplace l'enregistrement (R2 `routes/<id>/climbs.json`, effacé avec le parcours) ; chaque champ est vérifié, les champs inconnus sont ignorés |
 | DELETE | `/api/admin/routes/:id/climbs` | Supprime l'enregistrement |
 | GET | `/api/admin/routes/:id/forecast` | Prévisions Open-Meteo heure par heure, de l'heure en cours à la fin de la sortie la plus tardive (7 jours de départs + la sortie à 15 km/h), en ≤ 40 points du parcours demandés par lots de 6 en parallèle : `RouteForecast` (`times`, `points`, et par point température, ressenti, pluie, risque, temps, vent, direction, rafales) ; gardées 30 min en cache ; 502 avec la raison si le service ne répond pas. Les notes de départ sont calculées dans la page (`departureForecast`) |
-| POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45 }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** (voir plus bas). Arrête la simulation en cours ; 409 pendant un vrai direct |
-| GET | `/api/admin/live` | `{ session: SessionInfo \| null, shareUrl? }` : direct en cours (vrai ou simulé) |
+| POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45, athleteId? }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** de la personne (la principale par défaut ; voir plus bas). Arrête sa simulation en cours ; 409 pendant un vrai direct de cette personne |
+| GET | `/api/admin/live` | `{ sessions: { session, shareUrl }[], session, shareUrl? }` : directs en cours (vrais ou simulés, de toutes les personnes) ; `session` : le premier |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
 | PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |
 | DELETE | `/api/admin/checkpoints/:id` | |
@@ -226,9 +245,14 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | POST | `/api/admin/sessions/:id/link` | Régénère le lien de partage → `{ shareToken, shareUrl }` |
 | GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète (sport « cycling » ; simulation recalée pour finir à son heure de fin) |
 | POST | `/api/admin/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` |
-| GET, PUT, POST | `/api/admin/push`, `/api/admin/push/prefs` | Mêmes routes que `/api/device/push` |
-| POST | `/api/admin/device/pairing` | Nouveau code d'appairage du téléphone (remplace le précédent) → `{ code, expiresAt, server, appLink: "quedeswatts://setup?server=…&code=…", pageUrl: "<site>/appairer#<code>" }`. Seule l'empreinte du code est rangée |
-| GET | `/api/admin/strava` | `StravaStatus` : `{ configured, clientId, linked, athleteName, linkedAt, canUpload, prefs: { rides, sims }, callbackDomain }` (jamais de secret ni de jeton) |
+| GET, PUT, POST | `/api/admin/push?athlete=<id>`, `/api/admin/push/prefs?athlete=<id>` | Mêmes routes que `/api/device/push`, pour la personne choisie (la principale par défaut) |
+| GET | `/api/admin/athletes` | `{ athletes: (Athlete & { massKg, pageUrl, pairedAt, sessions, live: SessionInfo \| null })[], max }` (`pairedAt` : téléphone relié par QR code) |
+| POST | `/api/admin/athletes` | `{ name (1–30), color?, massKg? }` → 201 `{ athlete, athletes, max }` ; adresse de page tirée du nom (unique) ; 30 personnes au plus |
+| PATCH | `/api/admin/athletes/:id` | `{ name?, slug?, color?, massKg? }` → `{ athletes, max }` ; 409 si l'adresse est prise. Les directs en cours prennent le nouveau nom et le nouveau poids |
+| DELETE | `/api/admin/athletes/:id` | Supprime une personne sans sortie (409 pour la principale ou si elle a des sorties), avec ses réglages Strava et d'alertes |
+| POST | `/api/admin/athletes/:id/unpair` | Déconnecte son téléphone (il faudra un nouveau QR code) |
+| POST | `/api/admin/device/pairing` | `{ athleteId? }` : nouveau code d'appairage du téléphone de cette personne (la principale par défaut ; remplace son code précédent) → `{ code, expiresAt, server, appLink: "quedeswatts://setup?server=…&code=…", pageUrl: "<site>/appairer#<code>", athlete }`. Seule l'empreinte du code est rangée |
+| GET | `/api/admin/strava?athlete=<id>` | Strava de la personne choisie (la principale par défaut ; même paramètre pour les routes suivantes) : `StravaStatus` : `{ configured, clientId, linked, athleteName, linkedAt, canUpload, prefs: { rides, sims }, callbackDomain }` (jamais de secret ni de jeton) |
 | PUT | `/api/admin/strava/app` | `{ clientId, clientSecret }` (secret vide : inchangé) → `StravaStatus` |
 | DELETE | `/api/admin/strava/app` | Oublie les clés et le compte |
 | PUT | `/api/admin/strava/prefs` | `{ rides?, sims? }` : envoi automatique des vraies sorties, des simulations arrivées → `StravaStatus` |
@@ -241,13 +265,15 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | GET | `/api/admin/bans` | `{ bans: { id, kind: "pseudo" \| "ip", value, createdAt }[] }` |
 | POST | `/api/admin/bans` | `{ kind, value }` (pour une IP : son empreinte `ipHash`) |
 | DELETE | `/api/admin/bans/:id` | |
-| GET | `/api/admin/settings` | `Settings` |
-| PUT | `/api/admin/settings` | `Settings` (partiel accepté) |
+| GET | `/api/admin/settings` | `Settings` (`riderName` et `massKg` : ceux de la personne principale) |
+| PUT | `/api/admin/settings` | `Settings` (partiel accepté) ; `riderName` et `massKg` modifient la personne principale |
 
 **Strava.** `GET /api/strava/callback` (sans compte : ouvert depuis le navigateur du téléphone)
 vérifie l'état signé, exige le droit `activity:write` (« Importer vos activités »), échange le code
 contre les jetons et affiche une page autonome (retour aux réglages ou à l'application,
-`quedeswatts://strava`). Clés et jetons sont rangés chiffrés (AES-GCM, clé tirée de `IP_SALT`) dans la
+`quedeswatts://strava`). Chaque personne entre les clés de sa propre application Strava (une
+application Strava neuve n'accepte qu'un compte) ; l'état signé porte la personne, et chaque sortie
+part sur le compte de la personne qui l'a faite. Clés et jetons sont rangés chiffrés (AES-GCM, clé tirée de `IP_SALT`) dans la
 table `settings`. À la fin d'une sortie (`finished`), le Durable Object programme l'envoi : GPX gzippé
 (`POST /api/v3/uploads`, `external_id` = `qdw-<id>`), suivi du traitement, puis type de sport fixé
 (`Ride`, ou `VirtualRide` masquée du fil pour une simulation). Pannes (réseau, 429, 5xx) : jusqu'à

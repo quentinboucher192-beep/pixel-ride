@@ -13,8 +13,22 @@ import {
   toCompactPoints,
   type RouteProfile,
 } from '@pixel-ride/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { Settings } from '@pixel-ride/shared';
 import type { AppEnv, Env } from '../env';
+import {
+  athleteInfo,
+  athleteOr404,
+  createAthlete,
+  deleteAthlete,
+  listAthletes,
+  mainAthlete,
+  MAIN_ATHLETE,
+  MAX_ATHLETES,
+  unpairAthlete,
+  updateAthlete,
+  type AthleteRow,
+} from '../lib/athletes';
 import { adminMode, logoutCookie, passwordLogin, requireAdmin } from '../lib/auth';
 import {
   adminMessages,
@@ -24,6 +38,7 @@ import {
   getSession,
   getSettings,
   listCheckpoints,
+  listOpenSessions,
   listRoutes,
   listSegments,
   listSessions,
@@ -49,11 +64,14 @@ import {
   uniqueSlug,
 } from '../lib/routes-service';
 import {
+  athleteCreateSchema,
+  athletePatchSchema,
   banSchema,
   checkpointPatchSchema,
   checkpointSchema,
   hiddenSchema,
   loginSchema,
+  pairingCreateSchema,
   readJson,
   routeMetaSchema,
   routePatchSchema,
@@ -67,7 +85,7 @@ import { createPairing } from '../lib/pairing';
 import { apkResponse, latestRelease } from '../lib/appRelease';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
-import { announceStart, createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
+import { announceStart, createLiveSession, refreshOpenSessions, sessionSettings, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
@@ -113,8 +131,64 @@ adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
 adminRoutes.route('/strava', stravaSettingsRoutes('admin'));
 adminRoutes.route('/push', pushSettingsRoutes());
 
-// QR code d'appairage du téléphone (le précédent code ne vaut plus rien).
-adminRoutes.post('/device/pairing', async (c) => c.json(await createPairing(c.env, c.req.url), 201));
+// QR code d'appairage du téléphone d'une personne (le précédent code ne vaut plus rien).
+adminRoutes.post('/device/pairing', async (c) => {
+  const body = await readJson(c, pairingCreateSchema);
+  return c.json(await createPairing(c.env, c.req.url, await athleteOr404(c.env, body?.athleteId)), 201);
+});
+
+// ---------- Personnes suivies ----------
+
+async function athletesResponse(c: Context<AppEnv>) {
+  const [athletes, open, counts] = await Promise.all([
+    listAthletes(c.env),
+    listOpenSessions(c.env),
+    c.env.DB.prepare('SELECT athlete_id, COUNT(*) AS n FROM sessions GROUP BY athlete_id').all<{ athlete_id: string; n: number }>(),
+  ]);
+  const site = publicUrl(c.env, c.req.url);
+  return {
+    athletes: athletes.map((a) => {
+      const live = open.find((s) => s.athlete_id === a.id);
+      return {
+        ...athleteInfo(a),
+        massKg: a.mass_kg,
+        pageUrl: `${site}/p/${encodeURIComponent(a.slug)}`,
+        /** Téléphone relié par QR code (jeton révocable). */
+        pairedAt: a.token_hash ? a.paired_at : null,
+        sessions: counts.results.find((r) => r.athlete_id === a.id)?.n ?? 0,
+        live: live ? sessionInfo(live) : null,
+      };
+    }),
+    max: MAX_ATHLETES,
+  };
+}
+
+adminRoutes.get('/athletes', async (c) => c.json(await athletesResponse(c)));
+
+adminRoutes.post('/athletes', async (c) => {
+  const body = await readJson(c, athleteCreateSchema);
+  const a = await createAthlete(c.env, body);
+  return c.json({ athlete: athleteInfo(a), ...(await athletesResponse(c)) }, 201);
+});
+
+adminRoutes.patch('/athletes/:id', async (c) => {
+  const a = await athleteOr404(c.env, c.req.param('id'));
+  const updated = await updateAthlete(c.env, a, await readJson(c, athletePatchSchema));
+  if (updated.id === MAIN_ATHLETE) await syncMainSettings(c.env, updated);
+  await refreshOpenSessions(c.env);
+  return c.json(await athletesResponse(c));
+});
+
+adminRoutes.delete('/athletes/:id', async (c) => {
+  await deleteAthlete(c.env, await athleteOr404(c.env, c.req.param('id')));
+  return c.json(await athletesResponse(c));
+});
+
+/** Déconnecte le téléphone de la personne (il faudra un nouveau QR code). */
+adminRoutes.post('/athletes/:id/unpair', async (c) => {
+  await unpairAthlete(c.env, await athleteOr404(c.env, c.req.param('id')));
+  return c.json(await athletesResponse(c));
+});
 
 // Dernière version de l'appli Android (pour l'installer sur un nouveau téléphone).
 adminRoutes.get('/app', async (c) => c.json({ latest: await latestRelease(c.env) }));
@@ -204,19 +278,21 @@ adminRoutes.put('/routes/:id/gpx', async (c) => {
 adminRoutes.post('/routes/:id/simulate', async (c) => {
   const route = await routeOr404(c.env, c.req.param('id'));
   const body = await readJson(c, simulationSchema);
-  await stopActiveSimulation(c.env);
-  const active = await getActiveSession(c.env);
-  if (active) fail(409, `Un vrai direct est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
-  const s = await createLiveSession(c.env, route, body);
+  const athlete = await athleteOr404(c.env, body.athleteId);
+  await stopActiveSimulation(c.env, athlete.id);
+  const active = await getActiveSession(c.env, athlete.id);
+  if (active) fail(409, `Un vrai direct de ${athlete.name} est en cours sur « ${active.route_name} » : impossible de lancer une simulation.`);
+  const s = await createLiveSession(c.env, route, athlete, { factor: body.factor, flatKmh: body.flatKmh, strava: body.strava });
   announceStart(c, s);
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
 });
 
-/** Direct en cours (vrai ou simulé), pour l'afficher dans l'admin. */
+/** Directs en cours (vrais ou simulés, de toutes les personnes), pour les afficher dans l'admin. */
 adminRoutes.get('/live', async (c) => {
-  const s = await getActiveSession(c.env);
-  if (!s) return c.json({ session: null });
-  return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) });
+  const open = await listOpenSessions(c.env);
+  const sessions = open.map((s) => ({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) }));
+  // « session » : le premier direct, pour les écrans d'avant.
+  return c.json({ sessions, session: sessions[0]?.session ?? null, shareUrl: sessions[0]?.shareUrl });
 });
 
 // ---------- Éditeur de tracé et export ----------
@@ -315,7 +391,7 @@ adminRoutes.delete('/routes/:id/climbs', async (c) => {
 adminRoutes.delete('/routes/:id', async (c) => {
   const route = await routeOr404(c.env, c.req.param('id'));
   if (await liveOnRoute(c.env, route.id)) fail(409, 'Impossible de supprimer un parcours pendant un direct.');
-  const sessions = await listSessions(c.env, route.id);
+  const sessions = await listSessions(c.env, { routeId: route.id });
   for (const s of sessions) await deletePrefix(c.env, `sessions/${s.id}/`);
   await deletePrefix(c.env, `routes/${route.id}/`);
   forgetProfile(route.profile_key);
@@ -584,13 +660,26 @@ adminRoutes.delete('/bans/:id', async (c) => {
 
 // ---------- Réglages ----------
 
-adminRoutes.get('/settings', async (c) => c.json(await getSettings(c.env)));
+/** Réglages du site ; le nom et le poids sont ceux de la personne principale (onglet PERSONNES). */
+async function siteSettings(env: Env): Promise<Settings> {
+  return sessionSettings(await getSettings(env), await mainAthlete(env));
+}
+
+/** Garde « riderName » et « massKg » des réglages en phase avec la personne principale. */
+async function syncMainSettings(env: Env, main: AthleteRow) {
+  await saveSettings(env, { ...(await getSettings(env)), riderName: main.name, massKg: main.mass_kg });
+}
+
+adminRoutes.get('/settings', async (c) => c.json(await siteSettings(c.env)));
 
 adminRoutes.put('/settings', async (c) => {
   const patch = await readJson(c, settingsSchema);
-  const settings = { ...(await getSettings(c.env)), ...patch };
-  await saveSettings(c.env, settings);
-  const active = await c.env.DB.prepare("SELECT id FROM sessions WHERE status IN ('live', 'paused') LIMIT 1").first<{ id: string }>();
-  if (active) await liveStub(c.env, active.id).updateSettings(settings);
-  return c.json(settings);
+  const { riderName, massKg, ...rest } = patch;
+  await saveSettings(c.env, { ...(await getSettings(c.env)), ...rest });
+  if (riderName != null || massKg != null) {
+    const main = await updateAthlete(c.env, await mainAthlete(c.env), { name: riderName, massKg });
+    await syncMainSettings(c.env, main);
+  }
+  await refreshOpenSessions(c.env);
+  return c.json(await siteSettings(c.env));
 });

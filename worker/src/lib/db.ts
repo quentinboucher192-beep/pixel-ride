@@ -178,12 +178,19 @@ export interface SessionRow {
   strava_activity_id?: string | null;
   strava_error?: string | null;
   sport?: string;
+  /** Personne suivie (migration 0007). */
+  athlete_id: string;
   route_slug: string;
   route_name: string;
+  athlete_slug: string | null;
+  athlete_name: string | null;
+  athlete_color: string | null;
+  athlete_mass_kg: number | null;
 }
 
 const SESSION_SELECT =
-  'SELECT s.*, r.slug AS route_slug, r.name AS route_name FROM sessions s JOIN routes r ON r.id = s.route_id';
+  'SELECT s.*, r.slug AS route_slug, r.name AS route_name, a.slug AS athlete_slug, a.name AS athlete_name, a.color AS athlete_color, a.mass_kg AS athlete_mass_kg ' +
+  'FROM sessions s JOIN routes r ON r.id = s.route_id LEFT JOIN athletes a ON a.id = s.athlete_id';
 
 export function sessionInfo(s: SessionRow): SessionInfo {
   return {
@@ -196,6 +203,10 @@ export function sessionInfo(s: SessionRow): SessionInfo {
     endedAt: s.ended_at,
     simFactor: s.sim_factor ?? null,
     sport: asSport(s.sport),
+    athleteId: s.athlete_id,
+    athleteSlug: s.athlete_slug ?? '',
+    athleteName: s.athlete_name ?? '',
+    athleteColor: s.athlete_color ?? '#ffcc33',
   };
 }
 
@@ -212,21 +223,41 @@ export async function getSession(env: Env, id: string): Promise<SessionRow | nul
   return env.DB.prepare(`${SESSION_SELECT} WHERE s.id = ?`).bind(id).first<SessionRow>();
 }
 
-export async function getActiveSession(env: Env): Promise<SessionRow | null> {
-  return env.DB.prepare(`${SESSION_SELECT} WHERE s.status IN ('live', 'paused') ORDER BY s.started_at DESC LIMIT 1`).first<SessionRow>();
+/** Sortie en cours (vraie ou simulée) d'une personne : une seule à la fois par personne. */
+export async function getActiveSession(env: Env, athleteId: string): Promise<SessionRow | null> {
+  return env.DB.prepare(`${SESSION_SELECT} WHERE s.status IN ('live', 'paused') AND s.athlete_id = ? ORDER BY s.started_at DESC LIMIT 1`)
+    .bind(athleteId)
+    .first<SessionRow>();
 }
 
-export async function getLastFinishedSession(env: Env, sim = false): Promise<SessionRow | null> {
-  return env.DB.prepare(
-    `${SESSION_SELECT} WHERE s.status = 'finished' AND s.sim_factor IS ${sim ? 'NOT NULL' : 'NULL'} ORDER BY s.ended_at DESC LIMIT 1`,
-  ).first<SessionRow>();
+/** Toutes les sorties en cours (plusieurs personnes à la fois), les vraies d'abord, les plus récentes ensuite. */
+export async function listOpenSessions(env: Env): Promise<SessionRow[]> {
+  const { results } = await env.DB.prepare(
+    `${SESSION_SELECT} WHERE s.status IN ('live', 'paused') ORDER BY CASE WHEN s.sim_factor IS NULL THEN 0 ELSE 1 END, s.started_at DESC LIMIT 50`,
+  ).all<SessionRow>();
+  return results;
 }
 
-export async function listSessions(env: Env, routeId?: string): Promise<SessionRow[]> {
-  const q = routeId
-    ? env.DB.prepare(`${SESSION_SELECT} WHERE s.route_id = ? ORDER BY s.started_at DESC LIMIT 200`).bind(routeId)
-    : env.DB.prepare(`${SESSION_SELECT} ORDER BY s.started_at DESC LIMIT 200`);
-  const { results } = await q.all<SessionRow>();
+export async function getLastFinishedSession(env: Env, sim = false, athleteId?: string): Promise<SessionRow | null> {
+  const who = athleteId ? ' AND s.athlete_id = ?' : '';
+  const q = env.DB.prepare(`${SESSION_SELECT} WHERE s.status = 'finished' AND s.sim_factor IS ${sim ? 'NOT NULL' : 'NULL'}${who} ORDER BY s.ended_at DESC LIMIT 1`);
+  return (athleteId ? q.bind(athleteId) : q).first<SessionRow>();
+}
+
+export async function listSessions(env: Env, filter: { routeId?: string; athleteId?: string } = {}): Promise<SessionRow[]> {
+  const where: string[] = [];
+  const args: string[] = [];
+  if (filter.routeId) {
+    where.push('s.route_id = ?');
+    args.push(filter.routeId);
+  }
+  if (filter.athleteId) {
+    where.push('s.athlete_id = ?');
+    args.push(filter.athleteId);
+  }
+  const { results } = await env.DB.prepare(`${SESSION_SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY s.started_at DESC LIMIT 200`)
+    .bind(...args)
+    .all<SessionRow>();
   return results;
 }
 

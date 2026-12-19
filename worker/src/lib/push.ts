@@ -1,18 +1,21 @@
 // Notifications Web Push vers les téléphones et ordinateurs des amis abonnés sur le site :
 // départ d'une sortie, arrivée, et messages envoyés à la main depuis l'appli ou l'admin.
+// Chaque abonné suit tout le monde (athletes NULL) ou seulement certaines personnes, et chaque
+// personne règle ses propres alertes (départ, arrivée, simulations).
 //
 // Les clés VAPID du serveur sont créées au premier besoin et rangées dans `settings`
 // (clé privée chiffrée) : rien à configurer. L'envoi passe par le Durable Object PushHub,
 // qui traite les abonnés par lots (limite de requêtes sortantes par appel du Worker).
 import { asSport, fmtDuration, fmtKm, fmtMeters, SPORT_INFO } from '@pixel-ride/shared';
 import type { Env } from '../env';
-import { getSettings, sessionSummary, type SessionRow } from './db';
+import { athleteKey, MAIN_ATHLETE, type AthleteRow } from './athletes';
+import { sessionSummary, type SessionRow } from './db';
 import { deleteKey, insertKey, readKey, seal, unseal, writeKey } from './stored';
 import { fail } from './util';
 import { generateVapidKeys, isPushEndpoint, sendPush, vapidAuthorization, type SendOptions, type VapidKeys } from './webpush';
 
 const KEY_VAPID = 'push.vapid';
-const KEY_PREFS = 'push.prefs';
+const KEY_PREFS = (aid: string) => athleteKey(aid, 'push.prefs');
 
 /** Abonnés au plus (tout le site) et par adresse IP. */
 export const MAX_SUBSCRIPTIONS = 2000;
@@ -46,6 +49,8 @@ export interface PushMessage {
   urgency: SendOptions['urgency'];
   /** Adresse du site (identité VAPID). */
   site: string;
+  /** Personne concernée : seuls ses abonnés (et ceux qui suivent tout le monde) sont prévenus. */
+  athleteId?: string;
 }
 
 export interface PushStatus {
@@ -82,23 +87,29 @@ export async function vapidKeys(env: Env): Promise<VapidKeys> {
 
 // ---------- Préférences ----------
 
-export async function pushPrefs(env: Env): Promise<PushPrefs> {
-  return { ...DEFAULT_PUSH_PREFS, ...((await readKey<Partial<PushPrefs>>(env, KEY_PREFS)) ?? {}) };
+export async function pushPrefs(env: Env, aid: string): Promise<PushPrefs> {
+  return { ...DEFAULT_PUSH_PREFS, ...((await readKey<Partial<PushPrefs>>(env, KEY_PREFS(aid))) ?? {}) };
 }
 
-export async function savePushPrefs(env: Env, patch: Partial<PushPrefs>): Promise<PushPrefs> {
-  const prefs = { ...(await pushPrefs(env)), ...patch };
-  await writeKey(env, KEY_PREFS, prefs);
+export async function savePushPrefs(env: Env, aid: string, patch: Partial<PushPrefs>): Promise<PushPrefs> {
+  const prefs = { ...(await pushPrefs(env, aid)), ...patch };
+  await writeKey(env, KEY_PREFS(aid), prefs);
   return prefs;
 }
 
-export async function subscriberCount(env: Env): Promise<number> {
-  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first<{ n: number }>();
+/** Abonnés qui suivent cette personne (tout le monde, ou elle parmi d'autres). */
+const FOLLOWS = '(athletes IS NULL OR EXISTS (SELECT 1 FROM json_each(athletes) WHERE value = ?))';
+
+/** Abonnés en tout, ou ceux qui suivent la personne `aid`. */
+export async function subscriberCount(env: Env, aid?: string): Promise<number> {
+  const row = aid
+    ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE ${FOLLOWS}`).bind(aid).first<{ n: number }>()
+    : await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first<{ n: number }>();
   return row?.n ?? 0;
 }
 
-export async function pushStatus(env: Env): Promise<PushStatus> {
-  const [subscribers, prefs] = await Promise.all([subscriberCount(env), pushPrefs(env)]);
+export async function pushStatus(env: Env, aid: string): Promise<PushStatus> {
+  const [subscribers, prefs] = await Promise.all([subscriberCount(env, aid), pushPrefs(env, aid)]);
   return { subscribers, prefs };
 }
 
@@ -112,7 +123,21 @@ export interface SubscriptionInput {
 
 const unpad = (s: string) => s.replace(/=+$/, '');
 
-export async function addSubscription(env: Env, sub: SubscriptionInput, ipHash: string, now = Date.now()): Promise<void> {
+/**
+ * Abonne (ou met à jour) un navigateur. `athletes` : personnes suivies (null = tout le monde) ;
+ * les identifiants inconnus sont ignorés.
+ */
+export async function addSubscription(env: Env, sub: SubscriptionInput, ipHash: string, athletes: string[] | null = null, now = Date.now()): Promise<void> {
+  let follows: string | null = null;
+  if (athletes) {
+    const wanted = [...new Set(athletes)];
+    const marks = wanted.map(() => '?').join(',');
+    const { results } = await env.DB.prepare(`SELECT id FROM athletes WHERE id IN (${marks})`)
+      .bind(...wanted)
+      .all<{ id: string }>();
+    if (!results.length) fail(400, 'Choisissez au moins une personne à suivre.');
+    follows = JSON.stringify(results.map((r) => r.id).sort());
+  }
   if (!isPushEndpoint(sub.endpoint)) fail(400, "Adresse d'abonnement refusée (service de notifications inconnu).");
   const existing = await env.DB.prepare('SELECT id FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).first<{ id: number }>();
   if (!existing) {
@@ -124,10 +149,10 @@ export async function addSubscription(env: Env, sub: SubscriptionInput, ipHash: 
     if ((mine?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_IP) fail(429, 'Trop d’abonnements depuis cette connexion.');
   }
   await env.DB.prepare(
-    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failures = 0`,
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash, athletes) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, athletes = excluded.athletes, failures = 0`,
   )
-    .bind(sub.endpoint, unpad(sub.p256dh), unpad(sub.auth), now, ipHash)
+    .bind(sub.endpoint, unpad(sub.p256dh), unpad(sub.auth), now, ipHash, follows)
     .run();
 }
 
@@ -157,11 +182,13 @@ function payloadOf(msg: PushMessage): string {
   return JSON.stringify({ title: msg.title, body: msg.body, url: msg.url, tag: msg.kind, t: msg.createdAt });
 }
 
-/** Envoie `msg` aux abonnés d'identifiant > `afterId` (au plus `limit`). */
+/** Envoie `msg` aux abonnés d'identifiant > `afterId` (au plus `limit`) qui suivent sa personne. */
 export async function sendBatch(env: Env, msg: PushMessage, afterId: number, limit = PUSH_BATCH, only?: string): Promise<BatchResult> {
   const q = only
     ? env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ?').bind(only)
-    : env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? ORDER BY id LIMIT ?').bind(afterId, limit);
+    : msg.athleteId
+      ? env.DB.prepare(`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? AND ${FOLLOWS} ORDER BY id LIMIT ?`).bind(afterId, msg.athleteId, limit)
+      : env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? ORDER BY id LIMIT ?').bind(afterId, limit);
   const { results } = await q.all<SubRow>();
   if (!results.length) return { lastId: afterId, done: true, sent: 0, gone: 0, failed: 0 };
 
@@ -214,21 +241,24 @@ function hub(env: Env) {
 
 /** Met le message en file (envoi par lots en arrière-plan) ; renvoie le nombre d'abonnés visés. */
 export async function queuePush(env: Env, msg: PushMessage): Promise<number> {
-  const subscribers = await subscriberCount(env);
+  const subscribers = await subscriberCount(env, msg.athleteId);
   if (subscribers > 0) await hub(env).enqueue(msg);
   return subscribers;
 }
 
-/** Message écrit à la main (appli ou admin), au plus un toutes les 15 secondes. */
-export async function sendManualPush(env: Env, text: string, site: string, now = Date.now()): Promise<number> {
-  const settings = await getSettings(env);
-  const res = await hub(env).allowManual(now);
+/** Page d'une personne sur le site (la principale : l'accueil). */
+export const athletePath = (id: string, slug: string | null | undefined) => (id === MAIN_ATHLETE || !slug ? '/' : `/p/${slug}`);
+
+/** Message écrit à la main (appli ou admin) au nom d'une personne, au plus un toutes les 15 secondes chacune. */
+export async function sendManualPush(env: Env, a: AthleteRow, text: string, site: string, now = Date.now()): Promise<number> {
+  const res = await hub(env).allowManual(now, a.id);
   if (!res.ok) fail(429, `Patientez ${Math.ceil(res.waitMs / 1000)} s avant la prochaine notification.`, { retryAfterS: Math.ceil(res.waitMs / 1000) });
   return queuePush(env, {
     kind: 'manual',
-    title: `${settings.riderName || 'Que des watts'} 🚴`,
+    title: `${a.name || 'Que des watts'} 📣`,
     body: text,
-    url: '/',
+    url: athletePath(a.id, a.slug),
+    athleteId: a.id,
     createdAt: now,
     ttl: 12 * 3600,
     urgency: 'high',
@@ -239,18 +269,19 @@ export async function sendManualPush(env: Env, text: string, site: string, now =
 /** Départ ou arrivée d'une sortie (vraie ou simulée), selon les préférences. Ne lève jamais d'erreur. */
 export async function notifyRide(env: Env, kind: 'start' | 'finish', s: SessionRow, site: string, now = Date.now()): Promise<void> {
   try {
-    const prefs = await pushPrefs(env);
+    const aid = s.athlete_id || MAIN_ATHLETE;
+    const prefs = await pushPrefs(env, aid);
     const sim = s.sim_factor != null;
     if (!prefs[kind] || (sim && !prefs.sims)) return;
-    const settings = await getSettings(env);
     const sport = SPORT_INFO[asSport(s.sport)];
-    const rider = settings.riderName || sport.athlete;
+    const rider = s.athlete_name || sport.athlete;
+    const page = athletePath(aid, s.athlete_slug);
     const route = `« ${s.route_name} »`;
     let msg: Pick<PushMessage, 'title' | 'body' | 'url' | 'ttl' | 'urgency'>;
     if (kind === 'start') {
       msg = sim
-        ? { title: '🎮 SIMULATION EN DIRECT', body: `Simulation de ${route} (temps ×${s.sim_factor}) : regardez-la en direct.`, url: '/', ttl: 3600, urgency: 'high' }
-        : { title: `${sport.emoji} C'EST PARTI !`, body: `${rider} ${sport.verb} sur ${route} : suivez le direct et envoyez-lui des messages.`, url: '/', ttl: 3 * 3600, urgency: 'high' };
+        ? { title: '🎮 SIMULATION EN DIRECT', body: `Simulation de ${route} (temps ×${s.sim_factor}) : regardez-la en direct.`, url: page, ttl: 3600, urgency: 'high' }
+        : { title: `${sport.emoji} C'EST PARTI !`, body: `${rider} ${sport.verb} sur ${route} : suivez le direct et envoyez-lui des messages.`, url: page, ttl: 3 * 3600, urgency: 'high' };
     } else {
       const sum = sessionSummary(s);
       const stats = sum ? ` : ${fmtKm(sum.distM)} en ${fmtDuration(sum.movingS)}, ${fmtMeters(sum.gainDoneM)} D+` : '';
@@ -263,7 +294,7 @@ export async function notifyRide(env: Env, kind: 'start' | 'finish', s: SessionR
         urgency: 'normal',
       };
     }
-    await queuePush(env, { kind, ...msg, createdAt: now, site });
+    await queuePush(env, { kind, ...msg, createdAt: now, site, athleteId: aid });
   } catch (e) {
     console.error('Notification impossible', e);
   }
