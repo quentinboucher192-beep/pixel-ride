@@ -11,6 +11,7 @@ import fr.pixelride.app.data.db.RoomOutboxStore
 import fr.pixelride.app.notify.Notifier
 import fr.pixelride.app.notify.ReplyRepository
 import fr.pixelride.app.recording.RecordingStateHolder
+import fr.pixelride.app.update.AppUpdater
 import fr.pixelride.core.api.PixelRideApi
 import fr.pixelride.core.messages.MessageAcker
 import fr.pixelride.core.messages.MessageInbox
@@ -36,6 +37,7 @@ class AppContainer(private val app: Application) {
     val notifier = Notifier(app)
     val replies = ReplyRepository(app, db.messageDao())
     val recordingState = RecordingStateHolder()
+    val updater = AppUpdater(app, this)
     val httpClient: OkHttpClient = PixelRideApi.defaultClient()
 
     private val userAgent = "PixelRide-Android/${BuildConfig.VERSION_NAME}"

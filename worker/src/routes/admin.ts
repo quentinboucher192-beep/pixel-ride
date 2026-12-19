@@ -64,6 +64,7 @@ import {
   simulationSchema,
 } from '../lib/schemas';
 import { createPairing } from '../lib/pairing';
+import { apkResponse, latestRelease } from '../lib/appRelease';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
 import { announceStart, createLiveSession, shareUrl, stopActiveSimulation } from '../lib/sessions';
@@ -114,6 +115,10 @@ adminRoutes.route('/push', pushSettingsRoutes());
 
 // QR code d'appairage du téléphone (le précédent code ne vaut plus rien).
 adminRoutes.post('/device/pairing', async (c) => c.json(await createPairing(c.env, c.req.url), 201));
+
+// Dernière version de l'appli Android (pour l'installer sur un nouveau téléphone).
+adminRoutes.get('/app', async (c) => c.json({ latest: await latestRelease(c.env) }));
+adminRoutes.get('/app/:code/apk', (c) => apkResponse(c.env, c.req.param('code')));
 
 // ---------- Parcours ----------
 

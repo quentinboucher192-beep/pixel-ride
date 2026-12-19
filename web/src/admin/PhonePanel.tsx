@@ -1,9 +1,9 @@
 // Réglages → TÉLÉPHONE : QR code d'appairage de l'appli Android (code à usage unique, 10 minutes),
-// pour la relier au serveur sans recopier le jeton d'appareil.
-import { fmtClock } from '@pixel-ride/shared';
+// pour la relier au serveur sans recopier le jeton d'appareil, et dernière version de l'appli à installer.
+import { fmtClock, fmtDate } from '@pixel-ride/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { QrCode } from '../lib/qr';
-import { adminApi, useAction } from './ui';
+import { adminApi, useAction, useLoad } from './ui';
 
 interface Pairing {
   code: string;
@@ -13,8 +13,17 @@ interface Pairing {
   pageUrl: string;
 }
 
+interface AppRelease {
+  versionCode: number;
+  versionName: string;
+  size: number;
+  publishedAt: number;
+}
+
 export function PhonePanel() {
   const act = useAction();
+  const app = useLoad<{ latest: AppRelease | null }>('/app');
+  const latest = app.data?.latest ?? null;
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -61,6 +70,27 @@ export function PhonePanel() {
         </button>
       </div>
       <act.Feedback />
+      <h3>APPLI ANDROID</h3>
+      {app.error && <div class="error-box wrap">{app.error}</div>}
+      {app.data && !latest && <p class="muted wrap">Aucune version publiée sur le serveur pour l'instant.</p>}
+      {latest && (
+        <div class="stack">
+          <p class="wrap">
+            Dernière version : <strong>{latest.versionName}</strong>
+            {latest.publishedAt > 0 && <span class="muted"> · publiée le {fmtDate(latest.publishedAt)}</span>}
+            <span class="muted"> · {(latest.size / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo</span>
+          </p>
+          <p class="muted wrap">
+            Les téléphones déjà reliés s'en chargent seuls (vérification au démarrage de l'appli, jamais pendant un enregistrement). Pour un nouveau téléphone,
+            installez ce fichier puis reliez-le avec le QR code ci-dessus.
+          </p>
+          <div class="row">
+            <a class="btn small" href={`/api/admin/app/${latest.versionCode}/apk`} download>
+              TÉLÉCHARGER L'APK
+            </a>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

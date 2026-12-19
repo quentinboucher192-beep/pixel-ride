@@ -293,4 +293,37 @@ class PixelRideApiTest {
             assertTrue(e.userMessage.contains("Patientez"))
         }
     }
+
+    @Test
+    fun `mise a jour de l appli - derniere version puis telechargement de l APK`() = runBlocking {
+        server.enqueue(json(200, """{"latest":null}"""))
+        assertNull(api.latestApp())
+        assertEquals("/api/device/app", server.takeRequest().path)
+
+        server.enqueue(json(200, """{"latest":{"versionCode":12,"versionName":"1.0.12","size":5,"sha256":"ab","publishedAt":7}}"""))
+        val latest = api.latestApp()!!
+        assertEquals(12, latest.versionCode)
+        assertEquals(5L, latest.size)
+        server.takeRequest()
+
+        val apk = byteArrayOf(0x50, 0x4b, 3, 4, 9)
+        server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(apk)))
+        val dest = java.io.File.createTempFile("qdw", ".apk").apply { deleteOnExit() }
+        var seen = 0L
+        assertEquals(5L, api.downloadApk(12, dest) { seen = it })
+        assertEquals(5L, seen)
+        assertTrue(apk.contentEquals(dest.readBytes()))
+        server.takeRequest().let {
+            assertEquals("/api/device/app/12/apk", it.path)
+            assertEquals("Bearer jeton-secret", it.getHeader("Authorization"))
+        }
+
+        server.enqueue(json(404, """{"error":"Cette version de l’appli n’est pas disponible."}"""))
+        try {
+            api.downloadApk(11, dest)
+            fail("404 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(404, e.code)
+        }
+    }
 }

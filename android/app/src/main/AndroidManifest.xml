@@ -17,6 +17,10 @@
     <!-- Détection de la montre Garmin appairée (RÉGLAGES → MONTRE GARMIN). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Mise à jour automatique : installer la nouvelle version, sans confirmation dès Android 12
+         une fois que l'appli s'est mise à jour elle-même. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Garmin Connect : savoir s'il est installé (Android 11 et plus). -->
     <queries>
@@ -68,5 +72,13 @@
         <receiver
             android:name=".notify.ReplyReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".update.UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

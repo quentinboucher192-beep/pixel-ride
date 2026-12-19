@@ -11,6 +11,7 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+      - "tools/ci/publish-apk.mjs"
   workflow_dispatch:
 
 permissions:
@@ -73,6 +74,18 @@ jobs:
           name: pixel-ride-debug-${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Mise à jour automatique des téléphones : l'APK est signée avec la clé fixe de l'appli (lue dans
+      # le compartiment R2 privé pixel-ride-ci) puis déposée sur le serveur (tools/ci/publish-apk.mjs).
+      # Sans droits R2 sur le jeton Cloudflare, l'étape échoue sans bloquer le reste.
+      - name: Publication pour la mise à jour automatique
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        continue-on-error: true
+        working-directory: .
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/ci/publish-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: APK de release
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}

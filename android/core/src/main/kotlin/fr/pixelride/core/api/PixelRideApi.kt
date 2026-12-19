@@ -2,6 +2,7 @@ package fr.pixelride.core.api
 
 import fr.pixelride.core.json.PixelJson
 import fr.pixelride.core.model.AckResponse
+import fr.pixelride.core.model.AppRelease
 import fr.pixelride.core.model.ChatMessage
 import fr.pixelride.core.model.ControlRequest
 import fr.pixelride.core.model.ControlResponse
@@ -9,34 +10,41 @@ import fr.pixelride.core.model.CreateSessionRequest
 import fr.pixelride.core.model.CreateSessionResponse
 import fr.pixelride.core.model.CurrentSessionResponse
 import fr.pixelride.core.model.ErrorResponse
+import fr.pixelride.core.model.LatestAppResponse
 import fr.pixelride.core.model.LinkResponse
 import fr.pixelride.core.model.PairRequest
 import fr.pixelride.core.model.PairResponse
+import fr.pixelride.core.model.PingResponse
+import fr.pixelride.core.model.PointsRequest
+import fr.pixelride.core.model.PointsResponse
 import fr.pixelride.core.model.PushPrefsRequest
 import fr.pixelride.core.model.PushSendRequest
 import fr.pixelride.core.model.PushSendResponse
 import fr.pixelride.core.model.PushStatus
 import fr.pixelride.core.model.QueueStravaResponse
-import fr.pixelride.core.model.ServerSession
-import fr.pixelride.core.model.ServerSessionsResponse
-import fr.pixelride.core.model.SessionStrava
-import fr.pixelride.core.model.SimulateRequest
-import fr.pixelride.core.model.SimulationResponse
-import fr.pixelride.core.model.StravaAppRequest
-import fr.pixelride.core.model.StravaPrefsRequest
-import fr.pixelride.core.model.StravaStatus
-import fr.pixelride.core.model.PingResponse
-import fr.pixelride.core.model.PointsRequest
-import fr.pixelride.core.model.PointsResponse
 import fr.pixelride.core.model.RouteDetail
 import fr.pixelride.core.model.RouteSummary
 import fr.pixelride.core.model.RoutesResponse
 import fr.pixelride.core.model.SendMessageRequest
 import fr.pixelride.core.model.SendMessageResponse
+import fr.pixelride.core.model.ServerSession
+import fr.pixelride.core.model.ServerSessionsResponse
 import fr.pixelride.core.model.SessionInfo
+import fr.pixelride.core.model.SessionStrava
+import fr.pixelride.core.model.SimulateRequest
+import fr.pixelride.core.model.SimulationResponse
 import fr.pixelride.core.model.StopResponse
+import fr.pixelride.core.model.StravaAppRequest
+import fr.pixelride.core.model.StravaPrefsRequest
+import fr.pixelride.core.model.StravaStatus
 import fr.pixelride.core.model.TrackPoint
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -52,10 +60,6 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.IOException
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Opérations de la session en cours, utilisées par la file d'envoi (remplaçables en test). */
 interface RideApi {
@@ -225,6 +229,51 @@ class PixelRideApi(
     suspend fun stopSimulation() {
         val (code, body, retryAfter) = executeFull(emptyPost(url("api", "device", "simulation", "stop")))
         if (code !in 200..299) throw httpError(code, body, retryAfter)
+    }
+
+    // --- Mise à jour de l'appli ---
+
+    /** Dernière version publiée sur le serveur (null : aucune). */
+    suspend fun latestApp(): AppRelease? = get(url("api", "device", "app"), LatestAppResponse.serializer()).latest
+
+    /**
+     * Télécharge l'APK d'une version dans [dest] (remplacé) et renvoie le nombre d'octets reçus.
+     * [onProgress] reçoit le total déjà écrit ; l'annulation de la coroutine interrompt le transfert.
+     */
+    suspend fun downloadApk(versionCode: Int, dest: File, onProgress: (Long) -> Unit = {}): Long = withContext(Dispatchers.IO) {
+        val request = newRequest(url("api", "device", "app", versionCode.toString(), "apk"))
+            .header("Accept", "application/vnd.android.package-archive")
+            .get()
+            .build()
+        val slowClient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+        val response = try {
+            slowClient.newCall(request).await()
+        } catch (e: IOException) {
+            throw ApiException.Network(e)
+        }
+        response.use { r ->
+            if (!r.isSuccessful) throw httpError(r.code, runCatching { r.body?.string() }.getOrNull().orEmpty(), null)
+            val body = r.body ?: throw ApiException.BadResponse("APK vide")
+            try {
+                var total = 0L
+                dest.outputStream().use { out ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                            onProgress(total)
+                        }
+                    }
+                }
+                total
+            } catch (e: IOException) {
+                throw ApiException.Network(e)
+            }
+        }
     }
 
     /** Requête d'ouverture du WebSocket de l'appareil (OkHttp accepte les URL https pour un WebSocket). */

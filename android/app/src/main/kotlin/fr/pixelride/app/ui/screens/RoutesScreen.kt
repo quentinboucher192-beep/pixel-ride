@@ -166,6 +166,9 @@ fun RoutesScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
+                UpdateBanner(onOpenSettings)
+            }
+            item {
                 AlertsPanel(full = false)
             }
             item {

@@ -1423,3 +1423,36 @@ describe('sport du parcours', () => {
     await json('/api/device/simulation/stop', { method: 'POST', headers: DEVICE });
   });
 });
+
+describe('mise à jour de l’appli', () => {
+  it('sert la dernière APK publiée au téléphone et à l’admin, jamais au public', async () => {
+    const bucket = (env as unknown as { BUCKET: R2Bucket }).BUCKET;
+    expect((await json('/api/device/app', { headers: DEVICE })).body.latest).toBeNull();
+    expect((await api('/api/device/app', {})).status).toBe(401);
+
+    const apk = new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3, 4]);
+    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', apk))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    await bucket.put('app/que-des-watts-12.apk', apk);
+    await bucket.put('app/latest.json', JSON.stringify({ versionCode: 12, versionName: '1.0.12', size: apk.length, sha256: sha, publishedAt: 1 }));
+
+    const latest = (await json('/api/device/app', { headers: DEVICE })).body.latest;
+    expect(latest).toEqual({ versionCode: 12, versionName: '1.0.12', size: 8, sha256: sha, publishedAt: 1 });
+    const dl = await api('/api/device/app/12/apk', { headers: DEVICE });
+    expect(dl.status).toBe(200);
+    expect(dl.headers.get('Content-Type')).toBe('application/vnd.android.package-archive');
+    expect(new Uint8Array(await dl.arrayBuffer())).toEqual(apk);
+    // Seule la dernière version est servie ; ni le public ni un jeton faux n'y ont accès.
+    expect((await api('/api/device/app/11/apk', { headers: DEVICE })).status).toBe(404);
+    expect((await api('/api/device/app/12/apk', { headers: { Authorization: 'Bearer faux' } })).status).toBe(401);
+
+    const cookie = await editorAdminCookie();
+    expect((await json('/api/admin/app', { headers: adminHeaders(cookie) })).body.latest.versionCode).toBe(12);
+    expect((await api('/api/admin/app/12/apk', { headers: adminHeaders(cookie) })).status).toBe(200);
+    expect((await api('/api/admin/app/12/apk', {})).status).toBe(401);
+
+    // Fiche abîmée : aucune mise à jour proposée.
+    await bucket.put('app/latest.json', '{"versionCode":"x"}');
+    expect((await json('/api/device/app', { headers: DEVICE })).body.latest).toBeNull();
+    await bucket.delete(['app/latest.json', 'app/que-des-watts-12.apk']);
+  });
+});

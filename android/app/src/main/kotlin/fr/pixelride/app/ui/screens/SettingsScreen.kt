@@ -307,6 +307,9 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
                 }
             }
 
+            // --- Mise à jour de l'appli ---
+            UpdatePanel()
+
             // --- Serveur ---
             PixelPanel(Modifier.fillMaxWidth(), border = Px.Purple) {
                 Text("SERVEUR", style = PxText.TitleS.copy(color = Px.Purple))

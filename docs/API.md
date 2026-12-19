@@ -151,13 +151,15 @@ En-tête obligatoire : `Authorization: Bearer <DEVICE_TOKEN>`.
 | GET (WS) | `/api/device/sessions/:id/ws` | Messages en temps réel (en-tête `Authorization` ou paramètre `token`) |
 | GET | `/api/device/sessions` | 50 dernières sorties terminées ou interrompues (vraies et simulées) : `SessionInfo & { distM, movingS, gainM, arrived, strava: SessionStrava }` |
 | POST | `/api/device/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` ; 409 si le compte n'est pas relié ou si elle y est déjà |
-| GET | `/api/device/sessions/:id/export.gpx` | GPX de la sortie (sport « cycling », simulation recalée pour finir à son heure de fin) : à importer dans Garmin Connect |
+| GET | `/api/device/sessions/:id/export.gpx` | GPX de la sortie (type selon le sport du parcours : cycling, running ou hiking ; simulation recalée pour finir à son heure de fin) : à importer dans Garmin Connect |
 | GET | `/api/device/push` | Alertes : `{ subscribers, prefs: { start, finish, sims } }` |
 | PUT | `/api/device/push/prefs` | `{ start?, finish?, sims? }` → même réponse |
 | POST | `/api/device/push` | `{ text }` (1–140) : notification à tous les abonnés → 202 `{ subscribers }` ; 429 si moins de 15 s depuis la précédente |
-| POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation (201), comme l'admin ; 409 pendant une vraie sortie |
+| POST | `/api/device/routes/:id/simulate` | `{ factor, flatKmh, strava? }` → lance une simulation (201), comme l'admin ; `flatKmh` dans les bornes du sport du parcours (vélo 10–45, trail 5–20, rando 2,5–8) ; 409 pendant une vraie sortie |
 | GET | `/api/device/simulation` | Simulation en cours : `{ session \| null, shareUrl?, stats?: LiveStats }` |
 | POST | `/api/device/simulation/stop` | Arrête la simulation en cours (elle devient un replay) |
+| GET | `/api/device/app` | Mise à jour de l'appli : `{ latest: { versionCode, versionName, size, sha256, publishedAt } \| null }` |
+| GET | `/api/device/app/:versionCode/apk` | APK de la dernière version publiée (404 pour toute autre version) |
 | GET, PUT, POST, DELETE | `/api/device/strava…` | Mêmes réglages Strava que l'admin (ci-dessous), lien d'autorisation qui revient vers l'application |
 
 ### TrackPoint

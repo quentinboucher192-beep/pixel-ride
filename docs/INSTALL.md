@@ -144,6 +144,15 @@ Voir [`android/README.md`](../android/README.md) pour la compilation et la signa
 
 Pour recevoir les messages des amis sur la montre : [`docs/GARMIN.md`](GARMIN.md).
 
+**Mise à jour automatique.** À chaque push sur `main`, le workflow **Android** signe l'APK avec la
+clé fixe de l'appli (lue dans le compartiment R2 privé `pixel-ride-ci`, jamais dans le dépôt) et la
+dépose sur le serveur (`tools/ci/publish-apk.mjs` ; il faut que le jeton `CLOUDFLARE_API_TOKEN` ait
+les droits R2). L'appli la cherche à chaque ouverture (au plus toutes les 3 h), vérifie taille,
+SHA-256, nom de paquet, version et signature, puis l'installe quand on la quitte, jamais pendant un
+enregistrement. La première fois, Android demande d'autoriser l'appli à installer des applis puis
+de confirmer ; ensuite (Android 12 et plus), les mises à jour se font sans rien toucher.
+L'admin (Réglages → TÉLÉPHONE) affiche la dernière version et permet de la télécharger.
+
 ## 8. Déployer depuis GitHub (facultatif)
 
 Le workflow **Déploiement** (`.github/workflows/deploy.yml`) se lance à chaque push sur `main`

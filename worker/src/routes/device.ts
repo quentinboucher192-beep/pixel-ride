@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
+import { apkResponse, latestRelease } from '../lib/appRelease';
 import { requireDevice } from '../lib/auth';
 import {
   getActiveSession,
@@ -37,6 +38,10 @@ async function liveSession(env: AppEnv['Bindings'], id: string): Promise<Session
 }
 
 deviceRoutes.get('/ping', (c) => c.json({ ok: true, name: 'Que des watts', time: Date.now() }));
+
+// Mise à jour de l'appli : dernière version publiée, puis son APK.
+deviceRoutes.get('/app', async (c) => c.json({ latest: await latestRelease(c.env) }));
+deviceRoutes.get('/app/:code/apk', (c) => apkResponse(c.env, c.req.param('code')));
 
 deviceRoutes.get('/routes', async (c) => {
   const routes = await listRoutes(c.env);

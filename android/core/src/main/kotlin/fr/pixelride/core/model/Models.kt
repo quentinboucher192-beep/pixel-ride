@@ -433,3 +433,18 @@ data class SimulationResponse(
     val shareUrl: String? = null,
     val stats: LiveStats? = null,
 )
+
+/** Dernière version de l'appli publiée sur le serveur (mise à jour automatique). */
+@Serializable
+data class AppRelease(
+    val versionCode: Int,
+    val versionName: String = "",
+    /** Taille (octets) et SHA-256 (hexadécimal) de l'APK, vérifiés après le téléchargement. */
+    val size: Long,
+    val sha256: String,
+    @Serializable(with = LenientLongSerializer::class)
+    val publishedAt: Long = 0,
+)
+
+@Serializable
+data class LatestAppResponse(val latest: AppRelease? = null)

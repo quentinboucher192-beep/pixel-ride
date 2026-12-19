@@ -50,6 +50,19 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    private val updater get() = (application as PixelRideApp).container.updater
+
+    override fun onStart() {
+        super.onStart()
+        updater.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Appli quittée : une mise à jour prête peut s'installer (jamais pendant un enregistrement).
+        if (!isChangingConfigurations) updater.onBackground()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)

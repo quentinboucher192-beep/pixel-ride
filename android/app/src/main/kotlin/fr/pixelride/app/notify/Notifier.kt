@@ -190,6 +190,7 @@ class Notifier(private val context: Context) {
         const val ID_ALERT = 2
         const val ID_REPLY_FAILED = 3
         const val ID_SESSION_END = 4
+        const val ID_UPDATE = 5
         private const val MESSAGE_ID_BASE = 10_000
     }
 }
