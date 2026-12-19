@@ -110,12 +110,16 @@ QR code (ci-dessous) : rien à retaper.
 
 ## Premier lancement
 
-**Le plus simple : le QR code.** Dans l'admin du site, *Réglages* → **TÉLÉPHONE** → **AFFICHER LE
-QR CODE D'APPAIRAGE**, scannez-le avec l'appareil photo du téléphone, touchez **OUVRIR L'APPLI**
-puis **RELIER** : l'appli vérifie l'adresse (HTTPS), échange le code (usage unique, 10 minutes)
-contre le jeton d'appareil et enregistre tout. Le lien `quedeswatts://setup` ne fait rien sans
-cette confirmation. Sur le téléphone lui-même, le bouton **OUVRIR DANS L'APPLI** de l'admin fait
-la même chose.
+**Le plus simple : le QR code.** Dans l'admin du site, *PERSONNES*, sur la fiche de la personne
+qui utilisera ce téléphone : **TÉLÉPHONE** → **AFFICHER LE QR CODE D'APPAIRAGE**. Scannez-le avec
+l'appareil photo du téléphone, touchez **OUVRIR L'APPLI** puis **RELIER** : l'appli vérifie
+l'adresse (HTTPS), échange le code (usage unique, 10 minutes) contre un jeton propre à ce téléphone
+et enregistre tout. Le lien `quedeswatts://setup` ne fait rien sans cette confirmation. Sur le
+téléphone lui-même, le bouton **OUVRIR DANS L'APPLI** de l'admin fait la même chose. Un nouvel
+appairage de la même personne déconnecte son ancien téléphone.
+
+Dans l'appli, *Réglages* → **CE TÉLÉPHONE** montre la personne suivie, ouvre sa page et règle son
+poids (watts et kcal du direct). Chacun relie aussi son propre compte Strava (*Réglages* → STRAVA).
 
 À la main :
 

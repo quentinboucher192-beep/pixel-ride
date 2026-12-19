@@ -9,6 +9,8 @@ import fr.pixelride.core.model.ControlResponse
 import fr.pixelride.core.model.CreateSessionRequest
 import fr.pixelride.core.model.CreateSessionResponse
 import fr.pixelride.core.model.CurrentSessionResponse
+import fr.pixelride.core.model.DeviceMe
+import fr.pixelride.core.model.DeviceMeRequest
 import fr.pixelride.core.model.ErrorResponse
 import fr.pixelride.core.model.LatestAppResponse
 import fr.pixelride.core.model.LinkResponse
@@ -94,6 +96,13 @@ class PixelRideApi(
 
     suspend fun ping(): PingResponse = get(url("api", "device", "ping"), PingResponse.serializer())
 
+    /** Personne de ce téléphone (nom, page, poids). */
+    suspend fun me(): DeviceMe = get(url("api", "device", "me"), DeviceMe.serializer())
+
+    /** Poids de la personne de ce téléphone (30 à 200 kg) : sert aux watts et aux kcal du direct. */
+    suspend fun setMass(kg: Double): DeviceMe =
+        send("PUT", url("api", "device", "me"), DeviceMeRequest.serializer(), DeviceMeRequest(kg), DeviceMe.serializer())
+
     /** Alertes des amis : nombre d'appareils abonnés sur le site et préférences. */
     suspend fun pushStatus(): PushStatus = get(url("api", "device", "push"), PushStatus.serializer())
 
@@ -110,8 +119,9 @@ class PixelRideApi(
         post(url("api", "device", "push"), PushSendRequest.serializer(), PushSendRequest(text), PushSendResponse.serializer()).subscribers
 
     /** Appairage : échange le code du QR code de l'admin contre le jeton d'appareil (sans jeton). */
-    suspend fun claimPairing(code: String): String =
-        post(url("api", "pair"), PairRequest.serializer(), PairRequest(code), PairResponse.serializer()).token
+    /** Échange le code du QR contre le jeton de ce téléphone (et la personne qu'il suit). */
+    suspend fun claimPairing(code: String): PairResponse =
+        post(url("api", "pair"), PairRequest.serializer(), PairRequest(code), PairResponse.serializer())
 
     suspend fun routes(): List<RouteSummary> =
         get(url("api", "device", "routes"), RoutesResponse.serializer()).routes

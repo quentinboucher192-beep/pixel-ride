@@ -86,7 +86,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 try {
                     val ping = api.ping()
-                    true to "Connexion OK" + (if (ping.name.isNotBlank()) " (serveur « ${ping.name} »)" else "") + "."
+                    val who = ping.athlete?.name?.takeIf { it.isNotBlank() }?.let { ", téléphone de $it" } ?: ""
+                    true to "Connexion OK" + (if (ping.name.isNotBlank()) " (serveur « ${ping.name} »$who)" else "") + "."
                 } catch (e: ApiException) {
                     false to "Connexion impossible : ${e.userMessage}"
                 }
@@ -184,6 +185,9 @@ fun SettingsScreen(onBack: () -> Unit, onEditServer: () -> Unit, onLicenses: () 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val s = settings
+            // --- Personne suivie avec ce téléphone, et son poids ---
+            PersonPanel()
+
             // --- Messages et montre ---
             PixelPanel(Modifier.fillMaxWidth(), border = Px.Pink) {
                 Text("MESSAGES ET MONTRE", style = PxText.TitleS.copy(color = Px.Pink))

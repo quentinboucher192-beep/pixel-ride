@@ -49,6 +49,29 @@ class PixelRideApiTest {
     }
 
     @Test
+    fun `personne du telephone et poids`() = runBlocking {
+        // Ancien serveur : pas de personne dans le ping.
+        server.enqueue(json(200, """{"ok":true,"name":"Que des watts","time":1}"""))
+        assertEquals(null, api.ping().athlete)
+        server.takeRequest()
+
+        server.enqueue(json(200, """{"athlete":{"id":"main","slug":"moi","name":"Quentin","color":"#ffcc33","main":true},"massKg":72.5,"pageUrl":"https://velo.test/p/moi"}"""))
+        val me = api.me()
+        assertEquals("Quentin", me.athlete?.name)
+        assertTrue(me.athlete!!.main)
+        assertEquals(72.5, me.massKg, 0.0)
+        assertEquals("https://velo.test/p/moi", me.pageUrl)
+        assertEquals("/api/device/me", server.takeRequest().path)
+
+        server.enqueue(json(200, """{"athlete":{"id":"main","slug":"moi","name":"Quentin"},"massKg":80,"pageUrl":"https://velo.test/p/moi"}"""))
+        assertEquals(80.0, api.setMass(80.0).massKg, 0.0)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/api/device/me", put.path)
+        assertEquals("""{"massKg":80.0}""", put.body.readUtf8())
+    }
+
+    @Test
     fun `parcours et detail`() = runBlocking {
         server.enqueue(json(200, """{"routes":[{"id":"r_1","slug":"a","name":"A","distanceM":1000,"gainM":10,"lossM":10,"stars":1,"bbox":[1,2,3,4],"updatedAt":5}]}"""))
         server.enqueue(json(200, """{"route":{"id":"r/1","name":"A"},"profile":{"v":1,"step":10,"d":[0,100],"la":[4500000,1],"lo":[500000,1],"e":[1000,5],"s":[0,1]},
@@ -242,8 +265,10 @@ class PixelRideApiTest {
 
     @Test
     fun `appairage par QR code`() = runBlocking {
-        server.enqueue(json(200, """{"token":"jeton-du-serveur","server":"https://velo.test"}"""))
-        assertEquals("jeton-du-serveur", api.claimPairing("AbCdEfGhIjKlMnOpQrStUvWx"))
+        server.enqueue(json(200, """{"token":"jeton-du-serveur","server":"https://velo.test","athlete":{"id":"a_zoe12345","slug":"zoe","name":"Zoé","color":"#33ccff","main":false}}"""))
+        val paired = api.claimPairing("AbCdEfGhIjKlMnOpQrStUvWx")
+        assertEquals("jeton-du-serveur", paired.token)
+        assertEquals("Zoé", paired.athlete?.name)
         val req = server.takeRequest()
         assertEquals("/api/pair", req.path)
         assertEquals("""{"code":"AbCdEfGhIjKlMnOpQrStUvWx"}""", req.body.readUtf8())

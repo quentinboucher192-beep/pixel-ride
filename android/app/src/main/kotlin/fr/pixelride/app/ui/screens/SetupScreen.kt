@@ -88,7 +88,8 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
             result = try {
                 val ping = container.apiFor(u, t).ping()
                 if (ping.ok) {
-                    true to "Connecté à ${ping.name.ifBlank { "Que des watts" }} — heure du serveur : ${Fmt.clock(ping.time)}"
+                    val who = ping.athlete?.name?.takeIf { it.isNotBlank() }?.let { " — téléphone de $it" } ?: ""
+                    true to "Connecté à ${ping.name.ifBlank { "Que des watts" }}$who — heure du serveur : ${Fmt.clock(ping.time)}"
                 } else {
                     false to "Le serveur a répondu, mais sans confirmer la connexion."
                 }
@@ -105,7 +106,7 @@ class SetupViewModel(app: Application) : AndroidViewModel(app) {
         result = null
         viewModelScope.launch {
             try {
-                val t = container.apiFor(link.server, "").claimPairing(link.code)
+                val t = container.apiFor(link.server, "").claimPairing(link.code).token
                 loaded = true
                 url = link.server
                 token = t
@@ -161,7 +162,7 @@ fun SetupScreen(
             if (!canGoBack) {
                 Text("QUE DES WATTS", style = PxText.TitleL.copy(color = Px.Yellow))
                 Text(
-                    "Reliez l'appli à votre serveur : son adresse et le jeton d'appareil (secret DEVICE_TOKEN défini lors de l'installation).",
+                    "Reliez l'appli au site : scannez le QR code d'appairage reçu (chacun le sien), ou saisissez l'adresse du serveur et le jeton d'appareil.",
                     style = PxText.Body,
                 )
             }
@@ -169,7 +170,8 @@ fun SetupScreen(
                 PixelPanel(Modifier.fillMaxWidth(), border = Px.Yellow) {
                     Text("APPAIRAGE", style = PxText.TitleS.copy(color = Px.Yellow))
                     Text(
-                        "Relier l'appli au serveur ${pairing.host} ? Le jeton d'appareil sera récupéré tout seul (code à usage unique du QR code).",
+                        "Relier l'appli au serveur ${pairing.host} ? Le jeton d'appareil sera récupéré tout seul (code à usage unique du QR code). " +
+                            "Un autre téléphone déjà relié à cette personne sera déconnecté.",
                         style = PxText.Body,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -192,10 +194,10 @@ fun SetupScreen(
                     }
                 }
             } else if (pairingInvalid) {
-                Banner("✗ Lien d'appairage illisible : affichez un nouveau QR code dans l'admin du site (Réglages → TÉLÉPHONE).", color = Px.Red)
+                Banner("✗ Lien d'appairage illisible : affichez un nouveau QR code dans l'admin du site (PERSONNES → TÉLÉPHONE).", color = Px.Red)
             } else {
                 Text(
-                    "Plus simple : dans l'admin du site, Réglages → TÉLÉPHONE, affichez le QR code et scannez-le avec l'appareil photo du téléphone.",
+                    "Plus simple : dans l'admin du site, PERSONNES → TÉLÉPHONE, affichez le QR code de la personne et scannez-le avec l'appareil photo du téléphone.",
                     style = PxText.BodyS,
                 )
             }

@@ -151,7 +151,7 @@ les droits R2). L'appli la cherche à chaque ouverture (au plus toutes les 3 h),
 SHA-256, nom de paquet, version et signature, puis l'installe quand on la quitte, jamais pendant un
 enregistrement. La première fois, Android demande d'autoriser l'appli à installer des applis puis
 de confirmer ; ensuite (Android 12 et plus), les mises à jour se font sans rien toucher.
-L'admin (Réglages → TÉLÉPHONE) affiche la dernière version et permet de la télécharger.
+L'admin (PERSONNES, en bas de page) affiche la dernière version et permet de la télécharger.
 
 ## 8. Déployer depuis GitHub (facultatif)
 

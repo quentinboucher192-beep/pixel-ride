@@ -127,10 +127,13 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   bouton ENVOYER SUR STRAVA pour une ancienne sortie (onglet SORTIES ou historique de l'application).
 - **Alertes** (bouton 🔔 ALERTES du site) : les amis reçoivent une notification sur leur téléphone ou
   leur ordinateur au départ, à l'arrivée et quand le cycliste leur écrit depuis l'application
-  (🔔 NOTIFIER LES AMIS) ou l'admin (RÉGLAGES → ALERTES). Sans compte ni appli ; sur iPhone, depuis
+  (🔔 NOTIFIER LES AMIS) ou l'admin (PERSONNES → ALERTES). Chacun choisit qui suivre. Sans compte ni appli ; sur iPhone, depuis
   l'icône ajoutée à l'écran d'accueil. Voir [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
-- **Appairage du téléphone par QR code** (admin → RÉGLAGES → TÉLÉPHONE) : l'application se relie au
-  serveur sans recopier le jeton.
+- **Plusieurs personnes suivies** (admin → PERSONNES) : chacune a sa fiche, son QR code d'appairage,
+  sa page `/p/<nom>`, son compte Strava et son poids (réglés depuis son téléphone). Plusieurs directs
+  en même temps s'affichent sur une carte commune, chacun dans sa couleur.
+- **Appairage du téléphone par QR code** (admin → PERSONNES → TÉLÉPHONE) : l'application se relie au
+  serveur sans recopier le jeton ; un jeton propre à chaque téléphone.
 - **Garmin Connect** : Garmin n'ouvre pas d'API d'envoi aux particuliers ; chaque sortie (simulations
   comprises) se télécharge en GPX (onglet SORTIES, ou bouton GPX de l'historique de l'application) puis
   s'importe sur connect.garmin.com → Importer des données. Voir [docs/STRAVA.md](docs/STRAVA.md).

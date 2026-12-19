@@ -139,7 +139,30 @@ data class PingResponse(
     val name: String = "",
     @Serializable(with = LenientLongSerializer::class)
     val time: Long = 0,
+    /** Personne suivie avec ce téléphone (serveurs récents). */
+    val athlete: Athlete? = null,
 )
+
+/** Personne suivie : chacune a son téléphone, sa page, son Strava et ses alertes. */
+@Serializable
+data class Athlete(
+    val id: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val color: String = "#ffcc33",
+    val main: Boolean = false,
+)
+
+/** GET/PUT /api/device/me : la personne de ce téléphone, sa page et son poids. */
+@Serializable
+data class DeviceMe(
+    val athlete: Athlete? = null,
+    val massKg: Double = 75.0,
+    val pageUrl: String = "",
+)
+
+@Serializable
+data class DeviceMeRequest(val massKg: Double)
 
 /** Point envoyé par l'appareil. */
 @Serializable
@@ -375,7 +398,7 @@ data class PushSendResponse(val subscribers: Int = 0)
 data class PairRequest(val code: String)
 
 @Serializable
-data class PairResponse(val token: String, val server: String = "")
+data class PairResponse(val token: String, val server: String = "", val athlete: Athlete? = null)
 
 /** Envoi d'une sortie sur Strava. */
 @Serializable
