@@ -52,6 +52,7 @@ import {
 } from '../lib/db';
 import {
   deletePrefix,
+  purgeSession,
   importGpx,
   importPoints,
   loadTrackPoints,
@@ -79,13 +80,14 @@ import {
   segmentSchema,
   segmentsReplaceSchema,
   settingsSchema,
+  simulationGroupSchema,
   simulationSchema,
 } from '../lib/schemas';
 import { createPairing } from '../lib/pairing';
 import { apkResponse, latestRelease } from '../lib/appRelease';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
-import { announceStart, createLiveSession, refreshOpenSessions, sessionSettings, shareUrl, stopActiveSimulation } from '../lib/sessions';
+import { announceStart, checkSimSpeed, createLiveSession, refreshOpenSessions, sessionSettings, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/util';
 import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
@@ -143,7 +145,7 @@ async function athletesResponse(c: Context<AppEnv>) {
   const [athletes, open, counts] = await Promise.all([
     listAthletes(c.env),
     listOpenSessions(c.env),
-    c.env.DB.prepare('SELECT athlete_id, COUNT(*) AS n FROM sessions GROUP BY athlete_id').all<{ athlete_id: string; n: number }>(),
+    c.env.DB.prepare('SELECT athlete_id, COUNT(*) AS n, SUM(sim_factor IS NULL) AS real FROM sessions GROUP BY athlete_id').all<{ athlete_id: string; n: number; real: number }>(),
   ]);
   const site = publicUrl(c.env, c.req.url);
   return {
@@ -156,6 +158,8 @@ async function athletesResponse(c: Context<AppEnv>) {
         /** Téléphone relié par QR code (jeton révocable). */
         pairedAt: a.token_hash ? a.paired_at : null,
         sessions: counts.results.find((r) => r.athlete_id === a.id)?.n ?? 0,
+        /** Vraies sorties (hors simulations) : elles empêchent de supprimer la personne. */
+        realSessions: counts.results.find((r) => r.athlete_id === a.id)?.real ?? 0,
         live: live ? sessionInfo(live) : null,
       };
     }),
@@ -285,6 +289,30 @@ adminRoutes.post('/routes/:id/simulate', async (c) => {
   const s = await createLiveSession(c.env, route, athlete, { factor: body.factor, flatKmh: body.flatKmh, strava: body.strava });
   announceStart(c, s);
   return c.json({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s), shareToken: s.share_token }, 201);
+});
+
+/**
+ * Plusieurs personnes simulées ensemble sur ce parcours : même accélération, départ commun, chacune
+ * sa vitesse. Tout est vérifié avant le premier lancement (vitesses, vrais directs en cours).
+ */
+adminRoutes.post('/routes/:id/simulate-group', async (c) => {
+  const route = await routeOr404(c.env, c.req.param('id'));
+  const body = await readJson(c, simulationGroupSchema);
+  const sport = asSport(route.sport);
+  for (const r of body.riders) checkSimSpeed(sport, r.flatKmh);
+  const athletes = await Promise.all(body.riders.map((r) => athleteOr404(c.env, r.athleteId)));
+  for (const a of athletes) {
+    const active = await getActiveSession(c.env, a.id);
+    if (active && active.sim_factor == null) fail(409, `Un vrai direct de ${a.name} est en cours sur « ${active.route_name} » : impossible de le simuler.`);
+  }
+  const sessions = [];
+  for (const [i, a] of athletes.entries()) {
+    await stopActiveSimulation(c.env, a.id);
+    const s = await createLiveSession(c.env, route, a, { factor: body.factor, flatKmh: body.riders[i].flatKmh, strava: body.strava });
+    announceStart(c, s);
+    sessions.push({ session: sessionInfo(s), shareUrl: shareUrl(c.env, c.req.url, s) });
+  }
+  return c.json({ sessions }, 201);
 });
 
 /** Directs en cours (vrais ou simulés, de toutes les personnes), pour les afficher dans l'admin. */
@@ -597,13 +625,7 @@ adminRoutes.delete('/sessions/:id', async (c) => {
   const s = await getSession(c.env, c.req.param('id'));
   if (!s) fail(404, 'Sortie introuvable.');
   if (s.status === 'live' || s.status === 'paused') fail(409, "Arrêtez d'abord ce direct avant de le supprimer.");
-  await deletePrefix(c.env, `sessions/${s.id}/`);
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM messages WHERE session_id = ?').bind(s.id),
-    c.env.DB.prepare('DELETE FROM checkpoint_passes WHERE session_id = ?').bind(s.id),
-    c.env.DB.prepare('DELETE FROM segment_results WHERE session_id = ?').bind(s.id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(s.id),
-  ]);
+  await purgeSession(c.env, s.id);
   return c.json({ ok: true });
 });
 

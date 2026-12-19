@@ -184,6 +184,17 @@ export async function deletePrefix(env: Env, prefix: string) {
   } while (cursor);
 }
 
+/** Efface une sortie terminée : points, messages, passages, résultats des segments. */
+export async function purgeSession(env: Env, sessionId: string) {
+  await deletePrefix(env, `sessions/${sessionId}/`);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM messages WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('DELETE FROM checkpoint_passes WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('DELETE FROM segment_results WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId),
+  ]);
+}
+
 /** Recharge checkpoints et segments dans le direct en cours sur ce parcours. */
 export async function notifyLiveRoute(env: Env, routeId: string) {
   const active = await env.DB.prepare("SELECT id FROM sessions WHERE route_id = ? AND status IN ('live', 'paused')")

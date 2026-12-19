@@ -76,3 +76,59 @@ test('Plusieurs personnes : fiche, téléphone, deux directs sur la même carte 
   await expect(page.getByRole('heading', { name: 'Julie E2E' })).toBeVisible();
   await expect(page.getByRole('link', { name: '▶ REPLAY' })).toHaveCount(1);
 });
+
+// Simulation de plusieurs personnes : cochées dans l'éditeur du parcours, chacune sa vitesse, lancées
+// ensemble ; tout le monde les voit sur la carte commune ; puis arrêt et suppression d'une personne de test.
+test('Simulation de plusieurs personnes ensemble, vue par tous', async ({ page, browser, request, baseURL }) => {
+  const cookie = await adminLogin(request, baseURL!);
+  const admin = { Cookie: cookie, Origin: baseURL! };
+  for (const name of ['Ana Sim', 'Bob Sim']) expect((await request.post('/api/admin/athletes', { headers: admin, data: { name } })).status()).toBe(201);
+  const routeId = await createRoute(request, baseURL!, cookie);
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/admin/');
+  await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'CONNEXION' }).click();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await page.goto(`/admin/#/routes/${routeId}`);
+
+  const panel = page.locator('section', { has: page.getByRole('heading', { name: 'SIMULER EN DIRECT' }) });
+  await panel.scrollIntoViewIfNeeded();
+  const who = panel.getByRole('group', { name: 'Qui roule ?' });
+  // La personne principale est cochée d'abord : on la décoche, on prend Ana et Bob.
+  await who.getByRole('checkbox').first().uncheck();
+  await expect(panel.getByText('Cochez au moins une personne.')).toBeVisible();
+  await who.getByLabel('Ana Sim').check();
+  await who.getByLabel('Bob Sim').check();
+  await panel.getByLabel('Vitesse de Bob Sim sur le plat').selectOption('35');
+  await panel.getByLabel('Accélération du temps').selectOption('60');
+  await expect(panel.getByText(/Durée réelle : environ .+ \(pour le plus lent\)\./)).toBeVisible();
+  await panel.getByRole('button', { name: 'LANCER LES 2 SIMULATIONS' }).click();
+  await expect(panel.locator('.sim-running')).toHaveCount(2);
+  await expect(panel.locator('.sim-running', { hasText: 'Ana Sim' })).toContainText('SIMULATION ×60');
+  await expect(panel.getByRole('button', { name: 'Arrêter la simulation de Bob Sim' })).toBeVisible();
+  // Rien ne déborde du panneau sur téléphone.
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Un visiteur sans compte : les deux sur la même carte.
+  const other = await browser.newContext();
+  const viewer = await other.newPage();
+  await viewer.goto('/');
+  await expect(viewer.getByRole('heading', { name: '2 DIRECTS EN COURS' })).toBeVisible();
+  await expect(viewer.locator('.live-card', { hasText: 'Ana Sim' })).toBeVisible();
+  await expect(viewer.locator('.live-card', { hasText: 'Bob Sim' })).toBeVisible();
+  await other.close();
+
+  // Tout arrêter, puis supprimer Ana : ses replays de simulation partent avec elle.
+  await panel.getByRole('button', { name: 'TOUT ARRÊTER' }).click();
+  await expect(panel.locator('.sim-running')).toHaveCount(0);
+  await page.goto('/admin/#/people');
+  const ana = page.getByRole('region', { name: 'Ana Sim' });
+  await ana.getByRole('button', { name: 'SUPPRIMER' }).click();
+  await expect(ana).toHaveCount(0);
+  const people = (await (await request.get('/api/admin/athletes', { headers: admin })).json()).athletes as { id: string; name: string }[];
+  const bob = people.find((a) => a.name === 'Bob Sim')!;
+  expect((await request.delete(`/api/admin/athletes/${bob.id}`, { headers: admin })).status()).toBe(200);
+  expect((await (await request.get('/api/state')).json()).lives).toEqual([]);
+});

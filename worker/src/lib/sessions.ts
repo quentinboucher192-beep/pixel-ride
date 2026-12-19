@@ -1,6 +1,6 @@
 // Démarrage d'un direct : vraie sortie (appareil) ou simulation lancée depuis l'admin ou l'appli.
 // Chaque personne a au plus une sortie en cours ; plusieurs personnes peuvent être en direct à la fois.
-import { asSport, fmtDec1, SPORT_INFO, type Settings } from '@pixel-ride/shared';
+import { asSport, fmtDec1, SPORT_INFO, type Settings, type Sport } from '@pixel-ride/shared';
 import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { liveStub } from '../routes/public';
@@ -54,14 +54,15 @@ export async function refreshOpenSessions(env: Env) {
 }
 
 /** Crée la session et son Durable Object ; `sim` : direct simulé, points générés par le serveur. */
+/** Vitesse sur le plat d'une simulation : dans les bornes du sport du parcours. */
+export function checkSimSpeed(sport: Sport, flatKmh: number): void {
+  const [lo, hi] = SPORT_INFO[sport].simRangeKmh;
+  if (flatKmh < lo || flatKmh > hi) fail(400, `${SPORT_INFO[sport].label} : vitesse sur le plat entre ${fmtDec1(lo).replace(',0', '')} et ${hi} km/h.`);
+}
+
 export async function createLiveSession(env: Env, route: RouteRow, athlete: AthleteRow, sim?: SimOptions): Promise<SessionRow> {
   const sport = asSport(route.sport);
-  if (sim) {
-    const [lo, hi] = SPORT_INFO[sport].simRangeKmh;
-    if (sim.flatKmh < lo || sim.flatKmh > hi) {
-      fail(400, `${SPORT_INFO[sport].label} : vitesse sur le plat entre ${fmtDec1(lo).replace(',0', '')} et ${hi} km/h.`);
-    }
-  }
+  if (sim) checkSimSpeed(sport, sim.flatKmh);
   const id = newId('s');
   const token = randomToken(16);
   const now = Date.now();
@@ -80,7 +81,8 @@ export async function createLiveSession(env: Env, route: RouteRow, athlete: Athl
       startedAt: now,
       status: 'live',
       ...(sim
-        ? { sim: { factor: sim.factor, flatKmh: sim.flatKmh, seed: now >>> 0, ...(sim.strava != null ? { strava: sim.strava } : {}) } }
+        ? // Graine tirée au hasard : deux personnes lancées ensemble à la même vitesse ne roulent pas en double.
+          { sim: { factor: sim.factor, flatKmh: sim.flatKmh, seed: crypto.getRandomValues(new Uint32Array(1))[0], ...(sim.strava != null ? { strava: sim.strava } : {}) } }
         : {}),
     },
     { settings: sessionSettings(settings, athlete), checkpoints, segments },

@@ -1606,4 +1606,58 @@ describe('plusieurs personnes', () => {
     expect((await json(`/api/admin/athletes/${zoe.id}/unpair`, { method: 'POST', headers: A })).status).toBe(200);
     expect((await json('/api/device/ping', { headers: Z })).status).toBe(401);
   });
+
+  it('simulation de plusieurs personnes ensemble, puis suppression d’une personne de test', async () => {
+    const cookie = await editorAdminCookie();
+    const A = adminHeaders(cookie);
+    const db = (env as unknown as { DB: D1Database }).DB;
+    const person = async (name: string) => (await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name } })).body.athlete;
+    const leo = await person('Léo Groupe');
+    const mia = await person('Mia Groupe');
+    const route = (await createRoute(cookie, 'Sortie de groupe')).body.route;
+    const group = (body: unknown, headers: Record<string, string> = A) => json(`/api/admin/routes/${route.id}/simulate-group`, { method: 'POST', headers, json: body });
+    const liveIds = async () => ((await json('/api/admin/live', { headers: A })).body.sessions as Json[]).map((x) => x.session.athleteId as string);
+
+    // Contrôles avant tout lancement.
+    expect((await group({ factor: 300, riders: [{ athleteId: 'main', flatKmh: 25 }] }, {})).status).toBe(401);
+    expect((await group({ factor: 300, riders: [] })).status).toBe(400);
+    expect((await group({ factor: 300, riders: [{ athleteId: mia.id, flatKmh: 25 }, { athleteId: mia.id, flatKmh: 30 }] })).body.error).toContain('double');
+    const slow = await group({ factor: 300, riders: [{ athleteId: 'main', flatKmh: 25 }, { athleteId: mia.id, flatKmh: 5 }] });
+    expect(slow.status).toBe(400);
+    expect(slow.body.error).toContain('vitesse sur le plat');
+    expect((await group({ factor: 300, riders: [{ athleteId: 'a_inconnue0000', flatKmh: 25 }] })).status).toBe(404);
+    expect(await liveIds()).toEqual([]);
+
+    // Léo est en vrai direct : rien n'est lancé, pas même pour Mia.
+    const pairing = await json('/api/admin/device/pairing', { method: 'POST', headers: A, json: { athleteId: leo.id } });
+    const L = { Authorization: `Bearer ${(await json('/api/pair', { method: 'POST', json: { code: pairing.body.code } })).body.token}` };
+    const real = (await json('/api/device/sessions', { method: 'POST', headers: L, json: { routeId: route.id } })).body.session.id;
+    const blocked = await group({ factor: 300, riders: [{ athleteId: mia.id, flatKmh: 25 }, { athleteId: leo.id, flatKmh: 25 }] });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toContain('Léo Groupe');
+    expect(await liveIds()).toEqual([leo.id]);
+    expect((await json(`/api/device/sessions/${real}/stop`, { method: 'POST', headers: L })).status).toBe(200);
+
+    // Deux personnes lancées ensemble : deux directs simulés, visibles de tous sur la carte commune.
+    const both = await group({ factor: 300, riders: [{ athleteId: 'main', flatKmh: 25 }, { athleteId: mia.id, flatKmh: 32 }], strava: false });
+    expect(both.status).toBe(201);
+    expect(both.body.sessions.map((x: Json) => x.session.athleteId)).toEqual(['main', mia.id]);
+    expect(both.body.sessions.every((x: Json) => x.session.simFactor === 300 && x.session.routeId === route.id)).toBe(true);
+    expect(both.body.sessions[1].shareUrl).toMatch(/^https:\/\/velo\.test\/p\/mia-groupe/);
+    expect((await json('/api/state')).body.lives.length).toBe(2);
+
+    // Relancer Mia seule remplace sa simulation, sans toucher à l'autre.
+    const again = await group({ factor: 60, riders: [{ athleteId: mia.id, flatKmh: 20 }] });
+    const miaSim = again.body.sessions[0].session.id;
+    expect(miaSim).not.toBe(both.body.sessions[1].session.id);
+    expect((await liveIds()).sort()).toEqual(['main', mia.id].sort());
+
+    // Une personne de test part avec ses simulations ; jamais avec de vraies sorties.
+    expect((await json(`/api/admin/athletes/${mia.id}`, { method: 'DELETE', headers: A })).body.error).toContain('Arrêtez');
+    for (const x of [miaSim, both.body.sessions[0].session.id]) expect((await json(`/api/admin/sessions/${x}/stop`, { method: 'POST', headers: A })).status).toBe(200);
+    expect((await json(`/api/admin/athletes/${mia.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE athlete_id = ?').bind(mia.id).first<{ n: number }>())!.n).toBe(0);
+    expect((await json(`/api/admin/athletes/${leo.id}`, { method: 'DELETE', headers: A })).body.error).toContain('vraies sorties');
+    expect(await liveIds()).toEqual([]);
+  });
 });

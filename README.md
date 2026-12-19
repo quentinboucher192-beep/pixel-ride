@@ -152,6 +152,9 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   rouler un cycliste virtuel (×1 à ×300) ; tout le site, sur n'importe quel PC ou téléphone, affiche
   ce direct (mention SIMULATION ×N), exactement comme vos amis verront le vrai. Une vraie sortie
   lancée depuis l'application l'arrête aussitôt. Terminée, elle rejoint les replays du parcours.
+  Avec plusieurs personnes (onglet PERSONNES), on en coche plusieurs, chacune avec sa vitesse : elles
+  partent ensemble et s'affichent sur la carte commune. Une personne créée pour essayer se supprime
+  avec ses replays de simulation.
 - **Replays** : lecture ×1 à ×1200 ; l'admin connecté peut supprimer un replay depuis la page du
   parcours (ou la page Sorties de l'administration).
 - **Altitude sur le profil du direct** : échelle d'altitude à gauche et altitude du cycliste au-dessus

@@ -92,12 +92,14 @@ export const createSessionSchema = z.object({ routeId: z.string().min(1).max(100
 
 /** Simulation lancée depuis l'admin : accélération du temps et vitesse du cycliste virtuel. */
 export const SIM_FACTORS = [1, 10, 30, 60, 120, 300] as const;
+const simFactor = z
+  .number()
+  .refine((v) => (SIM_FACTORS as readonly number[]).includes(v), { message: 'Accélération invalide (×1, ×10, ×30, ×60, ×120 ou ×300).' });
+/** Bornes selon le sport du parcours, vérifiées au lancement (vélo 10–45, trail 5–20, rando 2,5–8). */
+const simFlatKmh = z.number().min(2.5, 'Vitesse trop faible.').max(45, 'Vitesse trop élevée (45 km/h maximum).');
 export const simulationSchema = z.object({
-  factor: z
-    .number()
-    .refine((v) => (SIM_FACTORS as readonly number[]).includes(v), { message: 'Accélération invalide (×1, ×10, ×30, ×60, ×120 ou ×300).' }),
-  /** Bornes selon le sport du parcours, vérifiées au lancement (vélo 10–45, trail 5–20, rando 2,5–8). */
-  flatKmh: z.number().min(2.5, 'Vitesse trop faible.').max(45, 'Vitesse trop élevée (45 km/h maximum).'),
+  factor: simFactor,
+  flatKmh: simFlatKmh,
   /** Envoyer l'activité sur Strava à l'arrivée (sinon : préférences Strava). */
   strava: z.boolean().optional(),
   /** Personne simulée (admin seulement ; l'appli simule toujours sa propre personne). */
@@ -122,6 +124,21 @@ export const athletePatchSchema = z.object({
 
 /** Réglage fait depuis l'appli par la personne elle-même. */
 export const deviceMeSchema = z.object({ massKg });
+
+/** Personnes simulées ensemble au plus (chacune est un direct à part). */
+export const MAX_SIM_GROUP = 10;
+
+/** Plusieurs personnes simulées ensemble : même parcours, même accélération, chacune sa vitesse. */
+export const simulationGroupSchema = z.object({
+  factor: simFactor,
+  riders: z
+    .array(z.object({ athleteId, flatKmh: simFlatKmh }))
+    .min(1, 'Choisissez au moins une personne.')
+    .max(MAX_SIM_GROUP, `${MAX_SIM_GROUP} personnes au plus.`)
+    .refine((r) => new Set(r.map((x) => x.athleteId)).size === r.length, { message: 'Une personne est en double.' }),
+  /** Strava à l'arrivée : oui, non, ou (absent) selon les préférences de chacun. */
+  strava: z.boolean().optional(),
+});
 
 export const pairingCreateSchema = z.object({ athleteId: athleteId.optional() }).nullable().optional();
 

@@ -6,6 +6,7 @@
 import type { AthleteInfo } from '@pixel-ride/shared';
 import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
+import { purgeSession } from './routes-service';
 import { deleteKey } from './stored';
 import { fail, newId, randomToken, safeEqual, sha256Hex, slugify } from './util';
 
@@ -108,8 +109,13 @@ export async function updateAthlete(env: Env, a: AthleteRow, patch: { name?: str
 /** Supprime une personne sans sortie (ses réglages Strava et d'alertes partent avec elle). */
 export async function deleteAthlete(env: Env, a: AthleteRow): Promise<void> {
   if (a.id === MAIN_ATHLETE) fail(409, 'La personne principale ne peut pas être supprimée.');
-  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE athlete_id = ?').bind(a.id).first<{ n: number }>();
-  if ((n?.n ?? 0) > 0) fail(409, 'Cette personne a des sorties : supprimez-les d’abord (onglet SORTIES).');
+  // Ses simulations partent avec elle (personne de test) ; ses vraies sorties, jamais en silence.
+  const { results } = await env.DB.prepare('SELECT id, status, sim_factor FROM sessions WHERE athlete_id = ?')
+    .bind(a.id)
+    .all<{ id: string; status: string; sim_factor: number | null }>();
+  if (results.some((s) => s.sim_factor == null)) fail(409, 'Cette personne a de vraies sorties : supprimez-les d’abord (onglet SORTIES).');
+  if (results.some((s) => s.status === 'live' || s.status === 'paused')) fail(409, 'Arrêtez d’abord sa simulation en cours.');
+  for (const s of results) await purgeSession(env, s.id);
   await env.DB.prepare('DELETE FROM athletes WHERE id = ?').bind(a.id).run();
   for (const key of athleteKeys(a.id)) await deleteKey(env, key);
 }

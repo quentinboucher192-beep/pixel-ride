@@ -1838,3 +1838,28 @@ ol.steps {
   overflow-wrap: anywhere;
   text-decoration: none;
 }
+
+/* Simulation de plusieurs personnes : une ligne par personne (case, nom, vitesse), qui passe à la ligne
+   sur téléphone plutôt que de déborder. */
+.sim-rider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.sim-rider .check {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.sim-rider-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sim-rider select {
+  max-width: 100%;
+}
+.sim-running + .sim-running {
+  border-top: 1px dashed var(--ink);
+  padding-top: 8px;
+}

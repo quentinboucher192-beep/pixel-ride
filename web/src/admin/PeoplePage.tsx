@@ -17,6 +17,8 @@ export interface AdminAthlete {
   pageUrl: string;
   pairedAt: number | null;
   sessions: number;
+  /** Vraies sorties (hors simulations). */
+  realSessions: number;
   live: SessionInfo | null;
 }
 
@@ -84,7 +86,12 @@ function PersonCard({ a, onChange }: { a: AdminAthlete; onChange: (r: AthletesRe
     await act.run(async () => onChange(await adminApi<AthletesResponse>(`/athletes/${encodeURIComponent(a.id)}/unpair`, { method: 'POST' })), 'Téléphone déconnecté.');
   };
   const remove = async () => {
-    if (!confirm(`Supprimer ${a.name} (avec ses réglages Strava et d'alertes) ?`)) return;
+    if (
+      !confirm(
+        `Supprimer ${a.name} (avec ses réglages Strava et d'alertes, et ses replays de simulation) ? Ses vraies sorties, s'il y en a, doivent d'abord être supprimées (onglet SORTIES).`,
+      )
+    )
+      return;
     await act.run(async () => onChange(await adminApi<AthletesResponse>(`/athletes/${encodeURIComponent(a.id)}`, { method: 'DELETE' })));
   };
   return (
@@ -125,8 +132,8 @@ function PersonCard({ a, onChange }: { a: AdminAthlete; onChange: (r: AthletesRe
           <button
             type="button"
             class="btn small danger"
-            disabled={act.busy || a.sessions > 0}
-            title={a.sessions > 0 ? 'Supprimez d’abord ses sorties (onglet SORTIES)' : undefined}
+            disabled={act.busy || a.realSessions > 0 || !!a.live}
+            title={a.live ? 'Arrêtez d’abord son direct' : a.realSessions > 0 ? 'Supprimez d’abord ses vraies sorties (onglet SORTIES)' : undefined}
             onClick={() => void remove()}
           >
             SUPPRIMER
