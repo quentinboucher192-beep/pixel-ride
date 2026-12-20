@@ -365,6 +365,7 @@ fun RouteDetailScreen(routeId: String, onBack: () -> Unit, onRecordingStarted: (
                 Text(if (ui.loading) "CHARGEMENT…" else "Parcours indisponible hors ligne.", style = PxText.Body)
             } else {
                 RouteContent(route)
+                AnnouncePanel(routeId)
                 SimulationPanel(
                     routeId = routeId,
                     routeDistM = route.profile.totalDist,

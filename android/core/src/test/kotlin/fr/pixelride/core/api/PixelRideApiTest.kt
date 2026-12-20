@@ -351,4 +351,95 @@ class PixelRideApiTest {
             assertEquals(404, e.code)
         }
     }
+
+    @Test
+    fun `sorties annoncees de la personne`() = runBlocking {
+        val one = """{"id":"an_1","athleteId":"main","athleteName":"Quentin","routeId":"r1","routeName":"Col","sport":"velo","startsAt":1781000000000,"note":"café","notify":true,"futur":1}"""
+        server.enqueue(json(200, """{"announcements":[$one]}"""))
+        val list = api.announcements()
+        assertEquals(1, list.size)
+        assertEquals(1781000000000L, list[0].startsAt)
+        assertEquals("Col", list[0].routeName)
+        assertEquals("/api/device/announcements", server.takeRequest().path)
+
+        server.enqueue(json(201, """{"announcement":$one,"announcements":[$one]}"""))
+        assertEquals("an_1", api.announce("r1", 1781000000000L, "  ", notify = false).single().id)
+        server.takeRequest().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/device/announcements", it.path)
+            val body = it.body.readUtf8()
+            assertTrue(body, body.contains("\"routeId\":\"r1\""))
+            assertTrue(body, body.contains("\"startsAt\":1781000000000"))
+            assertTrue(body, body.contains("\"notify\":false"))
+            assertFalse("note vide non envoyée : $body", body.contains("\"note\":\""))
+        }
+
+        server.enqueue(json(200, """{"announcements":[]}"""))
+        assertTrue(api.deleteAnnouncement("an_1").isEmpty())
+        server.takeRequest().let {
+            assertEquals("DELETE", it.method)
+            assertEquals("/api/device/announcements/an_1", it.path)
+        }
+
+        server.enqueue(json(400, """{"error":"Choisissez une heure de départ à venir (dans 5 minutes au moins)."}"""))
+        try {
+            api.announce("r1", 1, "", notify = true)
+            fail("400 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(400, e.code)
+            assertTrue(e.serverMessage.orEmpty().contains("5 minutes"))
+        }
+    }
+
+    @Test
+    fun `envoi d'une video avec son image d'attente puis suppression`() = runBlocking {
+        val video = java.io.File.createTempFile("qdw", ".mp4").apply { deleteOnExit(); writeBytes(byteArrayOf(0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70)) }
+        val poster = java.io.File.createTempFile("qdw", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -39)) }
+        server.enqueue(
+            json(
+                201,
+                """{"message":{"id":"m_1","author":"Quentin","text":"au sommet","fromRider":true,"createdAt":5,"media":{"kind":"video","w":1280,"h":720,"durS":12.5,"t":1781000000000,"lat":45.1,"lon":5.7,"poster":true,"bytes":8}}}""",
+            ),
+        )
+        val m = api.uploadMedia("s_1", video, video = true, t = 1781000000000L, caption = "au sommet", poster = poster)
+        assertEquals("m_1", m.id)
+        assertTrue(m.media!!.isVideo)
+        assertEquals(12.5, m.media!!.durS!!, 0.0)
+        assertEquals(45.1, m.media!!.lat!!, 0.0)
+        server.takeRequest().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/device/sessions/s_1/media", it.path)
+            assertTrue(it.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
+            val body = it.body.readUtf8()
+            assertTrue(body.contains("name=\"file\"; filename=\"video.mp4\""))
+            assertTrue(body.contains("Content-Type: video/mp4"))
+            assertTrue(body.contains("name=\"poster\"; filename=\"poster.jpg\""))
+            assertTrue(body.contains("1781000000000"))
+            assertTrue(body.contains("au sommet"))
+        }
+
+        // Photo sans image d'attente ; le message ancien format (sans media) reste lisible.
+        server.enqueue(json(201, """{"message":{"id":"m_2","text":"","fromRider":true}}"""))
+        assertNull(api.uploadMedia("s_1", poster, video = false, t = 7).media)
+        server.takeRequest().body.readUtf8().let {
+            assertTrue(it.contains("filename=\"photo.jpg\""))
+            assertFalse(it.contains("name=\"poster\""))
+        }
+
+        server.enqueue(json(413, """{"error":"Vidéo trop lourde (50 Mo au plus)."}"""))
+        try {
+            api.uploadMedia("s_1", video, video = true, t = 7)
+            fail("413 attendu")
+        } catch (e: ApiException.Http) {
+            assertEquals(413, e.code)
+        }
+        server.takeRequest()
+
+        server.enqueue(json(200, """{"ok":true}"""))
+        api.deleteMedia("m_1")
+        server.takeRequest().let {
+            assertEquals("DELETE", it.method)
+            assertEquals("/api/device/media/m_1", it.path)
+        }
+    }
 }

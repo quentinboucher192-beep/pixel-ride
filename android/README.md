@@ -9,6 +9,13 @@ Application personnelle (APK installée hors Play Store) qui :
 - reçoit les messages des amis (WebSocket + secours dans chaque réponse d'envoi) et publie **une
   notification par message** sur le canal « Messages des amis », relayée sur la montre par Garmin Connect ;
 - permet de répondre (👍, « Merci ! », « À fond ! » ou réponse libre) depuis l'appli ou la notification.
+- envoie des **photos et vidéos** pendant la sortie (panneau 📷 de l'écran EN DIRECT : PHOTO, VIDÉO
+  ou GALERIE, légende facultative) : réduites sur le téléphone (photo 1600 px, vidéo 720p, 30 s au
+  plus), envoyées en arrière-plan dès que le réseau est là, sans métadonnées cachées ; le site les
+  place sur la carte là où elles ont été prises et dans le replay. Après l'arrivée, celles de la
+  galerie s'ajoutent pendant 48 h ; **RETIRER** les supprime du site ;
+- **annonce une sortie** depuis la page d'un parcours (📅 ANNONCER UNE SORTIE : jour, heure de départ
+  en heure française, un mot, alertes des amis abonnés) : affichée sur le site avec un compte à rebours ;
 - **simule** une sortie depuis la page d'un parcours (SIMULATION : accélération ×10 à ×300, vitesse
   sur le plat, envoi Strava à l'arrivée), suit sa progression et l'arrête ;
 - relie le compte **Strava** (*Réglages* → STRAVA) : le serveur crée l'activité à la fin de chaque
@@ -139,6 +146,9 @@ poids (watts et kcal du direct). Chacun relie aussi son propre compte Strava (*R
 | Position « toujours » (facultatif) | relancer l'enregistrement si Android a tué l'appli | *Réglages* → *Autorisations* |
 | Appareils à proximité (Android 12+, facultatif) | détecter la montre Garmin appairée | *Réglages* → MONTRE GARMIN → Bluetooth → RÉGLER |
 
+Pas d'autorisation Appareil photo ni d'accès aux fichiers : PHOTO et VIDÉO ouvrent l'appli Appareil
+photo du téléphone, GALERIE le sélecteur de photos d'Android (seul le fichier choisi est lu).
+
 L'écran *Réglages* montre l'état de chaque autorisation avec un bouton **RÉGLER**.
 
 ## Notifier les amis
@@ -217,6 +227,8 @@ Marche à suivre détaillée : [`docs/GARMIN.md`](../docs/GARMIN.md).
   5. **PAUSE / REPRENDRE** puis **STOP** : le site passe en pause, reprend, puis affiche STAGE CLEAR.
   6. **STOP sans réseau** : l'arrivée est envoyée automatiquement au retour du réseau.
   7. **Redémarrage du téléphone** pendant une sortie, puis réouverture de l'appli : reprise.
+  8. **Photo et vidéo** (panneau 📷) : elles apparaissent sur la carte du direct (après le différé
+     de diffusion s'il est réglé) ; en mode avion, elles partent au retour du réseau.
 
 ## Choix et limites
 

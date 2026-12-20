@@ -18,6 +18,9 @@ work = "2.10.1"
 datastore = "1.1.7"
 playServicesLocation = "21.3.0"
 osmdroid = "6.1.20"
+# Vidéos de la sortie : réencodage en 720p H.264 (lisible par tous les navigateurs), découpe à 30 s.
+media3 = "1.8.0"
+exifinterface = "1.4.1"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -49,6 +52,10 @@ androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 osmdroid-android = { module = "org.osmdroid:osmdroid-android", version.ref = "osmdroid" }
+androidx-media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
+androidx-media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
+androidx-media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 # Module « marqueur » d'AGP, ajouté au classpath du projet racine seulement si un SDK est présent.
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 

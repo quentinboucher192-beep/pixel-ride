@@ -284,6 +284,9 @@ fun RecordingScreen(onBack: () -> Unit, onExit: () -> Unit) {
                         .height(120.dp),
                 )
             }
+            if (rec != null && phase != RecordingPhase.CLOSED_BY_SERVER) {
+                MediaPanel(rec, canCapture = phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED || phase == RecordingPhase.STARTING)
+            }
             if (rec != null) Messages(messages, pendingReplies, canReply = phase != RecordingPhase.FINISHED && phase != RecordingPhase.CLOSED_BY_SERVER, onReply = vm::reply)
             if (rec != null) AlertsPanel(full = false)
         }

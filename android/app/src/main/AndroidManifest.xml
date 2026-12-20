@@ -69,6 +69,18 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Photos et vidéos de la sortie : fichier temporaire où l'appli Appareil photo enregistre la prise
+             (aucune permission CAMERA : c'est l'appli Appareil photo du téléphone qui filme). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name=".notify.ReplyReceiver"
             android:exported="false" />

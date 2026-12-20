@@ -49,7 +49,14 @@ data class MessageEntity(
 ) {
     companion object {
         fun from(sessionId: String, m: ChatMessage, receivedAt: Long) =
-            MessageEntity(m.id, sessionId, m.author, m.text, m.fromRider, m.createdAt, receivedAt, null)
+            MessageEntity(m.id, sessionId, m.author, displayText(m), m.fromRider, m.createdAt, receivedAt, null)
+
+        /** Texte affiché : une photo ou une vidéo est signalée par 📷 ou 🎬 devant sa légende. */
+        fun displayText(m: ChatMessage): String {
+            val media = m.media ?: return m.text
+            val icon = if (media.isVideo) "🎬" else "📷"
+            return "$icon ${m.text.ifBlank { if (media.isVideo) "vidéo" else "photo" }}"
+        }
     }
 }
 

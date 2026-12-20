@@ -274,7 +274,29 @@ data class ChatMessage(
     val createdAt: Long = 0,
     @Serializable(with = LenientLongSerializer::class)
     val deliveredAt: Long? = null,
+    /** Photo ou vidéo jointe (envoyée par le bouton 📷 de l'appli). */
+    val media: MessageMedia? = null,
 )
+
+/** Photo ou vidéo prise pendant la sortie (le fichier est servi par le serveur, sans métadonnées). */
+@Serializable
+data class MessageMedia(
+    /** photo ou video */
+    val kind: String = "photo",
+    val w: Int = 0,
+    val h: Int = 0,
+    val durS: Double? = null,
+    /** Heure de prise de vue (ms). */
+    @Serializable(with = LenientLongSerializer::class)
+    val t: Long = 0,
+    /** Lieu (absent si inconnu ou dans une zone de confidentialité). */
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val poster: Boolean = false,
+    val bytes: Long = 0,
+) {
+    val isVideo: Boolean get() = kind == "video"
+}
 
 @Serializable
 data class ControlRequest(
@@ -471,3 +493,56 @@ data class AppRelease(
 
 @Serializable
 data class LatestAppResponse(val latest: AppRelease? = null)
+
+// ---------------------------------------------------------------------------------------------
+// Sorties annoncées (« samedi 9 h, parcours X »)
+
+@Serializable
+data class Announcement(
+    val id: String,
+    val athleteId: String = "",
+    val athleteSlug: String = "",
+    val athleteName: String = "",
+    val routeId: String = "",
+    val routeSlug: String = "",
+    val routeName: String = "",
+    val sport: String = "velo",
+    val distanceM: Double = 0.0,
+    val gainM: Double = 0.0,
+    /** Heure de départ prévue (ms). */
+    @Serializable(with = LenientLongSerializer::class)
+    val startsAt: Long = 0,
+    val note: String = "",
+    /** Alertes envoyées aux abonnés (à l'annonce, la veille à 19 h, une heure avant). */
+    val notify: Boolean = true,
+)
+
+@Serializable
+data class AnnouncementRequest(
+    val routeId: String,
+    val startsAt: Long,
+    val note: String? = null,
+    val notify: Boolean? = null,
+)
+
+@Serializable
+data class AnnouncementsResponse(val announcements: List<Announcement> = emptyList())
+
+/** Limites des annonces et des photos/vidéos (identiques à celles du serveur). */
+object AnnounceLimits {
+    /** Départ dans 5 minutes au moins. */
+    const val MIN_LEAD_MS = 5 * 60_000L
+
+    /** 60 jours à l'avance au plus. */
+    const val MAX_LEAD_MS = 60 * 86_400_000L
+
+    const val MAX_NOTE_LENGTH = 140
+}
+
+object MediaLimits {
+    const val MAX_PHOTO_BYTES = 8L * 1024 * 1024
+    const val MAX_VIDEO_BYTES = 50L * 1024 * 1024
+    const val MAX_POSTER_BYTES = 1L * 1024 * 1024
+    const val MAX_VIDEO_S = 60
+    const val MAX_CAPTION_LENGTH = 140
+}

@@ -8,6 +8,7 @@ import fr.pixelride.app.data.db.PixelRideDatabase
 import fr.pixelride.app.data.db.RideEntity
 import fr.pixelride.app.data.db.RoomInboxStore
 import fr.pixelride.app.data.db.RoomOutboxStore
+import fr.pixelride.app.media.MediaRepository
 import fr.pixelride.app.notify.Notifier
 import fr.pixelride.app.notify.ReplyRepository
 import fr.pixelride.app.recording.RecordingStateHolder
@@ -36,6 +37,7 @@ class AppContainer(private val app: Application) {
     val routes = RouteRepository(app)
     val notifier = Notifier(app)
     val replies = ReplyRepository(app, db.messageDao())
+    val media = MediaRepository(app)
     val recordingState = RecordingStateHolder()
     val updater = AppUpdater(app, this)
     val httpClient: OkHttpClient = PixelRideApi.defaultClient()

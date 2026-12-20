@@ -2,6 +2,9 @@ package fr.pixelride.core.api
 
 import fr.pixelride.core.json.PixelJson
 import fr.pixelride.core.model.AckResponse
+import fr.pixelride.core.model.Announcement
+import fr.pixelride.core.model.AnnouncementRequest
+import fr.pixelride.core.model.AnnouncementsResponse
 import fr.pixelride.core.model.AppRelease
 import fr.pixelride.core.model.ChatMessage
 import fr.pixelride.core.model.ControlRequest
@@ -57,6 +60,8 @@ import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -177,6 +182,53 @@ class PixelRideApi(
             .build()
         return call(request, AckResponse.serializer())
     }
+
+    // --- Photos et vidéos de la sortie ---
+
+    /**
+     * Envoie une photo (JPEG) ou une vidéo (MP4) prise pendant la sortie [sessionId], avec son heure
+     * de prise de vue [t] (ms) et une légende facultative. [poster] : image d'attente JPEG d'une vidéo.
+     * Le serveur retire les métadonnées cachées et place le fichier sur la carte à l'heure [t].
+     */
+    suspend fun uploadMedia(sessionId: String, file: File, video: Boolean, t: Long, caption: String = "", poster: File? = null): ChatMessage {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("t", t.toString())
+            .addFormDataPart("caption", caption.take(140))
+            .addFormDataPart(
+                "file",
+                if (video) "video.mp4" else "photo.jpg",
+                file.asRequestBody((if (video) "video/mp4" else "image/jpeg").toMediaType()),
+            )
+        if (poster != null) form.addFormDataPart("poster", "poster.jpg", poster.asRequestBody("image/jpeg".toMediaType()))
+        val request = newRequest(url("api", "device", "sessions", sessionId, "media")).post(form.build()).build()
+        val slowClient = client.newBuilder().writeTimeout(3, TimeUnit.MINUTES).readTimeout(90, TimeUnit.SECONDS).build()
+        val (code, body, retryAfter) = executeFull(request, slowClient)
+        if (code !in 200..299) throw httpError(code, body, retryAfter)
+        return decode(SendMessageResponse.serializer(), body).message
+    }
+
+    /** Supprime une photo ou une vidéo envoyée (elle disparaît du direct et du replay). */
+    suspend fun deleteMedia(messageId: String) {
+        val (code, body, retryAfter) = executeFull(newRequest(url("api", "device", "media", messageId)).delete().build())
+        if (code !in 200..299) throw httpError(code, body, retryAfter)
+    }
+
+    // --- Sorties annoncées ---
+
+    /** Sorties à venir annoncées par la personne de ce téléphone. */
+    suspend fun announcements(): List<Announcement> =
+        get(url("api", "device", "announcements"), AnnouncementsResponse.serializer()).announcements
+
+    /** Annonce une sortie (heure de départ [startsAt] en ms) ; renvoie la liste à jour. */
+    suspend fun announce(routeId: String, startsAt: Long, note: String, notify: Boolean): List<Announcement> = post(
+        url("api", "device", "announcements"),
+        AnnouncementRequest.serializer(),
+        AnnouncementRequest(routeId, startsAt, note.trim().ifEmpty { null }, notify),
+        AnnouncementsResponse.serializer(),
+    ).announcements
+
+    suspend fun deleteAnnouncement(id: String): List<Announcement> =
+        call(newRequest(url("api", "device", "announcements", id)).delete().build(), AnnouncementsResponse.serializer()).announcements
 
     // --- Strava ---
 
@@ -350,9 +402,9 @@ class PixelRideApi(
     private data class RawResponse(val code: Int, val body: String, val retryAfterS: Long?)
 
     /** Sûre depuis n'importe quel thread (y compris le thread principal d'Android) : tout se fait sur IO. */
-    private suspend fun executeFull(request: Request): RawResponse = withContext(Dispatchers.IO) {
+    private suspend fun executeFull(request: Request, http: OkHttpClient = client): RawResponse = withContext(Dispatchers.IO) {
         val response = try {
-            client.newCall(request).await()
+            http.newCall(request).await()
         } catch (e: IOException) {
             throw ApiException.Network(e)
         }

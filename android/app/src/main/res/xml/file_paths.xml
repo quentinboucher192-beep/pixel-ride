@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seul dossier partagé avec l'appli Appareil photo : les prises en cours (vidées après l'envoi). -->
+<paths>
+    <cache-path name="capture" path="capture/" />
+</paths>
