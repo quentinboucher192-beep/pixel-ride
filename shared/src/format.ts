@@ -103,6 +103,60 @@ export function fmtDate(ms: number): string {
   return fix(dateFmt.format(new Date(ms)));
 }
 
+// ---------- Heure de Paris (sorties annoncées) ----------
+
+const PARIS = 'Europe/Paris';
+const partsFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: PARIS,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: PARIS });
+
+/** Date et heure de Paris de l'instant t (mois 1 à 12). */
+export function parisParts(t: number): { y: number; m: number; d: number; h: number; mi: number } {
+  const p = Object.fromEntries(partsFmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute) };
+}
+
+/** Instant correspondant à une date et une heure de Paris (heure d'été comprise). */
+export function parisTime(y: number, m: number, d: number, h: number, mi = 0): number {
+  const wall = Date.UTC(y, m - 1, d, h, mi);
+  const offset = (t: number) => {
+    const p = parisParts(t);
+    return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi) - Math.floor(t / 60_000) * 60_000;
+  };
+  const first = wall - offset(wall);
+  return wall - offset(first);
+}
+
+/** Numéro du jour (heure de Paris), pour comparer « aujourd'hui », « demain »… */
+function parisDay(t: number): number {
+  const p = parisParts(t);
+  return Date.UTC(p.y, p.m - 1, p.d) / 86_400_000;
+}
+
+/** « aujourd'hui à 9 h 05 », « demain à 9 h 05 », « samedi 21 décembre à 9 h 05 ». */
+export function fmtWhen(ms: number, now = Date.now()): string {
+  const days = parisDay(ms) - parisDay(now);
+  const day = days === 0 ? "aujourd'hui" : days === 1 ? 'demain' : fix(dayFmt.format(new Date(ms)));
+  return `${day} à ${fmtClock(ms)}`;
+}
+
+/** Compte à rebours : « dans 2 j 5 h », « dans 3 h 10 », « dans 12 min », « maintenant ». */
+export function fmtCountdown(ms: number, now = Date.now()): string {
+  const min = Math.ceil((ms - now) / 60_000);
+  if (min <= 0) return 'maintenant';
+  if (min < 60) return `dans ${min}${NBSP}min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `dans ${h}${NBSP}h${NBSP}${String(min % 60).padStart(2, '0')}`;
+  return `dans ${Math.floor(h / 24)}${NBSP}j${NBSP}${h % 24}${NBSP}h`;
+}
+
 /** « il y a 8 s », « il y a 3 min ». */
 export function fmtAgo(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));

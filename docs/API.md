@@ -57,6 +57,25 @@ Chaque personne a au plus une sortie en cours, et plusieurs personnes peuvent ê
 
 `SessionInfo` porte la personne de la sortie : `athleteId`, `athleteSlug`, `athleteName`, `athleteColor`.
 
+### Announcement (sortie annoncée)
+
+Annonce publique d'une sortie à venir (« samedi à 9 h, tel parcours »), affichée avec un compte à
+rebours sur l'accueil, la page de la personne et celle du parcours. Elle est **visible de tous**,
+même quand les vraies sorties sont secrètes (« visibilité » de la personne) : c'est une publication
+volontaire. Elle disparaît une heure après l'heure prévue, ou dès qu'une vraie sortie de la personne
+commence (dans les 3 h avant l'heure prévue et après).
+
+```json
+{ "id": "…", "athleteId": "main", "athleteSlug": "quentin", "athleteName": "Quentin", "athleteColor": "#ffcc33",
+  "routeId": "…", "routeSlug": "col-de-la-croix", "routeName": "Col de la Croix", "sport": "bike",
+  "distanceM": 42000, "gainM": 900, "startsAt": 1766217600000, "note": "Café au sommet", "notify": true }
+```
+
+Avec `notify`, les abonnés aux alertes de cette personne reçoivent une notification à l'annonce,
+la veille à 19 h (heure de Paris) et une heure avant le départ ; un rappel trop proche de l'annonce
+(moins de 30 min) est sauté, un rappel en retard de plus de 2 h n'est plus envoyé.
+Au plus 10 annonces à venir par personne ; de 5 minutes à 60 jours à l'avance ; mot de 140 caractères au plus.
+
 ### ChatMessage
 
 ```json
@@ -73,10 +92,11 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/api/state?athlete=<slug>` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session, summary?, needsToken, shareToken, lives: { session, needsToken, shareToken }[], athletes: (Athlete & { live })[], athlete, messagesEnabled, turnstileSiteKey, isAdmin, adminMode, delayMin, riderName }`. `lives` : tous les directs en cours (les vraies sorties d'abord) ; `session` est le direct mis en avant. Avec `athlete`, seulement cette personne (404 si inconnue). `shareToken` n'est renseigné que pour l'admin connecté (bouton PARTAGER). |
+| GET | `/api/state?athlete=<slug>` | État du site : `{ mode: "idle" \| "live" \| "stage_clear", session, summary?, needsToken, shareToken, lives: { session, needsToken, shareToken }[], athletes: (Athlete & { live })[], athlete, messagesEnabled, turnstileSiteKey, isAdmin, adminMode, delayMin, riderName, upcoming: Announcement[] }`. `upcoming` : sorties annoncées à venir (6 au plus). `lives` : tous les directs en cours (les vraies sorties d'abord) ; `session` est le direct mis en avant. Avec `athlete`, seulement cette personne (404 si inconnue). `shareToken` n'est renseigné que pour l'admin connecté (bouton PARTAGER). |
 | GET | `/api/athletes` | `{ athletes: (Athlete & { live })[] }` : personnes suivies, la principale d'abord |
+| GET | `/api/athletes/:slug` | `{ athlete, sessions, upcoming: Announcement[] }` : page d'une personne (sorties visibles, sorties annoncées) |
 | GET | `/api/routes` | `{ routes: RouteSummary[] }` |
-| GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[] }` |
+| GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[], upcoming: Announcement[] }` (`upcoming` : sorties annoncées sur ce parcours) |
 | GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS, riderName, massKg } }` (nom et poids de la personne de la sortie) |
 | GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
 | GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
@@ -157,6 +177,9 @@ siens.
 | GET | `/api/device/ping` | `{ ok: true, name: "Que des watts", time, athlete }` : test de connexion |
 | GET | `/api/device/me` | `{ athlete, massKg, pageUrl }` : personne de ce téléphone |
 | PUT | `/api/device/me` | `{ massKg }` (30–200) : poids réglé depuis l'appli (le direct en cours en tient compte aussitôt) → même réponse |
+| GET | `/api/device/announcements` | `{ announcements: Announcement[] }` : sorties annoncées de la personne de ce téléphone |
+| POST | `/api/device/announcements` | `{ routeId, startsAt, note?, notify? }` → 201 `{ announcement, announcements }` : annonce une sortie **pour la personne du téléphone** (`athleteId` ignoré) |
+| DELETE | `/api/device/announcements/:id` | → `{ announcements }` ; 404 pour l'annonce d'une autre personne |
 | GET | `/api/device/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/device/routes/:id` | `{ route, profile: CompactProfile, checkpoints, segments }` |
 | GET | `/api/device/session` | Session en cours : `{ session: SessionInfo \| null, shareUrl? }` (reprise après redémarrage) |
@@ -230,6 +253,9 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | GET | `/api/admin/routes/:id/forecast` | Prévisions Open-Meteo heure par heure, de l'heure en cours à la fin de la sortie la plus tardive (7 jours de départs + la sortie à 15 km/h), en ≤ 40 points du parcours demandés par lots de 6 en parallèle : `RouteForecast` (`times`, `points`, et par point température, ressenti, pluie, risque, temps, vent, direction, rafales) ; gardées 30 min en cache ; 502 avec la raison si le service ne répond pas. Les notes de départ sont calculées dans la page (`departureForecast`) |
 | POST | `/api/admin/routes/:id/simulate` | `{ factor: 1\|10\|30\|60\|120\|300, flatKmh: 10–45, athleteId? }` → 201 `{ session, shareUrl, shareToken }` : lance un **direct simulé** de la personne (la principale par défaut ; voir plus bas). Arrête sa simulation en cours ; 409 pendant un vrai direct de cette personne |
 | POST | `/api/admin/routes/:id/simulate-group` | `{ factor, riders: { athleteId, flatKmh }[] (1 à 10, sans doublon), strava? }` → 201 `{ sessions: { session, shareUrl }[] }` : **plusieurs personnes simulées ensemble** sur ce parcours (même accélération, départ commun, chacune sa vitesse ; une graine tirée au hasard par simulation). Tout est vérifié avant le premier lancement : vitesses du sport (400), personnes (404), vrai direct en cours de l'une d'elles (409, rien n'est lancé). Les simulations en cours de ces personnes sont arrêtées. `strava` absent : préférences de chacun |
+| GET | `/api/admin/announcements` | `{ announcements: Announcement[] }` : toutes les sorties annoncées à venir (100 au plus) |
+| POST | `/api/admin/announcements` | `{ routeId, startsAt (ms), note?, notify? (vrai par défaut), athleteId? }` → 201 `{ announcement, announcements }`. 400 : heure passée ou à moins de 5 min, plus de 60 jours ; 409 : déjà 10 annonces à venir pour cette personne. Supprimer un parcours ou une personne supprime ses annonces |
+| DELETE | `/api/admin/announcements/:id` | → `{ announcements }` (les rappels prévus ne partent pas) |
 | GET | `/api/admin/live` | `{ sessions: { session, shareUrl }[], session, shareUrl? }` : directs en cours (vrais ou simulés, de toutes les personnes) ; `session` : le premier |
 | POST | `/api/admin/routes/:id/checkpoints` | `{ name, kind, note?, lat, lon }` ou `{ …, distM }` → recalé sur le tracé |
 | PATCH | `/api/admin/checkpoints/:id` | `{ name?, kind?, note?, lat?, lon?, distM? }` |

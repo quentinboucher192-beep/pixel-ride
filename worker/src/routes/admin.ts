@@ -66,6 +66,7 @@ import {
 } from '../lib/routes-service';
 import {
   athleteCreateSchema,
+  announcementSchema,
   athletePatchSchema,
   banSchema,
   checkpointPatchSchema,
@@ -83,6 +84,7 @@ import {
   simulationGroupSchema,
   simulationSchema,
 } from '../lib/schemas';
+import { announce, announcementInfo, deleteAnnouncement, getAnnouncement, listUpcoming } from '../lib/announcements';
 import { createPairing } from '../lib/pairing';
 import { apkResponse, latestRelease } from '../lib/appRelease';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
@@ -315,6 +317,25 @@ adminRoutes.post('/routes/:id/simulate-group', async (c) => {
   return c.json({ sessions }, 201);
 });
 
+// ---------- Sorties annoncées ----------
+
+const allAnnouncements = async (env: Env) => (await listUpcoming(env, { limit: 100 })).map(announcementInfo);
+
+adminRoutes.get('/announcements', async (c) => c.json({ announcements: await allAnnouncements(c.env) }));
+
+adminRoutes.post('/announcements', async (c) => {
+  const body = await readJson(c, announcementSchema);
+  const [athlete, route] = await Promise.all([athleteOr404(c.env, body.athleteId), routeOr404(c.env, body.routeId)]);
+  const a = await announce(c.env, athlete, route, body, publicUrl(c.env, c.req.url));
+  return c.json({ announcement: announcementInfo(a), announcements: await allAnnouncements(c.env) }, 201);
+});
+
+adminRoutes.delete('/announcements/:id', async (c) => {
+  if (!(await getAnnouncement(c.env, c.req.param('id')))) fail(404, 'Annonce introuvable.');
+  await deleteAnnouncement(c.env, c.req.param('id'));
+  return c.json({ announcements: await allAnnouncements(c.env) });
+});
+
 /** Directs en cours (vrais ou simulés, de toutes les personnes), pour les afficher dans l'admin. */
 adminRoutes.get('/live', async (c) => {
   const open = await listOpenSessions(c.env);
@@ -431,6 +452,7 @@ adminRoutes.delete('/routes/:id', async (c) => {
     stmts.push(c.env.DB.prepare('DELETE FROM segment_results WHERE session_id = ?').bind(sid));
   }
   stmts.push(c.env.DB.prepare('DELETE FROM sessions WHERE route_id = ?').bind(route.id));
+  stmts.push(c.env.DB.prepare('DELETE FROM announcements WHERE route_id = ?').bind(route.id));
   stmts.push(c.env.DB.prepare('DELETE FROM checkpoints WHERE route_id = ?').bind(route.id));
   stmts.push(c.env.DB.prepare('DELETE FROM segments WHERE route_id = ?').bind(route.id));
   stmts.push(c.env.DB.prepare('DELETE FROM routes WHERE id = ?').bind(route.id));

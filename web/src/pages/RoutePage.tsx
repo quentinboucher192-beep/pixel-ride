@@ -16,6 +16,7 @@ import {
   type Segment,
   type SessionInfo,
   type SessionSummary,
+  type Announcement,
 } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -29,6 +30,7 @@ import { linkProps } from '../lib/router';
 import { setAdminFlag } from '../lib/admin';
 import { broadcastSimulation } from '../lib/simlive';
 import { Footer, TopBar } from './Layout';
+import { Upcoming } from './Upcoming';
 import { virtualName } from '../live/player';
 import { SegmentSortBar, sortSegments, useSegmentSort } from './SegmentSort';
 import { Stars, type RouteCard } from './Levels';
@@ -40,6 +42,8 @@ interface RouteDetail {
   segments: Segment[];
   sessions: (SessionInfo & { summary: SessionSummary | null })[];
   isAdmin?: boolean;
+  /** Sorties annoncées sur ce parcours. */
+  upcoming?: Announcement[];
 }
 
 /** « 12,3 » (km, une décimale). */
@@ -129,6 +133,7 @@ export function RoutePage({ slug }: { slug: string }) {
                 </span>
               </div>
               {d.route.description && <p>{d.route.description}</p>}
+              <Upcoming items={d.upcoming ?? []} title="SORTIE PRÉVUE SUR CE PARCOURS" showPerson={several} showRoute={false} />
               <div class="row">
                 {d.isAdmin && (
                   <button class="btn go" disabled={launching} onClick={() => void launchSim(d)}>

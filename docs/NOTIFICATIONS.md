@@ -7,6 +7,9 @@ compte et sans installer d'appli. Ils reçoivent ensuite une notification du sys
 |---|---|---|
 | Départ d'une vraie sortie | « 🚴 C'EST PARTI ! » : qui roule et sur quel parcours | le direct |
 | Arrivée | « 🏁 ARRIVÉE ! » : distance, temps en mouvement, D+ | le replay |
+| Sortie annoncée (case « Prévenir les abonnés ») | « 📅 SORTIE PRÉVUE » : qui, quel parcours, quel jour à quelle heure | la page de la personne |
+| La veille à 19 h (heure de Paris) | « 🔔 C'EST DEMAIN » : rappel de la sortie annoncée | la page de la personne |
+| Une heure avant le départ annoncé | « ⏰ DÉPART DANS 1 H » | la page de la personne |
 | Message écrit à la main | titre = nom du cycliste, texte libre (140 caractères) | le site |
 | Essai (bouton ENVOYER UN ESSAI) | « 🔔 ALERTES ACTIVÉES », à ce seul appareil | le site |
 

@@ -33,6 +33,7 @@ import { ForecastPanel } from './ForecastPanel';
 import { EditorMap, type EditorMapApi } from './EditorMap';
 import { ProfileSelect, type ProfileSelectApi } from './ProfileSelect';
 import { SimLive } from './SimLive';
+import { AnnouncePanel } from './AnnouncePanel';
 import { TrackEditor } from './TrackEditor';
 import { trackSavedText, type TrackSaveResult } from './trackSave';
 import { adminApi, Field, SportField, useAction, useLoad, val } from './ui';
@@ -468,6 +469,7 @@ export function RouteEditor({ id }: { id: string }) {
         <div class="stack">
           <RouteMeta route={route} onSaved={reload} />
           <SimLive routeId={route.id} routeName={route.name} distanceM={route.distanceM} sport={asSport(route.sport)} />
+          <AnnouncePanel routeId={route.id} routeName={route.name} />
 
           {climbs.length > 0 && (
             <section class="panel stack">

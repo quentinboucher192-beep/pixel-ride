@@ -1,7 +1,7 @@
 import './styles.css';
 import { loadFonts } from './lib/fonts';
 
-import { asSport, type AthleteInfo, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
+import { asSport, type Announcement, type AthleteInfo, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
 import { render } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { MultiLiveScreen } from './live/MultiLive';
@@ -38,6 +38,8 @@ export interface SiteState {
   /** Tous les directs en cours (session à null : direct privé, il faut le lien d'invitation). */
   lives?: { session: SessionInfo | null; needsToken: boolean; shareToken?: string | null }[];
   athletes?: PublicAthlete[];
+  /** Sorties annoncées à venir (toutes les personnes, ou celle de la page). */
+  upcoming?: Announcement[];
   /** Personne de la page (/p/<slug>), sinon null. */
   athlete?: AthleteInfo | null;
 }
@@ -257,7 +259,7 @@ function App() {
   if (route) return <RoutePage slug={route[1]} />;
   if (path === '/niveaux' || path === '/niveaux/') return <LevelsPage />;
   if (person) return <PersonPage slug={person} />;
-  return <TitleScreen athletes={state.athletes ?? []} />;
+  return <TitleScreen athletes={state.athletes ?? []} upcoming={state.upcoming ?? []} />;
 }
 
 loadFonts();

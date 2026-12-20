@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../env';
+import { collectDueReminders, nextReminderAt } from '../lib/announcements';
 import { PUSH_BATCH, sendBatch, type PushMessage } from '../lib/push';
 
 /** Messages en attente au plus (les plus anciens sont abandonnés au-delà). */
@@ -26,10 +27,40 @@ export class PushHub extends DurableObject<Env> {
   }
 
   async enqueue(msg: PushMessage): Promise<{ pending: number }> {
+    this.addJob(msg);
+    // Envoi tout de suite, même si l'alarme attendait un rappel plus tard.
+    await this.armAt(Date.now());
+    return { pending: this.pending() };
+  }
+
+  private addJob(msg: PushMessage) {
     this.sql.exec('INSERT INTO jobs (message) VALUES (?)', JSON.stringify(msg));
     this.sql.exec('DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)', MAX_JOBS);
-    if ((await this.ctx.storage.getAlarm()) == null) await this.ctx.storage.setAlarm(Date.now());
-    return { pending: this.pending() };
+  }
+
+  /** Avance l'alarme à t si elle sonne plus tard (ou pas du tout). */
+  private async armAt(t: number) {
+    const current = await this.ctx.storage.getAlarm();
+    if (current == null || t < current) await this.ctx.storage.setAlarm(Math.max(t, Date.now()));
+  }
+
+  /** Heure du prochain rappel d'une sortie annoncée (gardée ici pour ne pas relire D1 à chaque lot). */
+  private get remindAt(): number | null {
+    const row = this.sql.exec<{ value: string }>("SELECT value FROM kv WHERE key = 'remindAt'").toArray()[0];
+    return row ? Number(row.value) : null;
+  }
+
+  private set remindAt(t: number | null) {
+    if (t == null) this.sql.exec("DELETE FROM kv WHERE key = 'remindAt'");
+    else this.sql.exec("INSERT INTO kv (key, value) VALUES ('remindAt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(t));
+  }
+
+  /** Après une annonce, une modification ou une suppression : recalcule le prochain rappel. */
+  async planReminders(): Promise<{ remindAt: number | null }> {
+    const next = await nextReminderAt(this.env);
+    this.remindAt = next;
+    if (next != null) await this.armAt(next);
+    return { remindAt: next };
   }
 
   /** Notification manuelle permise ? (au plus une toutes les 15 s par personne) */
@@ -50,25 +81,42 @@ export class PushHub extends DurableObject<Env> {
     if (this.running) return;
     this.running = true;
     try {
-      const job = this.sql.exec<{ id: number; message: string; cursor: number; sent: number }>('SELECT * FROM jobs ORDER BY id LIMIT 1').toArray()[0];
-      if (!job) return;
-      const msg = JSON.parse(job.message) as PushMessage;
-      // Trop vieux pour être encore utile (ex. « C'est parti ! » le lendemain) : abandonné.
-      if (Date.now() - msg.createdAt > msg.ttl * 1000) {
-        this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
-      } else {
+      // Rappels des sorties annoncées arrivés à échéance : mis en file comme les autres alertes.
+      const remindAt = this.remindAt;
+      if (remindAt != null && remindAt <= Date.now()) {
         try {
-          const res = await sendBatch(this.env, msg, job.cursor, PUSH_BATCH);
-          if (res.done) this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
-          else this.sql.exec('UPDATE jobs SET cursor = ?, sent = sent + ? WHERE id = ?', res.lastId, res.sent, job.id);
+          const due = await collectDueReminders(this.env);
+          for (const m of due.messages) this.addJob(m);
+          this.remindAt = due.next;
         } catch (e) {
-          console.error('Envoi des notifications impossible', e);
-          this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
+          console.error('Rappels des sorties annoncées impossibles', e);
+          this.remindAt = Date.now() + 5 * 60_000; // nouvel essai dans 5 min
         }
       }
-      if (this.pending() > 0) await this.ctx.storage.setAlarm(Date.now() + 250);
+      await this.sendOneBatch();
+      const next = this.pending() > 0 ? Date.now() + 250 : this.remindAt;
+      if (next != null) await this.ctx.storage.setAlarm(Math.max(next, Date.now()));
     } finally {
       this.running = false;
+    }
+  }
+
+  private async sendOneBatch() {
+    const job = this.sql.exec<{ id: number; message: string; cursor: number; sent: number }>('SELECT * FROM jobs ORDER BY id LIMIT 1').toArray()[0];
+    if (!job) return;
+    const msg = JSON.parse(job.message) as PushMessage;
+    // Trop vieux pour être encore utile (ex. « C'est parti ! » le lendemain) : abandonné.
+    if (Date.now() - msg.createdAt > msg.ttl * 1000) {
+      this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
+      return;
+    }
+    try {
+      const res = await sendBatch(this.env, msg, job.cursor, PUSH_BATCH);
+      if (res.done) this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
+      else this.sql.exec('UPDATE jobs SET cursor = ?, sent = sent + ? WHERE id = ?', res.lastId, res.sent, job.id);
+    } catch (e) {
+      console.error('Envoi des notifications impossible', e);
+      this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
     }
   }
 }

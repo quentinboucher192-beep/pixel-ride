@@ -129,6 +129,10 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   leur ordinateur au départ, à l'arrivée et quand le cycliste leur écrit depuis l'application
   (🔔 NOTIFIER LES AMIS) ou l'admin (PERSONNES → ALERTES). Chacun choisit qui suivre. Sans compte ni appli ; sur iPhone, depuis
   l'icône ajoutée à l'écran d'accueil. Voir [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+- **Sorties annoncées** (admin : panneau « ANNONCER UNE SORTIE » de l'éditeur d'un parcours ; ou
+  l'application) : « samedi à 9 h, tel parcours », avec un mot facultatif. L'annonce est visible de tous
+  sur l'accueil, la page de la personne et celle du parcours, avec un compte à rebours, jusqu'au départ.
+  Les abonnés aux alertes sont prévenus à l'annonce, la veille à 19 h et une heure avant.
 - **Plusieurs personnes suivies** (admin → PERSONNES) : chacune a sa fiche, son QR code d'appairage,
   sa page `/p/<nom>`, son compte Strava et son poids (réglés depuis son téléphone). Plusieurs directs
   en même temps s'affichent sur une carte commune, chacun dans sa couleur.

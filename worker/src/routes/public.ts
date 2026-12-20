@@ -11,6 +11,7 @@ import {
 } from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from '../env';
+import { announcementInfo, listUpcoming } from '../lib/announcements';
 import { adminMode, identifyAdmin } from '../lib/auth';
 import { athleteInfo, getAthleteBySlug, listAthletes, mainAthlete } from '../lib/athletes';
 import {
@@ -69,7 +70,8 @@ publicRoutes.get('/athletes/:slug', async (c) => {
     .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
     .slice(0, 50)
     .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
-  return c.json({ athlete: athleteInfo(a), sessions });
+  const upcoming = (await listUpcoming(c.env, { athleteId: a.id, limit: 5 })).map(announcementInfo);
+  return c.json({ athlete: athleteInfo(a), sessions, upcoming });
 });
 
 export function liveStub(env: Env, sessionId: string) {
@@ -117,6 +119,8 @@ publicRoutes.get('/state', async (c) => {
     riderName: (person ?? main).name,
     athlete: person ? athleteInfo(person) : null,
     athletes: await publicAthletes(c.env, open),
+    /** Prochaines sorties annoncées (de la personne de la page, sinon de tout le monde). */
+    upcoming: (await listUpcoming(c.env, { athleteId: person?.id, limit: 6 })).map(announcementInfo),
   };
   const token = liveToken(c);
   const tokenOk = async (s: SessionRow) =>
@@ -172,7 +176,8 @@ publicRoutes.get('/routes/:slug', async (c) => {
   const sessions = (await listSessions(c.env, { routeId: route.id }))
     .filter((s) => s.status === 'finished' && (showReal || s.sim_factor != null))
     .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
-  return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, isAdmin: !!admin });
+  const upcoming = (await listUpcoming(c.env, { routeId: route.id, limit: 5 })).map(announcementInfo);
+  return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, upcoming, isAdmin: !!admin });
 });
 
 /** Prévisions disponibles : 90 jours en arrière, 15 jours en avant. */

@@ -1863,3 +1863,36 @@ ol.steps {
   border-top: 1px dashed var(--ink);
   padding-top: 8px;
 }
+
+/* Sorties annoncées : jour et heure, compte à rebours, personne, parcours, mot libre ; tout passe à la ligne. */
+.upcoming-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.upcoming-item .grow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.upcoming-item .grow > * {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.upcoming-when {
+  color: var(--snow);
+}
+.upcoming-note {
+  color: var(--mist);
+}
+.title-upcoming {
+  width: min(100%, 560px);
+  text-align: left;
+}
+.title-upcoming h2 {
+  text-align: center;
+}
+.list-item .block {
+  display: block;
+}

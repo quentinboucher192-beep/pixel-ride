@@ -36,7 +36,7 @@ export interface PushPrefs {
 
 export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: false };
 
-export type PushKind = 'start' | 'finish' | 'manual' | 'test';
+export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce';
 
 export interface PushMessage {
   kind: PushKind;
@@ -237,6 +237,15 @@ export async function sendBatch(env: Env, msg: PushMessage, afterId: number, lim
 
 function hub(env: Env) {
   return env.PUSH.get(env.PUSH.idFromName('hub'));
+}
+
+/** Reprogramme les rappels des sorties annoncées (après une annonce ou une suppression). */
+export async function planAnnouncementReminders(env: Env): Promise<void> {
+  try {
+    await hub(env).planReminders();
+  } catch (e) {
+    console.error('Rappels des sorties annoncées non programmés', e);
+  }
 }
 
 /** Met le message en file (envoi par lots en arrière-plan) ; renvoie le nombre d'abonnés visés. */

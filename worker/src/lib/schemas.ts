@@ -140,6 +140,16 @@ export const simulationGroupSchema = z.object({
   strava: z.boolean().optional(),
 });
 
+/** Sortie annoncée : parcours, heure de départ, mot libre, alertes aux abonnés (oui par défaut). */
+export const announcementSchema = z.object({
+  routeId: z.string().min(1).max(100),
+  startsAt: z.number().int('Heure de départ invalide.').positive('Heure de départ invalide.'),
+  note: z.string().max(140, '140 caractères au plus.').optional(),
+  notify: z.boolean().optional(),
+  /** Personne qui partira (admin seulement ; l'appli annonce toujours pour sa propre personne). */
+  athleteId: athleteId.optional(),
+});
+
 export const pairingCreateSchema = z.object({ athleteId: athleteId.optional() }).nullable().optional();
 
 export const stravaAppSchema = z.object({

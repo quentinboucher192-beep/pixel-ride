@@ -353,6 +353,27 @@ export interface AthleteInfo {
   main: boolean;
 }
 
+/** Sortie annoncée à l'avance : qui, où, quand (affichée avec un compte à rebours). */
+export interface Announcement {
+  id: string;
+  athleteId: string;
+  athleteSlug: string;
+  athleteName: string;
+  athleteColor: string;
+  routeId: string;
+  routeSlug: string;
+  routeName: string;
+  sport: Sport;
+  distanceM: number;
+  gainM: number;
+  /** Heure de départ prévue (ms). */
+  startsAt: number;
+  /** Mot libre (140 caractères au plus). */
+  note: string;
+  /** Alertes envoyées aux abonnés (à l'annonce, la veille, une heure avant). */
+  notify: boolean;
+}
+
 export interface SessionSummary {
   distM: number;
   elapsedS: number;

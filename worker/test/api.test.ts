@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { line, ride, toGpx } from '../../shared/test/helpers';
 import type { AppEnv } from '../src/env';
 import { BADGES, OG_W, renderOgScene, textWidth } from '../src/lib/ogimage';
+import { announcementPush, collectDueReminders, eveReminderAt, getAnnouncement } from '../src/lib/announcements';
 import { fetchRouteForecast } from '../src/lib/openmeteo';
 import { pageMeta, rewritePage, type PageMeta } from '../src/routes/pages';
 
@@ -1659,5 +1660,99 @@ describe('plusieurs personnes', () => {
     expect((await db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE athlete_id = ?').bind(mia.id).first<{ n: number }>())!.n).toBe(0);
     expect((await json(`/api/admin/athletes/${leo.id}`, { method: 'DELETE', headers: A })).body.error).toContain('vraies sorties');
     expect(await liveIds()).toEqual([]);
+  });
+});
+
+describe('sorties annoncées', () => {
+  it('annonce, affichage public, rappels la veille et une heure avant, fin à la sortie', async () => {
+    const cookie = await editorAdminCookie();
+    const A = adminHeaders(cookie);
+    const route = (await createRoute(cookie, 'Boucle annoncée')).body.route;
+    const now = Date.now();
+    const inDays = (d: number) => {
+      const t = new Date(now + d * 86_400_000);
+      return Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), 8); // 9 h ou 10 h à Paris
+    };
+    const startsAt = inDays(3);
+    const post = (body: unknown, headers: Record<string, string> = A) => json('/api/admin/announcements', { method: 'POST', headers, json: body });
+
+    // Contrôles : admin, heure à venir et pas trop lointaine, parcours connu, mot court.
+    expect((await post({ routeId: route.id, startsAt }, {})).status).toBe(401);
+    expect((await post({ routeId: route.id, startsAt: now - 60_000 })).body.error).toContain('à venir');
+    expect((await post({ routeId: route.id, startsAt: now + 90 * 86_400_000 })).body.error).toContain('60 jours');
+    expect((await post({ routeId: 'r_inconnu', startsAt })).status).toBe(404);
+    expect((await post({ routeId: route.id, startsAt, note: 'x'.repeat(141) })).status).toBe(400);
+
+    const made = await post({ routeId: route.id, startsAt, note: '  Café   au départ ☕ ' });
+    expect(made.status).toBe(201);
+    const ann = made.body.announcement;
+    expect(ann).toMatchObject({ athleteId: 'main', routeId: route.id, routeName: 'Boucle annoncée', startsAt, note: 'Café au départ ☕', notify: true, sport: 'bike' });
+
+    // Visible de tous : accueil, page du parcours, page de la personne.
+    expect((await json('/api/state')).body.upcoming.map((x: Json) => x.id)).toContain(ann.id);
+    expect((await json(`/api/routes/${route.slug}`)).body.upcoming.map((x: Json) => x.id)).toEqual([ann.id]);
+    const main = (await json('/api/athletes')).body.athletes.find((a: Json) => a.main);
+    expect((await json(`/api/athletes/${main.slug}`)).body.upcoming.map((x: Json) => x.id)).toContain(ann.id);
+
+    // Textes des alertes (heure de Paris).
+    const row = (await getAnnouncement(env as any, ann.id))!;
+    const created = announcementPush(row, 'new', BASE, now);
+    expect(created).toMatchObject({ kind: 'announce', title: '📅 SORTIE PRÉVUE', url: '/', athleteId: 'main' });
+    expect(created.body).toContain('sortie vélo sur « Boucle annoncée »');
+    expect(created.body).toContain('Café au départ ☕');
+
+    // Rappels : la veille à 19 h (Paris), puis une heure avant ; chacun une seule fois.
+    const eve = eveReminderAt(startsAt);
+    expect(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: 'numeric' }).format(eve)).toMatch(/^19/);
+    expect(eve).toBeLessThan(startsAt);
+    const ours = (r: { messages: { body: string }[] }) => r.messages.filter((m) => m.body.includes('Boucle annoncée'));
+    let r = await collectDueReminders(env as any, eve - 60_000);
+    expect(ours(r)).toEqual([]);
+    expect(r.next).toBeLessThanOrEqual(eve);
+    r = await collectDueReminders(env as any, eve + 60_000);
+    expect(ours(r).map((m: Json) => m.title)).toEqual(["🔔 C'EST DEMAIN"]);
+    expect(ours(await collectDueReminders(env as any, eve + 120_000))).toEqual([]);
+    r = await collectDueReminders(env as any, startsAt - 3600_000 + 60_000);
+    expect(ours(r).map((m: Json) => m.title)).toEqual(['⏰ DÉPART DANS 1 H']);
+    expect((await getAnnouncement(env as any, ann.id))!.reminded).toBe(3);
+
+    // Le hub programme le prochain rappel (une autre annonce, sans alerte : aucun rappel pour elle).
+    const quiet = (await post({ routeId: route.id, startsAt: inDays(5), notify: false })).body.announcement;
+    expect(quiet.notify).toBe(false);
+    expect((await getAnnouncement(env as any, quiet.id))!.reminded).toBe(3);
+    const hubNs = (env as any).PUSH as DurableObjectNamespace;
+    const planned = await (hubNs.get(hubNs.idFromName('hub')) as any).planReminders();
+    expect(planned.remindAt === null || planned.remindAt > now).toBe(true);
+
+    // Annoncée moins de 30 min avant le rappel : pas de rappel en double.
+    const soon = (await post({ routeId: route.id, startsAt: now + 40 * 60_000 })).body.announcement;
+    expect((await getAnnouncement(env as any, soon.id))!.reminded).toBe(3);
+
+    // Le téléphone annonce pour sa personne, et ne supprime que les siennes.
+    const mine = await json('/api/device/announcements', { method: 'POST', headers: DEVICE, json: { routeId: route.id, startsAt: inDays(7), athleteId: 'a_autre000000' } });
+    expect(mine.status).toBe(201);
+    expect(mine.body.announcement.athleteId).toBe('main');
+    const zed = (await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name: 'Zed Annonce' } })).body.athlete;
+    const hers = (await post({ routeId: route.id, startsAt: inDays(8), athleteId: zed.id })).body.announcement;
+    expect(hers.athleteSlug).toBe('zed-annonce');
+    expect(announcementPush((await getAnnouncement(env as any, hers.id))!, 'new', BASE, now).url).toBe('/p/zed-annonce');
+    expect((await json(`/api/device/announcements/${hers.id}`, { method: 'DELETE', headers: DEVICE })).status).toBe(404);
+    expect((await json('/api/device/announcements', { headers: DEVICE })).body.announcements.map((x: Json) => x.id)).not.toContain(hers.id);
+    expect((await json(`/api/athletes/zed-annonce`)).body.upcoming.map((x: Json) => x.id)).toEqual([hers.id]);
+    // Supprimer la personne emporte ses annonces.
+    expect((await json(`/api/admin/athletes/${zed.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect(await getAnnouncement(env as any, hers.id)).toBeNull();
+
+    // La sortie commence : l'annonce disparaît (le direct prend le relais).
+    expect((await json(`/api/device/announcements/${mine.body.announcement.id}`, { method: 'DELETE', headers: DEVICE })).status).toBe(200);
+    const live = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    expect((await json(`/api/routes/${route.slug}`)).body.upcoming.map((x: Json) => x.id)).not.toContain(soon.id);
+    expect((await json(`/api/device/sessions/${live.body.session.id}/stop`, { method: 'POST', headers: DEVICE })).status).toBe(200);
+
+    // Supprimer le parcours emporte ses annonces.
+    expect((await json(`/api/admin/announcements/${quiet.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect((await json(`/api/admin/announcements/${quiet.id}`, { method: 'DELETE', headers: A })).status).toBe(404);
+    expect((await json(`/api/admin/routes/${route.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect(await getAnnouncement(env as any, ann.id)).toBeNull();
   });
 });

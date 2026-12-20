@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
+import { announce, announcementInfo, deleteAnnouncement, getAnnouncement, listUpcoming } from '../lib/announcements';
 import { apkResponse, latestRelease } from '../lib/appRelease';
 import { athleteInfo, updateAthlete } from '../lib/athletes';
 import { requireDevice } from '../lib/auth';
@@ -17,7 +18,7 @@ import {
   sessionSummary,
   type SessionRow,
 } from '../lib/db';
-import { controlSchema, createSessionSchema, deviceMeSchema, pointsSchema, readJson, riderMessageSchema, simulationSchema } from '../lib/schemas';
+import { announcementSchema, controlSchema, createSessionSchema, deviceMeSchema, pointsSchema, readJson, riderMessageSchema, simulationSchema } from '../lib/schemas';
 import { sessionStrava } from '../lib/strava';
 import { announceStart, createLiveSession, refreshOpenSessions, shareUrl, stopActiveSimulation } from '../lib/sessions';
 import { cleanText, fail, publicUrl } from '../lib/util';
@@ -192,6 +193,26 @@ deviceRoutes.post('/sessions/:id/strava', async (c) => {
 deviceRoutes.get('/sessions/:id/export.gpx', async (c) => {
   await ownSession(c, c.req.param('id'));
   return exportSessionGpx(c);
+});
+
+// Sorties annoncées par la personne de ce téléphone (les siennes seulement).
+const myAnnouncements = async (c: Context<AppEnv>) => (await listUpcoming(c.env, { athleteId: c.get('athlete').id })).map(announcementInfo);
+
+deviceRoutes.get('/announcements', async (c) => c.json({ announcements: await myAnnouncements(c) }));
+
+deviceRoutes.post('/announcements', async (c) => {
+  const body = await readJson(c, announcementSchema);
+  const route = await getRoute(c.env, body.routeId);
+  if (!route) fail(404, 'Parcours introuvable.');
+  const a = await announce(c.env, c.get('athlete'), route, body, publicUrl(c.env, c.req.url));
+  return c.json({ announcement: announcementInfo(a), announcements: await myAnnouncements(c) }, 201);
+});
+
+deviceRoutes.delete('/announcements/:id', async (c) => {
+  const a = await getAnnouncement(c.env, c.req.param('id'));
+  if (!a || a.athlete_id !== c.get('athlete').id) fail(404, 'Annonce introuvable.');
+  await deleteAnnouncement(c.env, a.id);
+  return c.json({ announcements: await myAnnouncements(c) });
 });
 
 /** Lance une simulation (cycliste virtuel, temps accéléré) ; refusé pendant une vraie sortie. */

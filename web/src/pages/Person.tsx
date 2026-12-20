@@ -1,14 +1,16 @@
 // Page d'une personne (/p/<slug>) quand elle n'est pas en direct : ses sorties et simulations en replay.
-import { asSport, fmtChrono, fmtDate, fmtKm, fmtPaceOrSpeed, SPORT_INFO, type AthleteInfo, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
+import { asSport, fmtChrono, fmtDate, fmtKm, fmtPaceOrSpeed, SPORT_INFO, type Announcement, type AthleteInfo, type SessionInfo, type SessionSummary } from '@pixel-ride/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorText } from '../lib/api';
 import { personPath, useAthletes } from '../lib/athletes';
 import { linkProps } from '../lib/router';
 import { Footer, TopBar } from './Layout';
+import { Upcoming } from './Upcoming';
 
 interface PersonDetail {
   athlete: AthleteInfo;
   sessions: (SessionInfo & { summary: SessionSummary | null })[];
+  upcoming?: Announcement[];
 }
 
 export function PersonPage({ slug }: { slug: string }) {
@@ -38,6 +40,7 @@ export function PersonPage({ slug }: { slug: string }) {
               <span>{data.athlete.name}</span>
             </h1>
             <p class="wrap">Pas de sortie en direct pour l'instant. Activez les 🔔 ALERTES pour être prévenu du prochain départ.</p>
+            <Upcoming items={data.upcoming ?? []} title={(data.upcoming?.length ?? 0) > 1 ? 'PROCHAINES SORTIES' : 'PROCHAINE SORTIE'} />
             <section class="panel stack">
               <h2>SORTIES ET REPLAYS</h2>
               {data.sessions.length === 0 && <div class="muted">Aucune sortie visible pour l'instant.</div>}

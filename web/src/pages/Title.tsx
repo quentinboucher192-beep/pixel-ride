@@ -10,6 +10,8 @@ import { linkProps, navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
 import { AlertsButton } from '../live/Alerts';
 import { MusicButton, SoundButton } from './Layout';
+import { Upcoming } from './Upcoming';
+import type { Announcement } from '@pixel-ride/shared';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -264,7 +266,7 @@ function PeopleLinks({ athletes }: { athletes: PublicAthlete[] }) {
   );
 }
 
-export function TitleScreen({ athletes = [] }: { athletes?: PublicAthlete[] }) {
+export function TitleScreen({ athletes = [], upcoming = [] }: { athletes?: PublicAthlete[]; upcoming?: Announcement[] }) {
   const start = () => {
     sfx.start();
     navigate('/niveaux');
@@ -293,6 +295,7 @@ export function TitleScreen({ athletes = [] }: { athletes?: PublicAthlete[] }) {
         PRESS START
       </button>
       <p class="muted">Aucun direct en cours. Choisissez un niveau pour voir les parcours et les replays.</p>
+      <Upcoming items={upcoming} showPerson={athletes.length > 1} class="title-upcoming" />
       <PeopleLinks athletes={athletes} />
       <div class="title-sound">
         <AlertsButton />
