@@ -80,6 +80,37 @@ export function flagIcon(color: string, passed: boolean) {
   return pixelIcon(12, 3, (ctx) => drawFlag(ctx, 3, 10, color, passed), [3, 10]);
 }
 
+/** Petit appareil photo pixel (repère d'une photo ou d'une vidéo de la personne). */
+function cameraIcon() {
+  return pixelIcon(
+    11,
+    3,
+    (ctx) => {
+      ctx.fillStyle = C.night;
+      ctx.fillRect(0, 2, 11, 8);
+      ctx.fillRect(3, 0, 5, 3);
+      ctx.fillStyle = C.snow;
+      ctx.fillRect(1, 3, 9, 6);
+      ctx.fillRect(4, 1, 3, 2);
+      ctx.fillStyle = C.night;
+      ctx.fillRect(3, 4, 5, 4);
+      ctx.fillStyle = C.cyan;
+      ctx.fillRect(4, 5, 3, 2);
+      ctx.fillStyle = C.red;
+      ctx.fillRect(8, 3, 1, 1);
+    },
+    [5, 10],
+  );
+}
+
+/** Repère d'une photo ou d'une vidéo sur la carte. */
+export interface MapMedia {
+  id: string;
+  lat: number;
+  lon: number;
+  label: string;
+}
+
 export function routeLatLngs(profile: RouteProfile): L.LatLngExpression[] {
   return profile.simple.map((i) => [profile.lat[i], profile.lon[i]] as [number, number]);
 }
@@ -113,6 +144,9 @@ export interface RealMapProps {
   windView?: WindViewSource;
   /** Classe de vent (dos → face) de chaque point du profil : la trace est alors colorée selon le vent. */
   windClasses?: Uint8Array | null;
+  /** Photos et vidéos placées sur la trace ; un clic (ou Entrée) les ouvre. */
+  media?: MapMedia[];
+  onMediaOpen?: (id: string) => void;
 }
 
 export default function RealMap(props: RealMapProps) {
@@ -130,6 +164,7 @@ export default function RealMap(props: RealMapProps) {
     heading: number | null;
     wind: L.LayerGroup;
     windClasses: Uint8Array | null;
+    photos: Map<string, L.Marker>;
   } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -170,7 +205,21 @@ export default function RealMap(props: RealMapProps) {
     map.on('zoomend', showZoom);
     showZoom();
     const wind = L.layerGroup().addTo(map);
-    const st = { map, base, layerId: p.layer, track, done, rider, flags, follow: true, trackCount: 0, heading: p.heading, wind, windClasses: null as Uint8Array | null };
+    const st = {
+      map,
+      base,
+      layerId: p.layer,
+      track,
+      done,
+      rider,
+      flags,
+      follow: true,
+      trackCount: 0,
+      heading: p.heading,
+      wind,
+      windClasses: null as Uint8Array | null,
+      photos: new Map<string, L.Marker>(),
+    };
     state.current = st;
     const stopFollow = () => {
       if (st.follow) {
@@ -265,6 +314,34 @@ export default function RealMap(props: RealMapProps) {
         f.passed = passed;
       }
     }
+    // Photos : un repère par photo affichée, retiré quand elle ne l'est plus (rembobinage, modération).
+    const want = new Map((p.media ?? []).map((m) => [m.id, m]));
+    for (const [id, marker] of st.photos) {
+      if (!want.has(id)) {
+        marker.remove();
+        st.photos.delete(id);
+      }
+    }
+    for (const m of want.values()) {
+      if (st.photos.has(m.id)) continue;
+      const marker = L.marker([m.lat, m.lon], { icon: cameraIcon(), keyboard: true, zIndexOffset: 500 })
+        .bindTooltip(textEl(m.label))
+        .on('click', () => propsRef.current.onMediaOpen?.(m.id))
+        .addTo(st.map);
+      const elm = marker.getElement();
+      elm?.setAttribute('role', 'button');
+      elm?.setAttribute('aria-label', `${m.label} (ouvrir)`);
+      elm?.setAttribute('data-media-marker', m.id);
+      // Clavier : Entrée ou Espace sur le repère l'ouvre (avant les raccourcis du lecteur).
+      elm?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        propsRef.current.onMediaOpen?.(m.id);
+      });
+      st.photos.set(m.id, marker);
+    }
+    el.current?.setAttribute('data-photos', String(st.photos.size));
     if (p.pos) {
       st.rider.setLatLng([p.pos.lat, p.pos.lon]);
       if (st.heading !== p.heading) {

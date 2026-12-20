@@ -3,6 +3,7 @@ import { fmtClock, type ChatMessage } from '@pixel-ride/shared';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, api, errorText } from '../lib/api';
 import { prefs, setPrefs } from '../lib/prefs';
+import { MediaThumb } from './Media';
 import type { Player } from './player';
 
 const QUICK = ['ALLEZ !', 'COURAGE !', '🔥', 'BIEN JOUÉ'];
@@ -86,16 +87,17 @@ function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string 
   );
 }
 
-function Message({ m, riderName }: { m: ChatMessage; riderName: string }) {
+function Message({ m, riderName, sessionId, onOpenMedia }: { m: ChatMessage; riderName: string; sessionId: string; onOpenMedia?: (m: ChatMessage) => void }) {
   return (
     <div class={`msg${m.fromRider ? ' rider' : ''}`}>
       <span class="who">{m.fromRider ? `★ ${riderName}` : m.author}</span>
       {' : '}
-      <span>{m.text}</span>{' '}
+      <span>{m.text || (m.media ? (m.media.kind === 'video' ? '🎬 vidéo' : '📷 photo') : '')}</span>{' '}
       <span class="meta">
         {fmtClock(m.createdAt)}
         {!m.fromRider && m.deliveredAt && <span class="ok"> ✓ reçu</span>}
       </span>
+      {m.media && onOpenMedia && <MediaThumb class="msg-media" sessionId={sessionId} m={m} riderName={riderName} onOpen={onOpenMedia} />}
     </div>
   );
 }
@@ -104,9 +106,11 @@ export interface ChatProps {
   player: Player;
   enabled: boolean;
   siteKey: string | null;
+  /** Ouvre une photo ou une vidéo de la personne dans la visionneuse. */
+  onOpenMedia?: (m: ChatMessage) => void;
 }
 
-export function Chat({ player, enabled, siteKey }: ChatProps) {
+export function Chat({ player, enabled, siteKey, onOpenMedia }: ChatProps) {
   const [pseudo, setPseudo] = useState(prefs().pseudo);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -204,7 +208,7 @@ export function Chat({ player, enabled, siteKey }: ChatProps) {
         >
           {player.messages.length === 0 && <div class="muted">Aucun message pour l'instant. Encouragez {player.riderName} !</div>}
           {player.messages.map((m) => (
-            <Message key={m.id} m={m} riderName={player.riderName} />
+            <Message key={m.id} m={m} riderName={player.riderName} sessionId={player.session.id} onOpenMedia={onOpenMedia} />
           ))}
         </div>
         {unseen > 0 && (

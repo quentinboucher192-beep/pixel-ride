@@ -137,6 +137,8 @@ export class Player {
   controls: ControlEvent[] = [];
   weather: Weather[] = [];
   messages: ChatMessage[] = [];
+  /** Photos et vidéos de la personne, dans l'ordre des prises de vue (carte, galerie, replay). */
+  media: ChatMessage[] = [];
   passes: CheckpointPass[] = [];
   toasts: Toast[] = [];
   private timeline: TimelineBuilder;
@@ -362,7 +364,24 @@ export class Player {
     ]);
     const p = new Player(data, track);
     if (p.isLive) p.connect();
+    void p.loadMedia();
     return p;
+  }
+
+  /** Photos et vidéos déjà envoyées (une erreur n'empêche pas de suivre la sortie). */
+  private async loadMedia() {
+    try {
+      const r = await api<{ media: ChatMessage[] }>(`/api/sessions/${encodeURIComponent(this.session.id)}/media`);
+      for (const m of r.media) this.addMedia(m);
+      this.emit();
+    } catch {
+      /* pas de photos */
+    }
+  }
+
+  private addMedia(m: ChatMessage) {
+    if (!m.media || this.media.some((x) => x.id === m.id)) return;
+    this.media = [...this.media, m].sort((a, b) => a.media!.t - b.media!.t);
   }
 
   // ---------- abonnement ----------
@@ -549,6 +568,7 @@ export class Player {
         this.status = ev.session.status;
         if (ev.weather) this.addWeather(ev.weather, false);
         this.messages = mergeMessages([], ev.messages);
+        for (const m of ev.messages) this.addMedia(m);
         const last = this.points.length ? this.points[this.points.length - 1].t : 0;
         if (ev.lastT > last) void this.catchUp();
         break;
@@ -615,7 +635,11 @@ export class Player {
         break;
       case 'message':
         this.messages = mergeMessages(this.messages, [ev.message]);
-        if (ev.message.fromRider) this.toast(`${this.riderName} : ${ev.message.text}`, 'msg');
+        if (ev.message.media) {
+          this.addMedia(ev.message);
+          const what = ev.message.media.kind === 'video' ? 'une vidéo' : 'une photo';
+          this.toast(`📷 ${this.riderName} envoie ${what}${ev.message.text ? ` : ${ev.message.text}` : ''}`, 'msg');
+        } else if (ev.message.fromRider) this.toast(`${this.riderName} : ${ev.message.text}`, 'msg');
         sfx.message();
         break;
       case 'message_delivered':
@@ -623,6 +647,7 @@ export class Player {
         break;
       case 'message_hidden':
         this.messages = this.messages.filter((m) => m.id !== ev.id);
+        this.media = this.media.filter((m) => m.id !== ev.id);
         break;
       case 'finished':
         this.status = ev.status;

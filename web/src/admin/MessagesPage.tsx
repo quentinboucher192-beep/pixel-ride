@@ -1,5 +1,6 @@
 // Modération : masquer, supprimer, bloquer un pseudo ou une IP (hachée).
 import { fmtDate, fmtClock, type ChatMessage } from '@pixel-ride/shared';
+import { fmtVideoLength } from '../live/Media';
 import { useState } from 'preact/hooks';
 import { adminApi, useAction, useLoad } from './ui';
 
@@ -69,7 +70,23 @@ export function MessagesPage() {
                   {fmtClock(m.createdAt)}
                 </td>
                 <td>{m.fromRider ? '★ sportif' : m.author}</td>
-                <td>{m.text}</td>
+                <td>
+                  {m.text}
+                  {m.media && (
+                    <a
+                      class="admin-media"
+                      href={`/api/sessions/${m.sessionId}/media/${m.id}`}
+                      target="_blank"
+                      rel="noopener"
+                      aria-label={`Ouvrir la ${m.media.kind === 'video' ? 'vidéo' : 'photo'}`}
+                    >
+                      {(m.media.kind === 'photo' || m.media.poster) && (
+                        <img src={`/api/sessions/${m.sessionId}/media/${m.id}${m.media.kind === 'photo' ? '' : '/poster'}`} alt="" loading="lazy" />
+                      )}
+                      <span>{m.media.kind === 'video' ? `🎬 VIDÉO ${fmtVideoLength(m.media.durS ?? 0)}` : '📷 PHOTO'}</span>
+                    </a>
+                  )}
+                </td>
                 <td class="nowrap">
                   {m.hidden ? 'masqué' : 'visible'}
                   <br />
@@ -90,7 +107,7 @@ export function MessagesPage() {
                       class="btn small danger"
                       disabled={act.busy}
                       onClick={async () => {
-                        if (!confirm('Supprimer définitivement ce message ?')) return;
+                        if (!confirm(m.media ? 'Supprimer définitivement ce message et son fichier (photo ou vidéo) ?' : 'Supprimer définitivement ce message ?')) return;
                         if (await act.run(() => adminApi(`/messages/${m.id}`, { method: 'DELETE' }))) void reload();
                       }}
                     >

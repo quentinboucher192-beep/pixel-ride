@@ -10,6 +10,7 @@ import {
   LiveEngine,
   planRide,
   type ChatMessage,
+  type MessageMedia,
   type Checkpoint,
   type ControlAction,
   type ControlEvent,
@@ -29,6 +30,7 @@ import {
 } from '@pixel-ride/shared';
 import type { Env } from '../env';
 import { getSession, loadProfile, recentMessages, undeliveredMessages } from '../lib/db';
+import { POSITION_WINDOW_MS, positionAt, type TracePoint } from '../lib/media';
 import { notifyRide } from '../lib/push';
 import { fetchWeather } from '../lib/openmeteo';
 import { runStravaJob, type StravaJob } from '../lib/strava';
@@ -55,6 +57,12 @@ export interface LiveConfig {
   settings: Settings;
   checkpoints: Checkpoint[];
   segments: Segment[];
+}
+
+/** Photo ou vidéo rangée, montrée aux spectateurs à visibleAt (différé de diffusion). */
+interface PendingMedia {
+  visibleAt: number;
+  message: ChatMessage;
 }
 
 interface LiveState {
@@ -370,6 +378,7 @@ export class LiveSession extends DurableObject<Env> {
 
   /** Diffuse aux spectateurs ce qui est devenu public (délai de diffusion éventuel). */
   private release(now: number) {
+    this.releaseMedia(now);
     const cutoff = this.cutoff(now);
     const pts = this.sql
       .exec<PointRow>('SELECT * FROM points WHERE t > ? AND t <= ? ORDER BY t', this.st.releasedPointT, cutoff)
@@ -615,6 +624,8 @@ export class LiveSession extends DurableObject<Env> {
     const meta = this.meta!;
     const now = Date.now();
     this.release(Infinity);
+    // Fin du différé : les photos encore en attente deviennent visibles (comme les derniers points).
+    await this.env.DB.prepare('UPDATE messages SET visible_at = ? WHERE session_id = ? AND visible_at > ?').bind(now, meta.id, now).run();
     const summary = await this.summary();
     const rows = this.sql.exec<PointRow>('SELECT * FROM points ORDER BY t').toArray();
     const controls: ControlEvent[] = this.sql
@@ -713,6 +724,52 @@ export class LiveSession extends DurableObject<Env> {
     return { message };
   }
 
+  /**
+   * Photo ou vidéo de la personne (fichier déjà rangé dans R2) : placée sur la trace à l'heure de la
+   * prise de vue (rien dans une zone de confidentialité), puis montrée aux spectateurs quand le différé
+   * de diffusion a passé cette heure.
+   */
+  async postMedia(input: { id: string; author: string; text: string; media: Omit<MessageMedia, 'lat' | 'lon'> }): Promise<{ message: ChatMessage } | RpcError> {
+    if (!(await this.ensureLoaded()) || !this.meta) return NOT_LIVE;
+    const now = Date.now();
+    const t = input.media.t;
+    const near = this.sql
+      .exec<{ t: number; lat: number; lon: number; hidden: number }>(
+        'SELECT t, lat, lon, hidden FROM points WHERE t BETWEEN ? AND ? ORDER BY ABS(t - ?) LIMIT 1',
+        t - POSITION_WINDOW_MS,
+        t + POSITION_WINDOW_MS,
+        t,
+      )
+      .toArray()
+      .map((p): TracePoint => ({ t: p.t, lat: p.lat, lon: p.lon, hidden: !!p.hidden }));
+    const pos = positionAt(near, t);
+    const media: MessageMedia = { ...input.media, ...(pos ?? {}) };
+    const message: ChatMessage = { id: input.id, author: input.author, text: input.text, fromRider: true, createdAt: now, deliveredAt: now, media };
+    const delayMs = this.meta.sim ? 0 : Math.max(0, this.config.settings.broadcastDelayMin) * 60_000;
+    const visibleAt = Math.max(now, t + delayMs);
+    await this.env.DB.prepare(
+      'INSERT INTO messages (id, session_id, author, text, from_rider, created_at, delivered_at, ip_hash, media, visible_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)',
+    )
+      .bind(message.id, this.meta.id, message.author, message.text, now, now, '', JSON.stringify(media), visibleAt)
+      .run();
+    if (visibleAt <= now) this.broadcast({ type: 'message', message });
+    else this.kvSet('media_pending', [...(this.kvGet<PendingMedia[]>('media_pending') ?? []), { visibleAt, message }]);
+    return { message };
+  }
+
+  /** Photos en attente du différé de diffusion : envoyées aux spectateurs quand leur heure est passée. */
+  private releaseMedia(now: number) {
+    const pending = this.kvGet<PendingMedia[]>('media_pending');
+    if (!pending?.length) return;
+    const due = pending.filter((p) => p.visibleAt <= now);
+    if (!due.length) return;
+    this.kvSet(
+      'media_pending',
+      pending.filter((p) => p.visibleAt > now),
+    );
+    for (const p of due) this.broadcast({ type: 'message', message: p.message });
+  }
+
   /** Accusé de réception d'un message par l'appareil. */
   async ack(messageId: string): Promise<{ ok: boolean; deliveredAt: number | null }> {
     const loaded = await this.ensureLoaded();
@@ -731,7 +788,14 @@ export class LiveSession extends DurableObject<Env> {
   }
 
   async hideMessage(messageId: string): Promise<void> {
-    if (await this.ensureLoaded()) this.broadcast({ type: 'message_hidden', id: messageId });
+    if (!(await this.ensureLoaded())) return;
+    const pending = this.kvGet<PendingMedia[]>('media_pending');
+    if (pending?.some((p) => p.message.id === messageId))
+      this.kvSet(
+        'media_pending',
+        pending.filter((p) => p.message.id !== messageId),
+      );
+    this.broadcast({ type: 'message_hidden', id: messageId });
   }
 
   async track(from: number, role: 'viewer' | 'admin'): Promise<Omit<TrackResponse, 'session'> | RpcError> {

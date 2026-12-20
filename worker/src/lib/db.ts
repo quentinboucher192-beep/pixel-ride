@@ -4,6 +4,7 @@ import {
   decodeProfile,
   difficultyStars,
   type ChatMessage,
+  type MessageMedia,
   type Checkpoint,
   type CheckpointKind,
   type CompactProfile,
@@ -293,10 +294,12 @@ interface MessageRow {
   delivered_at: number | null;
   hidden: number;
   ip_hash: string;
+  media: string | null;
+  visible_at: number | null;
 }
 
 export function messageFromRow(r: MessageRow): ChatMessage {
-  return {
+  const m: ChatMessage = {
     id: r.id,
     author: r.author,
     text: r.text,
@@ -304,15 +307,34 @@ export function messageFromRow(r: MessageRow): ChatMessage {
     createdAt: r.created_at,
     deliveredAt: r.delivered_at,
   };
+  if (r.media) m.media = JSON.parse(r.media) as MessageMedia;
+  return m;
 }
 
-export async function recentMessages(env: Env, sessionId: string, limit = 50): Promise<ChatMessage[]> {
+/** Messages vus par les spectateurs (une photo n'apparaît qu'après le différé de diffusion). */
+export async function recentMessages(env: Env, sessionId: string, limit = 50, now = Date.now()): Promise<ChatMessage[]> {
   const { results } = await env.DB.prepare(
-    'SELECT * FROM messages WHERE session_id = ? AND hidden = 0 ORDER BY created_at DESC LIMIT ?',
+    'SELECT * FROM messages WHERE session_id = ? AND hidden = 0 AND (visible_at IS NULL OR visible_at <= ?) ORDER BY created_at DESC LIMIT ?',
   )
-    .bind(sessionId, limit)
+    .bind(sessionId, now, limit)
     .all<MessageRow>();
   return results.reverse().map(messageFromRow);
+}
+
+/** Photos et vidéos d'une sortie, dans l'ordre des prises de vue (l'admin voit aussi celles en attente). */
+export async function sessionMedia(env: Env, sessionId: string, admin: boolean, now = Date.now()): Promise<ChatMessage[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM messages WHERE session_id = ? AND media IS NOT NULL ${admin ? '' : 'AND hidden = 0 AND (visible_at IS NULL OR visible_at <= ?)'} ORDER BY created_at LIMIT 200`,
+  )
+    .bind(...(admin ? [sessionId] : [sessionId, now]))
+    .all<MessageRow>();
+  return results.map(messageFromRow).sort((a, b) => a.media!.t - b.media!.t);
+}
+
+/** Message avec fichier (photo, vidéo) d'une sortie, pour servir le fichier. */
+export async function mediaMessage(env: Env, sessionId: string, id: string): Promise<(ChatMessage & { hidden: boolean; visibleAt: number | null }) | null> {
+  const r = await env.DB.prepare('SELECT * FROM messages WHERE id = ? AND session_id = ? AND media IS NOT NULL').bind(id, sessionId).first<MessageRow>();
+  return r ? { ...messageFromRow(r), hidden: !!r.hidden, visibleAt: r.visible_at } : null;
 }
 
 export async function undeliveredMessages(env: Env, sessionId: string): Promise<ChatMessage[]> {

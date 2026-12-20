@@ -32,7 +32,10 @@ import {
   sessionSummary,
   type RouteRow,
   type SessionRow,
+  mediaMessage,
+  sessionMedia,
 } from '../lib/db';
+import { mediaKey, parseRange, posterKey } from '../lib/media';
 import { fetchWindField } from '../lib/openmeteo';
 import { claimPairing } from '../lib/pairing';
 import { messageSchema, pairClaimSchema, readJson } from '../lib/schemas';
@@ -283,6 +286,54 @@ publicRoutes.get('/sessions/:id/track', async (c) => {
   const track = from > 0 ? encodeTrack(decodeTrack(data.track).filter((p) => p.t > from)) : data.track;
   return c.json({ session: sessionInfo(s), track, controls: data.controls, weather: data.weather });
 });
+
+/** Photos et vidéos d'une sortie (direct ou replay), dans l'ordre des prises de vue. */
+publicRoutes.get('/sessions/:id/media', async (c) => {
+  const s = await getSession(c.env, c.req.param('id'));
+  if (!s) fail(404, 'Sortie introuvable.');
+  const access = await canSee(c, s, await getSettings(c.env));
+  if (!access.ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  return c.json({ media: await sessionMedia(c.env, s.id, access.admin) });
+});
+
+/** Fichier d'une photo ou d'une vidéo (plages d'octets pour la lecture des vidéos), ou image d'attente. */
+async function serveMedia(c: Context<AppEnv>, poster: boolean) {
+  const s = await getSession(c.env, c.req.param('id')!);
+  if (!s) fail(404, 'Sortie introuvable.');
+  const access = await canSee(c, s, await getSettings(c.env));
+  if (!access.ok) fail(403, "Ce direct est privé : il faut le lien d'invitation.");
+  const m = await mediaMessage(c.env, s.id, c.req.param('mid')!);
+  if (!m?.media || (!access.admin && (m.hidden || (m.visibleAt ?? 0) > Date.now())) || (poster && !m.media.poster)) fail(404, 'Photo introuvable.');
+  const key = poster ? posterKey(s.id, m.id) : mediaKey(s.id, m.id, m.media.kind);
+  const range = parseRange(c.req.header('Range'));
+  let obj: R2ObjectBody | null;
+  try {
+    obj = await c.env.BUCKET.get(key, range ? { range } : undefined);
+  } catch {
+    return new Response('Plage invalide', { status: 416 });
+  }
+  if (!obj) fail(404, 'Fichier introuvable.');
+  const headers = new Headers({
+    'Content-Type': poster || m.media.kind === 'photo' ? 'image/jpeg' : 'video/mp4',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+    ETag: obj.httpEtag,
+  });
+  if (!range) {
+    headers.set('Content-Length', String(obj.size));
+    return new Response(obj.body, { headers });
+  }
+  const r = obj.range as { offset?: number; length?: number; suffix?: number } | undefined;
+  const offset = r?.suffix != null ? Math.max(0, obj.size - r.suffix) : (r?.offset ?? 0);
+  const length = r?.suffix != null ? obj.size - offset : (r?.length ?? obj.size - offset);
+  headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${obj.size}`);
+  headers.set('Content-Length', String(length));
+  return new Response(obj.body, { status: 206, headers });
+}
+
+publicRoutes.get('/sessions/:id/media/:mid', (c) => serveMedia(c, false));
+publicRoutes.get('/sessions/:id/media/:mid/poster', (c) => serveMedia(c, true));
 
 publicRoutes.get('/live/:id/ws', async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') fail(426, 'Connexion WebSocket attendue.');

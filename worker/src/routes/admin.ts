@@ -12,6 +12,7 @@ import {
   segmentStats,
   toCompactPoints,
   type RouteProfile,
+  type MessageMedia,
 } from '@pixel-ride/shared';
 import { Hono, type Context } from 'hono';
 import type { Settings } from '@pixel-ride/shared';
@@ -86,6 +87,7 @@ import {
 } from '../lib/schemas';
 import { announce, announcementInfo, deleteAnnouncement, getAnnouncement, listUpcoming } from '../lib/announcements';
 import { createPairing } from '../lib/pairing';
+import { deleteMediaFiles } from '../lib/media';
 import { apkResponse, latestRelease } from '../lib/appRelease';
 import { climbsKey, MAX_CLIMBS_BYTES, parseClimbsBody, type SavedClimbs } from '../lib/climbs';
 import { fetchRouteForecast } from '../lib/openmeteo';
@@ -673,6 +675,9 @@ adminRoutes.patch('/messages/:id', async (c) => {
 adminRoutes.delete('/messages/:id', async (c) => {
   const id = c.req.param('id');
   const sessionId = await messageSession(c.env, id);
+  // Photo ou vidéo : ses fichiers partent avec le message.
+  const row = await c.env.DB.prepare('SELECT media FROM messages WHERE id = ?').bind(id).first<{ media: string | null }>();
+  if (row?.media) await deleteMediaFiles(c.env, sessionId, id, JSON.parse(row.media) as MessageMedia);
   await c.env.DB.prepare('DELETE FROM messages WHERE id = ?').bind(id).run();
   await liveStub(c.env, sessionId).hideMessage(id);
   return c.json({ ok: true });

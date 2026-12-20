@@ -9,6 +9,7 @@ import { BADGES, OG_W, renderOgScene, textWidth } from '../src/lib/ogimage';
 import { announcementPush, collectDueReminders, eveReminderAt, getAnnouncement } from '../src/lib/announcements';
 import { fetchRouteForecast } from '../src/lib/openmeteo';
 import { pageMeta, rewritePage, type PageMeta } from '../src/routes/pages';
+import { contains, fakeJpeg, fakeMp4 } from './mediaFixtures';
 
 const BASE = 'https://velo.test';
 const DEVICE = { Authorization: 'Bearer jeton-appareil-de-test' };
@@ -1754,5 +1755,113 @@ describe('sorties annoncées', () => {
     expect((await json(`/api/admin/announcements/${quiet.id}`, { method: 'DELETE', headers: A })).status).toBe(404);
     expect((await json(`/api/admin/routes/${route.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
     expect(await getAnnouncement(env as any, ann.id)).toBeNull();
+  });
+});
+
+describe('photos et vidéos de la sortie', () => {
+  const upload = (sessionId: string, file: Uint8Array, name: string, extra: Record<string, string | File> = {}, headers: Record<string, string> = DEVICE) => {
+    const fd = new FormData();
+    fd.append('file', new File([file], name));
+    for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+    return json(`/api/device/sessions/${sessionId}/media`, { method: 'POST', body: fd, headers });
+  };
+  const bytesOf = async (r: Response) => new Uint8Array(await r.arrayBuffer());
+
+  it('envoi depuis le téléphone : nettoyées, placées sur la trace, diffusées, modérées, supprimées', async () => {
+    const cookie = await editorAdminCookie();
+    const A = adminHeaders(cookie);
+    const route = (await createRoute(cookie)).body.route;
+    const zone = { name: 'Maison', lat: ROUTE[0].lat, lon: ROUTE[0].lon, radiusM: 500 };
+    await json('/api/admin/settings', { method: 'PUT', headers: A, json: { visibility: 'public', broadcastDelayMin: 0, privacyZones: [zone] } });
+    const sessionId = (await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } })).body.session.id;
+    const pts = ride(ROUTE, 6, Date.now() - 20 * 60_000, 0, 1500);
+    await sendPoints(sessionId, pts);
+    const viewer = await openWs(`/api/live/${sessionId}/ws`);
+    await viewer.waitFor((m) => m.type === 'snapshot');
+
+    // Photo hors zone : placée sur la trace à l'heure de la prise de vue, métadonnées retirées.
+    const at = pts[200];
+    const photo = await upload(sessionId, fakeJpeg(1600, 1200), 'photo.jpg', { t: String(at.t), caption: '  Le col !  ' });
+    expect(photo.status).toBe(201);
+    expect(photo.body.message).toMatchObject({ text: 'Le col !', fromRider: true, media: { kind: 'photo', w: 1600, h: 1200, t: at.t } });
+    expect(photo.body.message.media.lat).toBeCloseTo(at.lat, 4);
+    expect(photo.body.message.media.lon).toBeCloseTo(at.lon, 4);
+    const pushed = await viewer.waitFor((m) => m.type === 'message' && m.message.id === photo.body.message.id);
+    expect(pushed.message.media.kind).toBe('photo');
+    const file = await api(`/api/sessions/${sessionId}/media/${photo.body.message.id}`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(file.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    const served = await bytesOf(file);
+    expect(contains(served, 'GPSLatitude')).toBe(false);
+    expect(served.length).toBe(photo.body.message.media.bytes);
+    const part = await api(`/api/sessions/${sessionId}/media/${photo.body.message.id}`, { headers: { Range: 'bytes=0-9' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('Content-Range')).toBe(`bytes 0-9/${served.length}`);
+    expect((await bytesOf(part)).length).toBe(10);
+
+    // Dans la zone de confidentialité : aucune position.
+    const home = await upload(sessionId, fakeJpeg(800, 600), 'maison.jpg', { t: String(pts[10].t) });
+    expect(home.status).toBe(201);
+    expect(home.body.message.media.lat).toBeUndefined();
+
+    // Vidéo tournée (téléphone tenu droit) avec son image d'attente ; lieu retiré du MP4.
+    const video = await upload(sessionId, fakeMp4(1920, 1080, 8, true), 'clip.mp4', { t: String(pts[240].t), poster: new File([fakeJpeg(320, 180)], 'p.jpg') });
+    expect(video.status).toBe(201);
+    expect(video.body.message.media).toMatchObject({ kind: 'video', w: 1080, h: 1920, durS: 8, poster: true });
+    const clip = await api(`/api/sessions/${sessionId}/media/${video.body.message.id}`);
+    expect(clip.headers.get('Content-Type')).toBe('video/mp4');
+    expect(contains(await bytesOf(clip), '+45.1234')).toBe(false);
+    expect((await api(`/api/sessions/${sessionId}/media/${video.body.message.id}/poster`)).status).toBe(200);
+    expect((await api(`/api/sessions/${sessionId}/media/${photo.body.message.id}/poster`)).status).toBe(404);
+
+    // Refus : autre format, vidéo trop longue, heure hors sortie, simulation, téléphone d'une autre personne.
+    expect((await upload(sessionId, new TextEncoder().encode('<svg onload=alert(1)>'), 'x.svg')).status).toBe(415);
+    expect((await upload(sessionId, fakeMp4(1280, 720, 120), 'long.mp4')).status).toBe(400);
+    expect((await upload(sessionId, fakeJpeg(10, 10), 'vieux.jpg', { t: String(Date.now() - 3 * 86_400_000) })).status).toBe(400);
+    const other = (await json('/api/admin/athletes', { method: 'POST', headers: A, json: { name: 'Autre Photo' } })).body.athlete;
+    const code = (await json('/api/admin/device/pairing', { method: 'POST', headers: A, json: { athleteId: other.id } })).body.code;
+    const token = (await json('/api/pair', { method: 'POST', json: { code } })).body.token;
+    expect((await upload(sessionId, fakeJpeg(10, 10), 'a.jpg', {}, { Authorization: `Bearer ${token}` })).status).toBe(404);
+
+    // Liste (direct et replay), dans l'ordre des prises de vue.
+    const list = await json(`/api/sessions/${sessionId}/media`);
+    expect(list.body.media.map((m: Json) => m.id)).toEqual([home.body.message.id, photo.body.message.id, video.body.message.id]);
+
+    // Modération : masquée → plus servie ni listée (l'admin la voit encore).
+    await json(`/api/admin/messages/${home.body.message.id}`, { method: 'PATCH', headers: A, json: { hidden: true } });
+    expect((await api(`/api/sessions/${sessionId}/media/${home.body.message.id}`)).status).toBe(404);
+    expect((await api(`/api/sessions/${sessionId}/media/${home.body.message.id}`, { headers: { Cookie: cookie } })).status).toBe(200);
+    expect((await json(`/api/sessions/${sessionId}/media`)).body.media).toHaveLength(2);
+    // Le téléphone supprime sa vidéo : fichiers effacés, retirée du direct.
+    expect((await json(`/api/device/media/${video.body.message.id}`, { method: 'DELETE', headers: DEVICE })).status).toBe(200);
+    await viewer.waitFor((m) => m.type === 'message_hidden' && m.id === video.body.message.id);
+    expect((await api(`/api/sessions/${sessionId}/media/${video.body.message.id}`, { headers: { Cookie: cookie } })).status).toBe(404);
+    expect(await (env as any).BUCKET.get(`sessions/${sessionId}/media/${video.body.message.id}.mp4`)).toBeNull();
+    // L'admin supprime une photo : son fichier part aussi.
+    expect((await json(`/api/admin/messages/${home.body.message.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect(await (env as any).BUCKET.get(`sessions/${sessionId}/media/${home.body.message.id}.jpg`)).toBeNull();
+
+    // Différé de diffusion : la photo attend que les spectateurs aient rattrapé son heure.
+    await json('/api/admin/settings', { method: 'PUT', headers: A, json: { broadcastDelayMin: 10 } });
+    const late = await upload(sessionId, fakeJpeg(640, 480), 'direct.jpg');
+    expect(late.status).toBe(201);
+    expect((await json(`/api/sessions/${sessionId}/media`)).body.media.map((m: Json) => m.id)).not.toContain(late.body.message.id);
+    expect((await api(`/api/sessions/${sessionId}/media/${late.body.message.id}`)).status).toBe(404);
+    expect((await json(`/api/sessions/${sessionId}/media`, { headers: { Cookie: cookie } })).body.media.map((m: Json) => m.id)).toContain(late.body.message.id);
+    // Fin de la sortie : tout devient visible ; une photo envoyée après coup est placée sur la trace archivée.
+    await json(`/api/device/sessions/${sessionId}/stop`, { method: 'POST', headers: DEVICE });
+    expect((await json(`/api/sessions/${sessionId}/media`)).body.media.map((m: Json) => m.id)).toContain(late.body.message.id);
+    const after = await upload(sessionId, fakeJpeg(640, 480), 'apres.jpg', { t: String(pts[100].t) });
+    expect(after.status).toBe(201);
+    expect(after.body.message.media.lat).toBeCloseTo(pts[100].lat, 4);
+    const inZone = await upload(sessionId, fakeJpeg(640, 480), 'apres-maison.jpg', { t: String(pts[5].t) });
+    expect(inZone.body.message.media.lat).toBeUndefined();
+
+    // Suppression du parcours : sorties et fichiers effacés.
+    await json('/api/admin/settings', { method: 'PUT', headers: A, json: { broadcastDelayMin: 0, privacyZones: [] } });
+    expect((await json(`/api/admin/routes/${route.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
+    expect(await (env as any).BUCKET.get(`sessions/${sessionId}/media/${photo.body.message.id}.jpg`)).toBeNull();
+    expect((await json(`/api/admin/athletes/${other.id}`, { method: 'DELETE', headers: A })).status).toBe(200);
   });
 });

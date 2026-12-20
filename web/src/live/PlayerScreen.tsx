@@ -1,5 +1,5 @@
 // Écran du lecteur : direct (prise de focus du site) ou replay d'une sortie terminée.
-import { fmtAgo, fmtDate, fmtDuration, isClimbKind, nearestHour, routeWindClasses, simSpeedLabel, SPORT_INFO, uniformField, type WindField } from '@pixel-ride/shared';
+import { fmtAgo, fmtDate, type ChatMessage, fmtDuration, isClimbKind, nearestHour, routeWindClasses, simSpeedLabel, SPORT_INFO, uniformField, type WindField } from '@pixel-ride/shared';
 import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, errorText } from '../lib/api';
@@ -11,6 +11,7 @@ import { AlertsButton } from './Alerts';
 import { broadcastSimulation, nearestSimFactor } from '../lib/simlive';
 import type { ZoomControls } from './canvas';
 import { Chat } from './Chat';
+import { MediaGallery, MediaViewer, mediaLabel } from './Media';
 import { Hud } from './Hud';
 import { Player, virtualName } from './player';
 import { ProfileView } from './ProfileView';
@@ -99,6 +100,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   const prefs = usePrefs();
   const now = useNow(1000);
   const [share, setShare] = useState(false);
+  const [openMedia, setOpenMedia] = useState<ChatMessage | null>(null);
   const [follow, setFollow] = useState(true);
   const [RealMap, setRealMap] = useState<FunctionComponent<RealMapProps> | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -226,6 +228,17 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
   const windTitle = gridField
     ? 'Flux de vent réels (prévisions Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)'
     : 'Vent mesuré à sa position (Open-Meteo), couleur selon la force ; trace colorée : de dos en bleu, de face en rouge (V)';
+  // Repères 📷 de la carte : toutes les photos en direct, celles déjà prises à l'instant affiché en replay.
+  const mapMedia = useMemo(
+    () =>
+      player.media
+        .filter((m) => m.media!.lat != null && m.media!.lon != null && (live || m.media!.t <= view.t))
+        .map((m) => ({ id: m.id, lat: m.media!.lat!, lon: m.media!.lon!, label: mediaLabel(m, player.riderName) })),
+    [player.media, live, live ? 0 : Math.floor(view.t / 5000)],
+  );
+  const openMediaId = (id: string) => setOpenMedia(player.media.find((m) => m.id === id) ?? null);
+  const viewerItem = openMedia && player.media.find((m) => m.id === openMedia.id);
+
   const commonViewProps = {
     profile: player.profile,
     checkpoints: player.checkpoints,
@@ -294,7 +307,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           <div class="stage" data-view={prefs.view}>
             {prefs.view === 'map' ? (
               RealMap ? (
-                <RealMap {...commonViewProps} layer={prefs.layer} retro={prefs.retroMap} />
+                <RealMap {...commonViewProps} layer={prefs.layer} retro={prefs.retroMap} media={mapMedia} onMediaOpen={openMediaId} />
               ) : (
                 <div class="title-screen" style={{ minHeight: '100%' }}>
                   <div class="title small">{mapError ?? 'CHARGEMENT DE LA CARTE…'}</div>
@@ -454,7 +467,7 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
           {live && liveRun && !player.isSim && !player.connected && <div class="warn-box">Connexion au direct perdue, reconnexion…</div>}
           {player.isSim && <SimPanel player={player} />}
           {player.isLive && !player.isSim ? (
-            <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} />
+            <Chat player={player} enabled={props.messagesEnabled} siteKey={props.turnstileSiteKey} onOpenMedia={setOpenMedia} />
           ) : (
             player.summary && (
               <div class="panel stack">
@@ -465,9 +478,21 @@ function PlayerView(props: PlayerScreenProps & { player: Player }) {
               </div>
             )
           )}
+          {!player.isSim && <MediaGallery sessionId={player.session.id} items={player.media} riderName={player.riderName} onOpen={setOpenMedia} />}
         </div>
       </div>
 
+      {viewerItem && (
+        <MediaViewer
+          sessionId={player.session.id}
+          items={player.media}
+          current={viewerItem}
+          riderName={player.riderName}
+          onChange={setOpenMedia}
+          onClose={() => setOpenMedia(null)}
+          onSeek={(t) => player.seek(t)}
+        />
+      )}
       {share && props.shareUrl && <ShareModal url={props.shareUrl} title={`Que des watts — ${player.route.name}`} onClose={() => setShare(false)} />}
     </div>
   );

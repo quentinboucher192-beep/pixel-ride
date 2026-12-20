@@ -320,6 +320,31 @@ export interface ChatMessage {
   fromRider: boolean;
   createdAt: number;
   deliveredAt: number | null;
+  /** Photo ou vidéo envoyée par la personne pendant la sortie (texte = légende). */
+  media?: MessageMedia;
+}
+
+/**
+ * Photo ou courte vidéo d'une sortie. Fichier : /api/sessions/<sortie>/media/<message>, image
+ * d'attente d'une vidéo : …/poster (mêmes droits que la sortie, jeton « k » d'un direct privé).
+ * Les métadonnées des fichiers (position GPS, appareil) sont retirées par le serveur.
+ */
+export interface MessageMedia {
+  kind: 'photo' | 'video';
+  /** Dimensions affichées (rotation de la vidéo comprise). */
+  w: number;
+  h: number;
+  /** Durée d'une vidéo (s). */
+  durS?: number;
+  /** Heure de la prise de vue (ms). */
+  t: number;
+  /** Position sur la trace à cette heure (absente hors trace ou dans une zone de confidentialité). */
+  lat?: number;
+  lon?: number;
+  /** Image d'attente d'une vidéo. */
+  poster?: boolean;
+  /** Taille du fichier (octets). */
+  bytes: number;
 }
 
 export type SessionStatus = 'live' | 'paused' | 'finished' | 'aborted';

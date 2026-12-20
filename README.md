@@ -129,6 +129,11 @@ Suivi en direct d'une sortie vélo sur un parcours GPX, façon jeu vidéo rétro
   leur ordinateur au départ, à l'arrivée et quand le cycliste leur écrit depuis l'application
   (🔔 NOTIFIER LES AMIS) ou l'admin (PERSONNES → ALERTES). Chacun choisit qui suivre. Sans compte ni appli ; sur iPhone, depuis
   l'icône ajoutée à l'écran d'accueil. Voir [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+- **Photos et vidéos pendant la sortie** (bouton 📷 de l'application) : une photo réduite ou une
+  courte vidéo, sans métadonnées (le serveur retire la position GPS et l'appareil des fichiers).
+  Elles s'affichent dans les messages du direct, en visionneuse, sur la carte (repère 📷 à l'endroit
+  de la prise de vue, sauf dans une zone de confidentialité) et dans le replay (galerie, « VOIR CE
+  MOMENT »).
 - **Sorties annoncées** (admin : panneau « ANNONCER UNE SORTIE » de l'éditeur d'un parcours ; ou
   l'application) : « samedi à 9 h, tel parcours », avec un mot facultatif. L'annonce est visible de tous
   sur l'accueil, la page de la personne et celle du parcours, avec un compte à rebours, jusqu'au départ.

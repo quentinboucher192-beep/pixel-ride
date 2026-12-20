@@ -24,12 +24,18 @@ export function demoGpx(): string {
   return buildGpx('Boucle e2e', pts);
 }
 
+/** Cookie admin déjà obtenu : la connexion est limitée à 10 essais par minute et par adresse. */
+const loginCache = new Map<string, string>();
+
 /** Connexion admin ; renvoie le cookie (marqué Secure, donc envoyé à la main en http local). */
 export async function adminLogin(request: APIRequestContext, baseURL: string): Promise<string> {
+  const known = loginCache.get(baseURL);
+  if (known) return known;
   const res = await request.post('/api/admin/login', { data: { password: ADMIN_PASSWORD }, headers: { Origin: baseURL } });
   if (!res.ok()) throw new Error(`login ${res.status()}`);
-  const cookie = res.headersArray().find((h) => h.name.toLowerCase() === 'set-cookie')?.value ?? '';
-  return cookie.split(';')[0];
+  const cookie = (res.headersArray().find((h) => h.name.toLowerCase() === 'set-cookie')?.value ?? '').split(';')[0];
+  loginCache.set(baseURL, cookie);
+  return cookie;
 }
 
 export async function createRoute(request: APIRequestContext, baseURL: string, cookie: string): Promise<string> {

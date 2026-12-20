@@ -83,6 +83,28 @@ Au plus 10 annonces à venir par personne ; de 5 minutes à 60 jours à l'avance
   "createdAt": 1781000000000, "deliveredAt": null }
 ```
 
+### Photos et vidéos (`ChatMessage.media`)
+
+Une photo ou une courte vidéo envoyée par la personne pendant sa sortie est un message de la
+personne (`fromRider: true`, `text` = légende) qui porte `media` :
+
+```json
+{ "kind": "photo", "w": 1600, "h": 1200, "t": 1781000000000, "lat": 45.12345, "lon": 5.6789, "bytes": 412345 }
+{ "kind": "video", "w": 1080, "h": 1920, "durS": 12.5, "t": 1781000000000, "poster": true, "bytes": 9876543 }
+```
+
+- **Fichiers nettoyés par le serveur** : JPEG (Exif avec la position GPS, XMP, IPTC, commentaires
+  retirés ; dimensions lues dans l'image) ; MP4 (boîtes `udta`, `meta`, `uuid` — lieu `©xyz`,
+  clés QuickTime, XMP — vidées sur place sans décaler la vidéo ; durée et rotation lues). Autres
+  formats refusés (415). Photo ≤ 8 Mo, vidéo ≤ 50 Mo et 60 s, image d'attente ≤ 1 Mo, 60 fichiers
+  par sortie.
+- **Position tirée de la trace**, jamais du fichier : le point le plus proche de l'heure de prise
+  de vue `t` (5 min au plus). Aucune position si ce point est dans une zone de confidentialité.
+- **Différé de diffusion** : les spectateurs ne voient la photo qu'une fois le différé passé après
+  `t` (comme les points) ; à la fin de la sortie tout devient visible.
+- Fichiers servis avec les droits de la sortie (`?k=` d'un direct privé), masquables et
+  supprimables par l'admin (onglet MESSAGES), supprimés avec la sortie, le parcours ou la personne.
+
 ---
 
 ## Public (sans compte)
@@ -99,6 +121,9 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[], upcoming: Announcement[] }` (`upcoming` : sorties annoncées sur ce parcours) |
 | GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS, riderName, massKg } }` (nom et poids de la personne de la sortie) |
 | GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
+| GET | `/api/sessions/:id/media` | `{ media: ChatMessage[] }` : photos et vidéos de la sortie (direct ou replay), dans l'ordre des prises de vue |
+| GET | `/api/sessions/:id/media/:mid` | Fichier (JPEG ou MP4), plages d'octets (`Range` → 206) pour la lecture des vidéos ; 404 si masqué ou encore en différé |
+| GET | `/api/sessions/:id/media/:mid/poster` | Image d'attente d'une vidéo (JPEG) |
 | GET | `/api/sessions/:id/wind?t=<ms>` | `WindField` : `{ t, grids: WindGrid[] }`, le vent réel autour du parcours à l'heure ronde la plus proche de `t`. L'heure est bornée à la sortie (temps simulé compris), et à la fenêtre de −90 jours à +15 jours. `grids` est vide si la prévision manque. Même accès que la sortie. |
 | GET | `/api/routes/:slug/wind?t=<ms>` | Même réponse, pour un parcours (aperçu local), de l'heure passée à J+3 |
 | GET (WS) | `/api/live/:id/ws?k=<token>` | Flux du direct (voir ci-dessous) |
@@ -189,6 +214,8 @@ siens.
 | POST | `/api/device/sessions/:id/resume` | `{ t? }` → `{ ok, status }` |
 | POST | `/api/device/sessions/:id/stop` | → `{ ok, status: "finished", summary }` |
 | POST | `/api/device/sessions/:id/messages` | `{ text }` (réponse du cycliste) → `{ message }` |
+| POST | `/api/device/sessions/:id/media` | Multipart : `file` (JPEG ou MP4), `poster?` (JPEG d'une vidéo), `t?` (heure de la prise de vue, ms), `caption?` (140) → 201 `{ message }`. Pendant la sortie ou jusqu'à 48 h après (envoi différé hors réseau) ; `t` dans la sortie (±1 h) ; refusé pour une simulation (409) |
+| DELETE | `/api/device/media/:mid` | Supprime une photo ou une vidéo de la personne du téléphone (fichiers compris) ; elle disparaît du direct |
 | POST | `/api/device/messages/:mid/ack` | Accusé de réception → `{ ok, deliveredAt }` |
 | GET (WS) | `/api/device/sessions/:id/ws` | Messages en temps réel (en-tête `Authorization` ou paramètre `token`) |
 | GET | `/api/device/sessions` | 50 dernières sorties terminées ou interrompues (vraies et simulées) : `SessionInfo & { distM, movingS, gainM, arrived, strava: SessionStrava }` |
@@ -288,7 +315,7 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | DELETE | `/api/admin/sessions/:id` | Supprime la sortie, sa trace et ses messages |
 | GET | `/api/admin/messages?session=<id>` | `{ messages: (ChatMessage & { sessionId, hidden, ipHash })[] }` |
 | PATCH | `/api/admin/messages/:id` | `{ hidden }` |
-| DELETE | `/api/admin/messages/:id` | |
+| DELETE | `/api/admin/messages/:id` | Supprime le message (et le fichier d'une photo ou d'une vidéo) |
 | GET | `/api/admin/bans` | `{ bans: { id, kind: "pseudo" \| "ip", value, createdAt }[] }` |
 | POST | `/api/admin/bans` | `{ kind, value }` (pour une IP : son empreinte `ipHash`) |
 | DELETE | `/api/admin/bans/:id` | |
