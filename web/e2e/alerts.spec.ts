@@ -92,10 +92,10 @@ test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ p
   const panel = card.getByRole('region', { name: 'Alertes des amis' });
   await expect(panel.getByText(/1\s+appareil abonné/)).toBeVisible();
   const sims = panel.getByLabel('Aussi pour les simulations');
-  await expect(sims).not.toBeChecked();
-  await sims.check();
-  await expect(panel.getByText('Préférence enregistrée.')).toBeVisible();
+  await expect(sims).toBeChecked(); // les simulations préviennent par défaut
   await sims.uncheck();
+  await expect(panel.getByText('Préférence enregistrée.')).toBeVisible();
+  await sims.check();
   await panel.getByLabel('Message à ses abonnés').fill('Je passe au col dans 10 min !');
   await panel.getByRole('button', { name: 'ENVOYER LA NOTIFICATION' }).click();
   await expect(panel.getByText('Notification envoyée.')).toBeVisible();
