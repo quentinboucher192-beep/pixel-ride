@@ -23,6 +23,20 @@ function feed(engine: LiveEngine, pts: TrackPoint[]): EngineEvent[] {
 }
 
 describe('LiveEngine', () => {
+  it('départ en cours de parcours : D+ fait compté depuis le point de départ, pas depuis le début', () => {
+    // Départ au km 4,5, en pleine montée (90 m de D+ déjà derrière sur le parcours).
+    const e = new LiveEngine(profile, checkpoints, segments);
+    feed(e, ride(routePts, 25 / 3.6, T0, 4500, 4510));
+    expect(e.stats()!.gainDoneM).toBe(0);
+    expect(e.stats()!.distDoneM).toBeLessThan(20);
+    // Jusqu'au sommet (km 6) : 90 m de D+ faits, pas 180.
+    feed(e, ride(routePts, 25 / 3.6, T0 + 2000, 4510, 6500));
+    const s = e.stats()!;
+    expect(s.gainDoneM).toBeGreaterThan(85);
+    expect(s.gainDoneM).toBeLessThan(95);
+    expect(s.gainRemainingM).toBe(0);
+  });
+
   it('calcule distances, vitesses, D+ restant et passages', () => {
     const e = new LiveEngine(profile, checkpoints, segments);
     const pts = ride(routePts, 25 / 3.6, T0, 0, 4500);

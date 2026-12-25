@@ -34,6 +34,8 @@ export class LiveEngine {
   private now = 0;
   private distDone = 0;
   private distOnRoute = 0;
+  /** D+ cumulé du parcours au point de départ (départ en cours de parcours : on ne compte que la suite). */
+  private startGain = 0;
   private offset = 0;
   /** Vitesses des derniers tronçons (≈ 5 s) : t = fin du tronçon, dt = sa durée (s). */
   private speedWindow: { t: number; v: number; dt: number }[] = [];
@@ -142,6 +144,7 @@ export class LiveEngine {
       const m = this.matcher.match(p.lat, p.lon, null);
       this.distOnRoute = m.dist;
       this.offset = m.offset;
+      this.startGain = profileAt(this.profile, m.dist).cumGain;
       // Départ en cours de parcours : on saute ce qui est déjà derrière.
       while (this.nextCp < this.cps.length && this.cps[this.nextCp].distM < this.distOnRoute - 500) this.nextCp++;
       this.segs.forEach((s, k) => {
@@ -456,7 +459,8 @@ export class LiveEngine {
       distOnRouteM: Math.round(this.distOnRoute),
       distRemainingM: Math.round(distRemainingM),
       progress: this.profile.totalDist > 0 ? Math.max(0, Math.min(1, this.distOnRoute / this.profile.totalDist)) : 0,
-      gainDoneM: Math.round(at.cumGain),
+      // D+ fait depuis le point de départ (pas depuis le début du parcours).
+      gainDoneM: Math.max(0, Math.round(at.cumGain - this.startGain)),
       gainRemainingM: Math.max(0, Math.round(this.profile.totalGain - at.cumGain)),
       lossRemainingM: Math.max(0, Math.round(this.profile.totalLoss - at.cumLoss)),
       gradePct: r1(this.offRoute ? this.gradeFromHistory() : at.grade),
