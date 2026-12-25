@@ -9,6 +9,7 @@ interface Prefs {
   start: boolean;
   finish: boolean;
   chat: boolean;
+  media: boolean;
 }
 
 interface Subscriber {
@@ -31,6 +32,7 @@ const PREF_LABELS: [keyof Prefs, string][] = [
   ['start', 'Départ (« C’est parti ! »)'],
   ['finish', 'Arrivée'],
   ['chat', 'Chaque message du chat'],
+  ['media', 'Photos et vidéos de la sortie'],
 ];
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
@@ -42,7 +44,7 @@ export function fmtRepeat(min: number): string {
 }
 
 function summary(s: Subscriber): string {
-  const got = PREF_LABELS.filter(([k]) => s.prefs[k]).map(([k]) => ({ start: 'départ', finish: 'arrivée', chat: 'chat' })[k]);
+  const got = PREF_LABELS.filter(([k]) => s.prefs[k]).map(([k]) => ({ start: 'départ', finish: 'arrivée', chat: 'chat', media: 'photos et vidéos' })[k]);
   const alerts = got.length ? `Reçoit : ${got.join(', ')}` : 'Aucune alerte de sortie';
   return s.repeatMin && s.repeatText ? `${alerts} · message ${fmtRepeat(s.repeatMin)} pendant une sortie : « ${s.repeatText} »` : alerts;
 }

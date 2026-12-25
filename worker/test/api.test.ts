@@ -1512,6 +1512,12 @@ describe('Notifications', () => {
     await until(() => false);
     expect(sent().map((p) => p.url)).toEqual([iphone]);
     expect(await decrypt(sent()[0].body, browser)).toMatchObject({ title: '💬 Léa', body: 'Allez Quentin !', tag: 'chat' });
+    // Message de la personne elle-même (depuis l'appli) : aussi une alerte du chat.
+    g.__push = [];
+    expect((await json(`/api/device/sessions/${ride.body.session.id}/messages`, { method: 'POST', headers: DEVICE, json: { text: 'Sommet atteint !' } })).status).toBe(201);
+    expect(await until(() => sent().length >= 1)).toBe(true);
+    expect(sent().map((p) => p.url)).toEqual([iphone]);
+    expect(await decrypt(sent()[0].body, browser)).toMatchObject({ body: 'Sommet atteint !', tag: 'chat' });
 
     // Message répété : 10 min après le départ, à l'iPhone seul ; rien avant ; puis 10 min plus tard.
     const started = ride.body.session.startedAt as number;
@@ -1544,6 +1550,20 @@ describe('Notifications', () => {
     expect((await json(`/api/admin/subscribers/${iphoneId}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);
     expect((await json('/api/admin/subscribers', { headers: adminHeaders(cookie) })).body.total).toBe(1);
     expect((await json(`/api/admin/subscribers/${iphoneId}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(404);
+
+    // Vrai iPhone (service d'Apple) : sans en-tête Topic, qu'Apple refuse (« BadWebPushTopic »).
+    expect((await subscribe('https://web.push.apple.com/QGessai-iphone', { 'User-Agent': ua })).status).toBe(201);
+    const appleId = ((await json('/api/admin/subscribers', { headers: adminHeaders(cookie) })).body.subscribers as { id: number; device: string }[]).find(
+      (x) => x.device === 'iPhone',
+    )!.id;
+    g.__push = [];
+    expect((await json(`/api/admin/subscribers/${appleId}/test`, { method: 'POST', headers: adminHeaders(cookie) })).status).toBe(200);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0].headers.topic).toBeUndefined();
+    expect(sent()[0].headers.urgency).toBe('high');
+    // Photos et vidéos : alerte par défaut, à couper par appareil.
+    expect(((await patch(appleId, { prefs: { media: false } })).body.subscriber as { prefs: object }).prefs).toEqual({ start: true, finish: true, chat: false, media: false });
+    await json(`/api/admin/subscribers/${appleId}`, { method: 'DELETE', headers: adminHeaders(cookie) });
   });
 });
 

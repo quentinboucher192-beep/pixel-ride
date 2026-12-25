@@ -188,7 +188,7 @@ export const pushSendSchema = z.object({ text: z.string().trim().min(1, 'Écrive
 
 /** Réglages d'un appareil abonné (admin) : alertes reçues et message répété pendant une sortie. */
 export const subscriberSettingsSchema = z.object({
-  prefs: z.object({ start: z.boolean(), finish: z.boolean(), chat: z.boolean() }).optional(),
+  prefs: z.object({ start: z.boolean().optional(), finish: z.boolean().optional(), chat: z.boolean().optional(), media: z.boolean().optional() }).optional(),
   repeatMin: z.number().int('Durée invalide.').min(5, 'Toutes les 5 minutes au plus souvent.').max(1440, '24 heures au plus.').nullable().optional(),
   repeatText: z.string().trim().max(140, '140 caractères au plus.').nullable().optional(),
 });

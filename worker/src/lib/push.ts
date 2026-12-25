@@ -36,7 +36,7 @@ export interface PushPrefs {
 
 export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: true };
 
-export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'chat' | 'repeat';
+export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'chat' | 'media' | 'repeat';
 
 export interface PushMessage {
   kind: PushKind;
@@ -223,15 +223,18 @@ export interface DevicePrefs {
   start: boolean;
   finish: boolean;
   chat: boolean;
+  /** Photos et vidéos postées pendant la sortie. */
+  media: boolean;
 }
 
-export const DEFAULT_DEVICE_PREFS: DevicePrefs = { start: true, finish: true, chat: false };
+export const DEFAULT_DEVICE_PREFS: DevicePrefs = { start: true, finish: true, chat: false, media: true };
 
 /** Condition SQL : appareils qui veulent ce type d'alerte (les autres types partent à tous). */
 const KIND_FILTER: Partial<Record<PushKind, string>> = {
   start: "(prefs IS NULL OR json_extract(prefs, '$.start') = 1)",
   finish: "(prefs IS NULL OR json_extract(prefs, '$.finish') = 1)",
   chat: "json_extract(prefs, '$.chat') = 1",
+  media: "(prefs IS NULL OR COALESCE(json_extract(prefs, '$.media'), 1) = 1)",
 };
 
 /** Abonné vu par l'admin (sans l'adresse ni les clés du navigateur). */
@@ -309,13 +312,13 @@ function devicePrefs(json: string | null): DevicePrefs {
 export async function saveSubscriberSettings(
   env: Env,
   id: number,
-  input: { prefs?: DevicePrefs; repeatMin?: number | null; repeatText?: string | null },
+  input: { prefs?: Partial<DevicePrefs>; repeatMin?: number | null; repeatText?: string | null },
 ): Promise<void> {
   const row = await env.DB.prepare('SELECT prefs, repeat_min, repeat_text FROM push_subscriptions WHERE id = ?')
     .bind(id)
     .first<{ prefs: string | null; repeat_min: number | null; repeat_text: string | null }>();
   if (!row) fail(404, 'Abonné introuvable.');
-  const prefs = input.prefs ? JSON.stringify({ start: input.prefs.start, finish: input.prefs.finish, chat: input.prefs.chat }) : row.prefs;
+  const prefs = input.prefs ? JSON.stringify({ ...devicePrefs(row.prefs), ...input.prefs }) : row.prefs;
   const text = input.repeatText !== undefined ? cleanText(input.repeatText ?? '').slice(0, 140) || null : row.repeat_text;
   const every = input.repeatMin !== undefined ? input.repeatMin : row.repeat_min;
   if (every != null && !text) fail(400, 'Écrivez le message à répéter (ou videz la durée).');
@@ -525,5 +528,25 @@ export async function notifyChat(env: Env, s: SessionRow, author: string, text: 
     });
   } catch (e) {
     console.error('Alerte du chat impossible', e);
+  }
+}
+
+/** Photo ou vidéo postée pendant la sortie : aux appareils qui veulent ces alertes. Ne lève jamais d'erreur. */
+export async function notifyMedia(env: Env, s: SessionRow, author: string, kind: 'photo' | 'video', caption: string, site: string, now = Date.now()): Promise<void> {
+  try {
+    const aid = s.athlete_id || MAIN_ATHLETE;
+    await queuePush(env, {
+      kind: 'media',
+      title: kind === 'photo' ? `📷 Photo de ${author}` : `🎬 Vidéo de ${author}`,
+      body: caption || (kind === 'photo' ? 'Nouvelle photo dans le direct : venez voir !' : 'Nouvelle vidéo dans le direct : venez voir !'),
+      url: athletePath(aid, s.athlete_slug),
+      athleteId: aid,
+      createdAt: now,
+      ttl: 3600,
+      urgency: 'normal',
+      site,
+    });
+  } catch (e) {
+    console.error('Alerte photo ou vidéo impossible', e);
   }
 }

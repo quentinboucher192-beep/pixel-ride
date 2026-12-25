@@ -145,7 +145,8 @@ async function sendOnce(target: PushTarget, payload: string, authorization: stri
     TTL: String(opts.ttl),
     Urgency: opts.urgency,
   };
-  if (opts.topic) headers.Topic = opts.topic;
+  // Apple refuse l'en-tête Topic (400 « BadWebPushTopic ») : envoyé seulement aux autres services.
+  if (opts.topic && !target.endpoint.startsWith('https://web.push.apple.com/')) headers.Topic = opts.topic;
   const res = await fetch(target.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(15_000) });
   if (res.ok) {
     await res.body?.cancel();

@@ -12,13 +12,15 @@ compte et sans installer d'appli. Ils reçoivent ensuite une notification du sys
 | Une heure avant le départ annoncé | « ⏰ DÉPART DANS 1 H » | la page de la personne |
 | Message écrit à la main | titre = nom du cycliste, texte libre (140 caractères) | le site |
 | Essai (bouton ENVOYER UN ESSAI) | « 🔔 ALERTES ACTIVÉES », à ce seul appareil | le site |
-| Message d'un ami dans le chat (appareils qui l'ont demandé dans l'admin) | « 💬 pseudo » : le message | le direct |
+| Message dans le chat, d'un ami ou de la personne (appareils qui l'ont demandé dans l'admin) | « 💬 pseudo » : le message | le direct |
+| Photo ou vidéo postée pendant la sortie (par défaut, à couper par appareil dans l'admin) | « 📷 Photo de Nom » / « 🎬 Vidéo de Nom » : la légende | le direct |
 | Message répété (réglé par appareil dans l'admin) | « Nom 📣 » : le message choisi, toutes les X minutes pendant une sortie ou une simulation | le direct |
 | Essai depuis l'admin (ALERTES → ESSAI) | « 🔔 ESSAI », à ce seul appareil | le site |
 
 Les simulations préviennent comme les vraies sorties (option « Aussi pour les simulations », cochée par défaut).
 Un refus passager du service de notifications (429, 5xx, réseau) est retenté une fois ; le dernier refus
-(code et motif, ex. « 403 BadJwtToken ») s'affiche sous l'appareil dans l'admin → ALERTES.
+(code et motif, ex. « 403 BadJwtToken ») s'affiche sous l'appareil dans l'admin → ALERTES. Les envois vers
+Apple (iPhone, iPad, Mac) partent sans en-tête `Topic`, qu'Apple refuse (« 400 BadWebPushTopic »).
 
 ## Envoyer depuis le téléphone ou l'admin
 
@@ -38,7 +40,7 @@ qu'il suit, sa date d'abonnement et la dernière alerte bien reçue. Les abonné
 ni compte, ni adresse. Pour chaque appareil :
 
 - **RÉGLAGES** :
-  - alertes reçues : départ, arrivée (cochées par défaut), chaque message du chat (à cocher) ;
+  - alertes reçues : départ, arrivée, photos et vidéos (cochées par défaut), chaque message du chat (à cocher) ;
   - message répété : une durée (5 min à 24 h) et un texte (140 caractères), envoyé à cet appareil
     seulement, toutes les X minutes **tant qu'une sortie ou une simulation** d'une personne qu'il suit
     est en cours (le premier X minutes après le départ ; rien entre deux sorties). Durée vide : aucun.

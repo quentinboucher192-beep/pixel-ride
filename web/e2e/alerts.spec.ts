@@ -74,7 +74,7 @@ test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ p
   await form.getByLabel(/^Message \(/).fill('Allez, encore un effort !');
   await form.getByRole('button', { name: 'ENREGISTRER' }).click();
   await expect(form.getByText('Réglages enregistrés.')).toBeVisible();
-  await expect(dev).toContainText('Reçoit : arrivée, chat · message toutes les 10 min pendant une sortie : « Allez, encore un effort ! »');
+  await expect(dev).toContainText('Reçoit : arrivée, chat, photos et vidéos · message toutes les 10 min pendant une sortie : « Allez, encore un effort ! »');
   // Gardé après rechargement ; puis remis comme avant (durée vidée).
   await page.reload();
   await expect(dev).toContainText('message toutes les 10 min');
@@ -84,7 +84,7 @@ test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ p
   await form.getByLabel('Départ (« C’est parti ! »)').check();
   await form.getByLabel('Chaque message du chat').uncheck();
   await form.getByRole('button', { name: 'ENREGISTRER' }).click();
-  await expect(dev).toContainText(/Reçoit : départ, arrivéeRÉGLAGES/);
+  await expect(dev).toContainText(/Reçoit : départ, arrivée, photos et vidéosRÉGLAGES/);
 
   await page.goto('/admin/#/people');
   const card = page.locator('.person-card').first();

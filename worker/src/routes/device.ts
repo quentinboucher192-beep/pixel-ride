@@ -41,6 +41,7 @@ import {
 } from '../lib/media';
 import { liveStub } from './public';
 import { pushSettingsRoutes } from './push';
+import { notifyChat, notifyMedia } from '../lib/push';
 import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
 
 export const deviceRoutes = new Hono<AppEnv>();
@@ -160,6 +161,7 @@ deviceRoutes.post('/sessions/:id/messages', async (c) => {
   if (!clean) fail(400, 'Message vide.');
   const res = await liveStub(c.env, s.id).postMessage({ author: c.get('athlete').name, text: clean, ipHash: '', fromRider: true });
   if ('error' in res) fail(res.status, res.error);
+  c.executionCtx.waitUntil(notifyChat(c.env, s, res.message.author, res.message.text, publicUrl(c.env, c.req.url)));
   return c.json({ message: res.message }, 201);
 });
 
@@ -224,7 +226,10 @@ deviceRoutes.post('/sessions/:id/media', async (c) => {
   const author = c.get('athlete').name;
   if (isLive(s)) {
     const res = await liveStub(c.env, s.id).postMedia({ id, author, text: caption, media });
-    if (!('error' in res)) return c.json({ message: res.message }, 201);
+    if (!('error' in res)) {
+      c.executionCtx.waitUntil(notifyMedia(c.env, s, author, media.kind, caption, publicUrl(c.env, c.req.url)));
+      return c.json({ message: res.message }, 201);
+    }
     // Direct terminé entre-temps : rangée comme pour une sortie terminée.
     s = (await getSession(c.env, s.id))!;
     if (isLive(s)) {

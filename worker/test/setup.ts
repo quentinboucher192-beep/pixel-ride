@@ -144,7 +144,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   // Services de notifications des navigateurs simulés : chaque envoi est gardé (en-têtes et corps
   // chiffré) ; une adresse qui contient « parti » répond 410 (abonnement retiré), « panne » 500.
-  if (url.startsWith('https://fcm.googleapis.com/') || url.startsWith('https://updates.push.services.mozilla.com/')) {
+  if (url.startsWith('https://fcm.googleapis.com/') || url.startsWith('https://updates.push.services.mozilla.com/') || url.startsWith('https://web.push.apple.com/')) {
     const g = globalThis as unknown as { __push?: { url: string; headers: Record<string, string>; body: Uint8Array }[] };
     g.__push ??= [];
     const headers: Record<string, string> = {};
@@ -152,6 +152,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     g.__push.push({ url, headers, body: new Uint8Array(init?.body as Uint8Array) });
     if (url.includes('parti')) return new Response('', { status: 410 });
     if (url.includes('panne')) return new Response('', { status: 500 });
+    // Apple refuse l'en-tête Topic (« BadWebPushTopic »), comme en vrai.
+    if (url.startsWith('https://web.push.apple.com/') && headers.topic) return Response.json({ reason: 'BadWebPushTopic' }, { status: 400 });
     return new Response('', { status: 201 });
   }
   return realFetch(input, init);
