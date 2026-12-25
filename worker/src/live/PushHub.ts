@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../env';
 import { collectDueReminders, nextReminderAt } from '../lib/announcements';
+import { collectDueSchedules, nextScheduleAt } from '../lib/pushSchedules';
 import { PUSH_BATCH, sendBatch, type PushMessage } from '../lib/push';
 
 /** Messages en attente au plus (les plus anciens sont abandonnés au-delà). */
@@ -44,23 +45,31 @@ export class PushHub extends DurableObject<Env> {
     if (current == null || t < current) await this.ctx.storage.setAlarm(Math.max(t, Date.now()));
   }
 
-  /** Heure du prochain rappel d'une sortie annoncée (gardée ici pour ne pas relire D1 à chaque lot). */
-  private get remindAt(): number | null {
-    const row = this.sql.exec<{ value: string }>("SELECT value FROM kv WHERE key = 'remindAt'").toArray()[0];
+  /** Heure gardée ici pour ne pas relire D1 à chaque lot (rappels des annonces, notifications programmées). */
+  private timer(key: 'remindAt' | 'scheduleAt'): number | null {
+    const row = this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key).toArray()[0];
     return row ? Number(row.value) : null;
   }
 
-  private set remindAt(t: number | null) {
-    if (t == null) this.sql.exec("DELETE FROM kv WHERE key = 'remindAt'");
-    else this.sql.exec("INSERT INTO kv (key, value) VALUES ('remindAt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(t));
+  private setTimer(key: 'remindAt' | 'scheduleAt', t: number | null) {
+    if (t == null) this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+    else this.sql.exec('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(t));
   }
 
-  /** Après une annonce, une modification ou une suppression : recalcule le prochain rappel. */
-  async planReminders(): Promise<{ remindAt: number | null }> {
-    const next = await nextReminderAt(this.env);
-    this.remindAt = next;
+  /** Prochaine échéance (rappel ou notification programmée), null s'il n'y en a pas. */
+  private nextTimer(): number | null {
+    const ts = [this.timer('remindAt'), this.timer('scheduleAt')].filter((t): t is number => t != null);
+    return ts.length ? Math.min(...ts) : null;
+  }
+
+  /** Après une annonce, une notification programmée, une pause ou une suppression : recalcule les échéances. */
+  async planReminders(): Promise<{ remindAt: number | null; scheduleAt: number | null }> {
+    const [remindAt, scheduleAt] = await Promise.all([nextReminderAt(this.env), nextScheduleAt(this.env)]);
+    this.setTimer('remindAt', remindAt);
+    this.setTimer('scheduleAt', scheduleAt);
+    const next = this.nextTimer();
     if (next != null) await this.armAt(next);
-    return { remindAt: next };
+    return { remindAt, scheduleAt };
   }
 
   /** Notification manuelle permise ? (au plus une toutes les 15 s par personne) */
@@ -81,20 +90,32 @@ export class PushHub extends DurableObject<Env> {
     if (this.running) return;
     this.running = true;
     try {
-      // Rappels des sorties annoncées arrivés à échéance : mis en file comme les autres alertes.
-      const remindAt = this.remindAt;
+      // Rappels des sorties annoncées et notifications programmées arrivés à échéance : mis en file
+      // comme les autres alertes.
+      const remindAt = this.timer('remindAt');
       if (remindAt != null && remindAt <= Date.now()) {
         try {
           const due = await collectDueReminders(this.env);
           for (const m of due.messages) this.addJob(m);
-          this.remindAt = due.next;
+          this.setTimer('remindAt', due.next);
         } catch (e) {
           console.error('Rappels des sorties annoncées impossibles', e);
-          this.remindAt = Date.now() + 5 * 60_000; // nouvel essai dans 5 min
+          this.setTimer('remindAt', Date.now() + 5 * 60_000); // nouvel essai dans 5 min
+        }
+      }
+      const scheduleAt = this.timer('scheduleAt');
+      if (scheduleAt != null && scheduleAt <= Date.now()) {
+        try {
+          const due = await collectDueSchedules(this.env);
+          for (const m of due.messages) this.addJob(m);
+          this.setTimer('scheduleAt', due.next);
+        } catch (e) {
+          console.error('Notifications programmées impossibles', e);
+          this.setTimer('scheduleAt', Date.now() + 5 * 60_000);
         }
       }
       await this.sendOneBatch();
-      const next = this.pending() > 0 ? Date.now() + 250 : this.remindAt;
+      const next = this.pending() > 0 ? Date.now() + 250 : this.nextTimer();
       if (next != null) await this.ctx.storage.setAlarm(Math.max(next, Date.now()));
     } finally {
       this.running = false;

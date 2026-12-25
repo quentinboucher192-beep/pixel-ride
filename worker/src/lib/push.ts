@@ -36,7 +36,7 @@ export interface PushPrefs {
 
 export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: false };
 
-export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce';
+export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'scheduled';
 
 export interface PushMessage {
   kind: PushKind;
@@ -127,7 +127,14 @@ const unpad = (s: string) => s.replace(/=+$/, '');
  * Abonne (ou met à jour) un navigateur. `athletes` : personnes suivies (null = tout le monde) ;
  * les identifiants inconnus sont ignorés.
  */
-export async function addSubscription(env: Env, sub: SubscriptionInput, ipHash: string, athletes: string[] | null = null, now = Date.now()): Promise<void> {
+export async function addSubscription(
+  env: Env,
+  sub: SubscriptionInput,
+  ipHash: string,
+  athletes: string[] | null = null,
+  now = Date.now(),
+  device: string | null = null,
+): Promise<void> {
   let follows: string | null = null;
   if (athletes) {
     const wanted = [...new Set(athletes)];
@@ -149,15 +156,114 @@ export async function addSubscription(env: Env, sub: SubscriptionInput, ipHash: 
     if ((mine?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_IP) fail(429, 'Trop d’abonnements depuis cette connexion.');
   }
   await env.DB.prepare(
-    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash, athletes) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, athletes = excluded.athletes, failures = 0`,
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, ip_hash, athletes, device) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, athletes = excluded.athletes, failures = 0,
+       device = COALESCE(excluded.device, device)`,
   )
-    .bind(sub.endpoint, unpad(sub.p256dh), unpad(sub.auth), now, ipHash, follows)
+    .bind(sub.endpoint, unpad(sub.p256dh), unpad(sub.auth), now, ipHash, follows, device)
     .run();
 }
 
 export async function removeSubscription(env: Env, endpoint: string): Promise<boolean> {
   const res = await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Libellé approximatif de l'appareil (« iPhone », « Android · Chrome », « Windows · Firefox ») tiré de
+ * l'en-tête User-Agent à l'abonnement ; seul ce libellé est gardé. À défaut, le service de notifications.
+ */
+export function deviceLabel(ua: string | null | undefined, endpoint = ''): string {
+  const u = ua ?? '';
+  const os = /iPhone/.test(u)
+    ? 'iPhone'
+    : /iPad/.test(u)
+      ? 'iPad'
+      : /Android/.test(u)
+        ? 'Android'
+        : /Windows/.test(u)
+          ? 'Windows'
+          : /CrOS/.test(u)
+            ? 'Chromebook'
+            : /Macintosh|Mac OS X/.test(u)
+              ? 'Mac'
+              : /Linux/.test(u)
+                ? 'Linux'
+                : '';
+  const browser = /EdgA?\//.test(u)
+    ? 'Edge'
+    : /SamsungBrowser\//.test(u)
+      ? 'Samsung Internet'
+      : /OPR\//.test(u)
+        ? 'Opera'
+        : /(Firefox|FxiOS)\//.test(u)
+          ? 'Firefox'
+          : /(Chrome|CriOS)\//.test(u)
+            ? 'Chrome'
+            : /Safari\//.test(u)
+              ? 'Safari'
+              : '';
+  const label = [os, browser].filter(Boolean).join(' · ');
+  if (label) return label;
+  let host = '';
+  try {
+    host = new URL(endpoint).hostname;
+  } catch {
+    // adresse illisible : libellé générique
+  }
+  if (host.endsWith('push.apple.com')) return 'Apple (iPhone, iPad ou Mac)';
+  if (host.endsWith('googleapis.com')) return 'Chrome ou Android';
+  if (host.endsWith('mozilla.com')) return 'Firefox';
+  if (host.endsWith('windows.com')) return 'Edge (Windows)';
+  return 'Navigateur';
+}
+
+/** Abonné vu par l'admin (sans l'adresse ni les clés du navigateur). */
+export interface SubscriberInfo {
+  id: number;
+  device: string;
+  /** Personnes suivies (null : tout le monde). */
+  follows: { id: string; name: string }[] | null;
+  createdAt: number;
+  /** Dernière notification bien remise au service du navigateur. */
+  lastOkAt: number | null;
+  /** Échecs de suite (oublié à 10). */
+  failures: number;
+}
+
+export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
+  const [{ results }, people] = await Promise.all([
+    env.DB.prepare('SELECT id, endpoint, device, athletes, created_at, last_ok_at, failures FROM push_subscriptions ORDER BY created_at DESC, id DESC LIMIT ?')
+      .bind(MAX_SUBSCRIPTIONS)
+      .all<{ id: number; endpoint: string; device: string | null; athletes: string | null; created_at: number; last_ok_at: number | null; failures: number }>(),
+    env.DB.prepare('SELECT id, name FROM athletes').all<{ id: string; name: string }>(),
+  ]);
+  const names = new Map(people.results.map((a) => [a.id, a.name]));
+  return results.map((r) => {
+    let ids: string[] | null = null;
+    try {
+      ids = r.athletes ? (JSON.parse(r.athletes) as string[]) : null;
+    } catch {
+      ids = null;
+    }
+    return {
+      id: r.id,
+      device: r.device || deviceLabel(null, r.endpoint),
+      follows: ids ? ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id)! })) : null,
+      createdAt: r.created_at,
+      lastOkAt: r.last_ok_at,
+      failures: r.failures,
+    };
+  });
+}
+
+export async function subscriberEndpoint(env: Env, id: number): Promise<string | null> {
+  const row = await env.DB.prepare('SELECT endpoint FROM push_subscriptions WHERE id = ?').bind(id).first<{ endpoint: string }>();
+  return row?.endpoint ?? null;
+}
+
+export async function removeSubscriberById(env: Env, id: number): Promise<boolean> {
+  const res = await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(id).run();
   return (res.meta.changes ?? 0) > 0;
 }
 
@@ -239,14 +345,19 @@ function hub(env: Env) {
   return env.PUSH.get(env.PUSH.idFromName('hub'));
 }
 
-/** Reprogramme les rappels des sorties annoncées (après une annonce ou une suppression). */
-export async function planAnnouncementReminders(env: Env): Promise<void> {
+/**
+ * Reprogramme l'alarme du PushHub : rappels des sorties annoncées et notifications programmées
+ * (après une création, une pause ou une suppression).
+ */
+export async function planPushTimers(env: Env): Promise<void> {
   try {
     await hub(env).planReminders();
   } catch (e) {
-    console.error('Rappels des sorties annoncées non programmés', e);
+    console.error('Rappels et notifications programmées non planifiés', e);
   }
 }
+
+export const planAnnouncementReminders = planPushTimers;
 
 /** Met le message en file (envoi par lots en arrière-plan) ; renvoie le nombre d'abonnés visés. */
 export async function queuePush(env: Env, msg: PushMessage): Promise<number> {

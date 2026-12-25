@@ -2,7 +2,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { requestAthlete } from '../lib/athletes';
-import { addSubscription, pushStatus, removeSubscription, savePushPrefs, sendBatch, sendManualPush, vapidKeys, type PushMessage } from '../lib/push';
+import { addSubscription, deviceLabel, pushStatus, removeSubscription, savePushPrefs, sendBatch, sendManualPush, vapidKeys, type PushMessage } from '../lib/push';
 import { pushEndpointSchema, pushPrefsSchema, pushSendSchema, pushSubscribeSchema, readJson } from '../lib/schemas';
 import { cleanText, fail, publicUrl } from '../lib/util';
 import { ipHashOf } from './public';
@@ -24,7 +24,8 @@ pushPublicRoutes.post('/subscribe', async (c) => {
   const ipHash = await ipHashOf(c);
   await limited(c, `push:${ipHash}`);
   const { endpoint, keys, athletes } = await readJson(c, pushSubscribeSchema);
-  await addSubscription(c.env, { endpoint, p256dh: keys.p256dh, auth: keys.auth }, ipHash, athletes ?? null);
+  const device = deviceLabel(c.req.header('User-Agent'), endpoint);
+  await addSubscription(c.env, { endpoint, p256dh: keys.p256dh, auth: keys.auth }, ipHash, athletes ?? null, Date.now(), device);
   return c.json({ ok: true }, 201);
 });
 

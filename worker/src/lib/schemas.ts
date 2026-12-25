@@ -186,6 +186,18 @@ export const pushEndpointSchema = z.object({ endpoint: z.string().min(10).max(10
 
 export const pushSendSchema = z.object({ text: z.string().trim().min(1, 'Écrivez un message.').max(140, '140 caractères au plus.') });
 
+/** Notification programmée (admin) : toutes les `everyMin` minutes à partir de `firstAt`. */
+export const pushScheduleSchema = z.object({
+  athleteId: athleteId.nullable().optional(),
+  title: z.string().max(60, '60 caractères au plus pour le titre.').optional(),
+  body: z.string().trim().min(1, 'Écrivez le message de la notification.').max(140, '140 caractères au plus.'),
+  everyMin: z.number().int('Intervalle invalide.').min(15, 'Une notification toutes les 15 minutes au plus souvent.').max(365 * 1440, 'Intervalle trop long (un an au plus).'),
+  firstAt: z.number().int('Date de premier envoi invalide.').positive('Date de premier envoi invalide.'),
+  untilAt: z.number().int('Date de fin invalide.').positive('Date de fin invalide.').nullable().optional(),
+});
+
+export const pushScheduleToggleSchema = z.object({ enabled: z.boolean() });
+
 export const pushPrefsSchema = z.object({ start: z.boolean().optional(), finish: z.boolean().optional(), sims: z.boolean().optional() });
 
 export const banSchema = z.object({ kind: z.enum(['pseudo', 'ip']), value: z.string().trim().min(1).max(100) });

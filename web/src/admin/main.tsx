@@ -12,6 +12,7 @@ import { RouteEditor } from './RouteEditor';
 import { RoutesPage } from './RoutesPage';
 import { SessionsPage } from './SessionsPage';
 import { PeoplePage } from './PeoplePage';
+import { PushPage } from './PushPage';
 import { SettingsPage } from './SettingsPage';
 
 type Mode = 'access' | 'password' | 'none';
@@ -85,6 +86,7 @@ function Nav({ hash, mode, onLogout }: { hash: string; mode: Mode; onLogout: () 
       {tab('/sessions', 'SORTIES')}
       {tab('/messages', 'MESSAGES')}
       {tab('/people', 'PERSONNES')}
+      {tab('/alerts', 'ALERTES')}
       {tab('/settings', 'RÉGLAGES')}
       <span class="spacer" />
       <SoundButton />
@@ -186,6 +188,7 @@ function AdminApp() {
   else if (hash.startsWith('/sessions')) page = <SessionsPage />;
   else if (hash.startsWith('/messages')) page = <MessagesPage />;
   else if (hash.startsWith('/people')) page = <PeoplePage />;
+  else if (hash.startsWith('/alerts')) page = <PushPage />;
   else if (hash.startsWith('/settings')) page = <SettingsPage />;
   else page = <RoutesPage />;
 
