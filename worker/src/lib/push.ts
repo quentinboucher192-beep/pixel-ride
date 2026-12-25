@@ -34,7 +34,7 @@ export interface PushPrefs {
   sims: boolean;
 }
 
-export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: false };
+export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: true };
 
 export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'chat' | 'repeat';
 
@@ -249,12 +249,14 @@ export interface SubscriberInfo {
   /** Message répété pendant une sortie ou une simulation : toutes les `repeatMin` minutes (null : aucun). */
   repeatMin: number | null;
   repeatText: string | null;
+  /** Dernier refus du service de notifications (code et motif), effacé au prochain envoi réussi. */
+  lastError: string | null;
 }
 
 export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
   const [{ results }, people] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, endpoint, device, athletes, created_at, last_ok_at, failures, prefs, repeat_min, repeat_text FROM push_subscriptions ORDER BY created_at DESC, id DESC LIMIT ?',
+      'SELECT id, endpoint, device, athletes, created_at, last_ok_at, failures, prefs, repeat_min, repeat_text, last_error FROM push_subscriptions ORDER BY created_at DESC, id DESC LIMIT ?',
     )
       .bind(MAX_SUBSCRIPTIONS)
       .all<{
@@ -268,6 +270,7 @@ export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
         prefs: string | null;
         repeat_min: number | null;
         repeat_text: string | null;
+        last_error: string | null;
       }>(),
     env.DB.prepare('SELECT id, name FROM athletes').all<{ id: string; name: string }>(),
   ]);
@@ -289,6 +292,7 @@ export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
       prefs: devicePrefs(r.prefs),
       repeatMin: r.repeat_min,
       repeatText: r.repeat_text,
+      lastError: r.last_error,
     };
   });
 }
@@ -346,6 +350,8 @@ export interface BatchResult {
   sent: number;
   gone: number;
   failed: number;
+  /** Motif du premier refus (code HTTP et raison du service). */
+  reason?: string;
 }
 
 function payloadOf(msg: PushMessage): string {
@@ -366,22 +372,18 @@ export async function sendBatch(env: Env, msg: PushMessage, afterId: number, lim
   const keys = await vapidKeys(env);
   const payload = payloadOf(msg);
   const opts: SendOptions = { ttl: msg.ttl, urgency: msg.urgency, topic: msg.kind };
-  const auths = new Map<string, Promise<string>>(); // un jeton VAPID par service
-  const authFor = (endpoint: string) => {
-    const origin = new URL(endpoint).origin;
-    if (!auths.has(origin)) auths.set(origin, vapidAuthorization(endpoint, keys, msg.site || 'https://localhost'));
-    return auths.get(origin)!;
-  };
+  const authFor = (endpoint: string) => cachedAuthorization(endpoint, keys, msg.site || 'https://localhost');
 
-  const statuses = await Promise.all(
+  const results2 = await Promise.all(
     results.map(async (s) => {
       try {
         return await sendPush(s, payload, await authFor(s.endpoint), opts);
-      } catch {
-        return 0; // réseau, clé du navigateur illisible…
+      } catch (e) {
+        return { status: 0, reason: e instanceof Error ? e.message.slice(0, 80) : 'clé du navigateur illisible' };
       }
     }),
   );
+  const statuses = results2.map((r) => r.status);
 
   const now = Date.now();
   const ok: number[] = [];
@@ -396,14 +398,33 @@ export async function sendBatch(env: Env, msg: PushMessage, afterId: number, lim
   });
   const stmts: D1PreparedStatement[] = [];
   const list = (ids: number[]) => ids.join(',');
-  if (ok.length) stmts.push(env.DB.prepare(`UPDATE push_subscriptions SET last_ok_at = ?, failures = 0 WHERE id IN (${list(ok)})`).bind(now));
+  if (ok.length) stmts.push(env.DB.prepare(`UPDATE push_subscriptions SET last_ok_at = ?, failures = 0, last_error = NULL WHERE id IN (${list(ok)})`).bind(now));
   if (gone.length) stmts.push(env.DB.prepare(`DELETE FROM push_subscriptions WHERE id IN (${list(gone)})`));
   if (failed.length) {
+    results.forEach((s, i) => {
+      if (!failed.includes(s.id)) return;
+      const r = results2[i];
+      console.warn(`Notification refusée (${new URL(s.endpoint).host}) : ${r.status} ${r.reason}`);
+      stmts.push(env.DB.prepare('UPDATE push_subscriptions SET last_error = ? WHERE id = ?').bind(`${r.status || 'réseau'}${r.reason ? ` ${r.reason}` : ''}`.slice(0, 160), s.id));
+    });
     stmts.push(env.DB.prepare(`UPDATE push_subscriptions SET failures = failures + 1 WHERE id IN (${list(failed)})`));
     stmts.push(env.DB.prepare('DELETE FROM push_subscriptions WHERE failures >= ?').bind(MAX_FAILURES));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  return { lastId: results[results.length - 1].id, done: only != null || results.length < limit, sent: ok.length, gone: gone.length, failed: failed.length };
+  const firstFail = results.findIndex((s) => failed.includes(s.id));
+  const reason = firstFail >= 0 ? `${statuses[firstFail] || 'réseau'} ${results2[firstFail].reason}`.trim() : undefined;
+  return { lastId: results[results.length - 1].id, done: only != null || results.length < limit, sent: ok.length, gone: gone.length, failed: failed.length, reason };
+}
+
+// Jeton VAPID gardé 50 min par service (Apple refuse un jeton renouvelé trop souvent) ; refait si la clé change.
+const authCache = new Map<string, { auth: string; until: number; pub: string }>();
+async function cachedAuthorization(endpoint: string, keys: VapidKeys, subject: string, now = Date.now()): Promise<string> {
+  const key = `${new URL(endpoint).origin}|${subject}`;
+  const hit = authCache.get(key);
+  if (hit && hit.until > now && hit.pub === keys.publicKey) return hit.auth;
+  const auth = await vapidAuthorization(endpoint, keys, subject, now);
+  authCache.set(key, { auth, until: now + 50 * 60_000, pub: keys.publicKey });
+  return auth;
 }
 
 function hub(env: Env) {

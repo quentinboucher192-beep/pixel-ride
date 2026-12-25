@@ -1355,14 +1355,14 @@ describe('Notifications', () => {
 
     // Appli et admin : nombre d'abonnés, préférences, message écrit à la main.
     expect((await json('/api/device/push')).status).toBe(401);
-    expect((await json('/api/device/push', { headers: DEVICE })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: false } });
+    expect((await json('/api/device/push', { headers: DEVICE })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: true } });
     expect((await json('/api/device/push', { method: 'POST', headers: DEVICE, json: { text: '' } })).status).toBe(400);
     g.__push = [];
     const manual = await json('/api/device/push', { method: 'POST', headers: DEVICE, json: { text: 'Je passe au col dans 10 min !' } });
     expect(manual.status).toBe(202);
     expect(manual.body.subscribers).toBe(45);
     expect((await json('/api/admin/push', { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Encore ?' } })).status).toBe(429);
-    expect(await until(() => sent().length === 45)).toBe(true);
+    expect(await until(() => new Set(sent().map((p) => p.url)).size === 45)).toBe(true);
     expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: expect.stringMatching(/ 📣$/), body: 'Je passe au col dans 10 min !', tag: 'manual' });
     expect(sent().find((p) => p.url === me)!.headers.urgency).toBe('high');
     // L'abonnement retiré (410) est oublié ; la panne est comptée.
@@ -1374,18 +1374,19 @@ describe('Notifications', () => {
     g.__push = [];
     const ride = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
     expect(ride.status).toBe(201);
-    expect(await until(() => sent().length === 44)).toBe(true);
+    expect(await until(() => new Set(sent().map((p) => p.url)).size === 44)).toBe(true);
     expect(await decrypt(sent().find((p) => p.url === me)!.body, browser)).toMatchObject({ title: "🚴 C'EST PARTI !", url: '/', tag: 'start' });
     expect(sent()[0].headers.topic).toBe('start');
     g.__push = [];
     expect((await json(`/api/device/sessions/${ride.body.session.id}/stop`, { method: 'POST', headers: DEVICE })).status).toBe(200);
-    expect(await until(() => sent().length === 44)).toBe(true);
+    expect(await until(() => new Set(sent().map((p) => p.url)).size === 44)).toBe(true);
     const fin = await decrypt(sent().find((p) => p.url === me)!.body, browser);
     expect(fin).toMatchObject({ tag: 'finish', url: `/replay/${ride.body.session.id}` });
     expect(fin.body).toContain('« Col des alertes »');
 
-    // Préférences : plus d'alerte au départ ; les simulations n'en envoient pas par défaut.
-    expect((await json('/api/admin/push/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { start: false } })).body.prefs).toEqual({ start: false, finish: true, sims: false });
+    // Préférences : les simulations préviennent par défaut ; ici plus d'alerte au départ ni pour les simulations.
+    expect((await json('/api/admin/push', { headers: adminHeaders(cookie) })).body.prefs).toEqual({ start: true, finish: true, sims: true });
+    expect((await json('/api/admin/push/prefs', { method: 'PUT', headers: adminHeaders(cookie), json: { start: false, sims: false } })).body.prefs).toEqual({ start: false, finish: true, sims: false });
     g.__push = [];
     const sim = await json(`/api/device/routes/${route.id}/simulate`, { method: 'POST', headers: DEVICE, json: { factor: 300, flatKmh: 25 } });
     expect(sim.status).toBe(201);
@@ -1402,7 +1403,7 @@ describe('Notifications', () => {
     expect((await json('/api/push/subscribe', { method: 'POST', headers: elsewhere, json: { ...sub(onlyBea), athletes: [bea.id, 'a_inconnue0000', bea.id] } })).status).toBe(201);
     expect((await db.prepare('SELECT athletes FROM push_subscriptions WHERE endpoint = ?').bind(onlyBea).first<{ athletes: string }>())!.athletes).toBe(JSON.stringify([bea.id]));
     expect((await json('/api/device/push', { headers: DEVICE })).body.subscribers).toBe(44);
-    expect((await json(`/api/admin/push?athlete=${bea.id}`, { headers: adminHeaders(cookie) })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: false } });
+    expect((await json(`/api/admin/push?athlete=${bea.id}`, { headers: adminHeaders(cookie) })).body).toEqual({ subscribers: 45, prefs: { start: true, finish: true, sims: true } });
     expect((await json('/api/admin/push?athlete=a_inconnue0000', { headers: adminHeaders(cookie) })).status).toBe(404);
     // Préférences propres à chacun.
     await json(`/api/admin/push/prefs?athlete=${bea.id}`, { method: 'PUT', headers: adminHeaders(cookie), json: { finish: false } });
@@ -1410,7 +1411,7 @@ describe('Notifications', () => {
     g.__push = [];
     const beaMsg = await json(`/api/admin/push?athlete=${bea.id}`, { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Bea part !' } });
     expect(beaMsg.body.subscribers).toBe(45);
-    expect(await until(() => sent().length === 45)).toBe(true);
+    expect(await until(() => new Set(sent().map((p) => p.url)).size === 45)).toBe(true);
     expect(await decrypt(sent().find((p) => p.url === onlyBea)!.body, browser)).toMatchObject({ title: 'Bea Alertes 📣', url: `/p/${bea.slug}`, tag: 'manual' });
     // Au plus un message toutes les 15 s, pour chaque personne.
     expect((await json(`/api/admin/push?athlete=${bea.id}`, { method: 'POST', headers: adminHeaders(cookie), json: { text: 'Encore Bea' } })).status).toBe(429);

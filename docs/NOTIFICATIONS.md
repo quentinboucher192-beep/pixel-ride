@@ -16,7 +16,9 @@ compte et sans installer d'appli. Ils reçoivent ensuite une notification du sys
 | Message répété (réglé par appareil dans l'admin) | « Nom 📣 » : le message choisi, toutes les X minutes pendant une sortie ou une simulation | le direct |
 | Essai depuis l'admin (ALERTES → ESSAI) | « 🔔 ESSAI », à ce seul appareil | le site |
 
-Les simulations ne préviennent personne, sauf si l'option « Aussi pour les simulations » est cochée.
+Les simulations préviennent comme les vraies sorties (option « Aussi pour les simulations », cochée par défaut).
+Un refus passager du service de notifications (429, 5xx, réseau) est retenté une fois ; le dernier refus
+(code et motif, ex. « 403 BadJwtToken ») s'affiche sous l'appareil dans l'admin → ALERTES.
 
 ## Envoyer depuis le téléphone ou l'admin
 

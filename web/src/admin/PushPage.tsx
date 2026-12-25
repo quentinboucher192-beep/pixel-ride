@@ -21,6 +21,7 @@ interface Subscriber {
   prefs: Prefs;
   repeatMin: number | null;
   repeatText: string | null;
+  lastError: string | null;
 }
 
 const TEXT_MAX = 140;
@@ -161,6 +162,7 @@ export function PushPage() {
                       Abonné le {fmtDate(s.createdAt)} · dernière alerte reçue {s.lastOkAt ? `${fmtDate(s.lastOkAt)} · ${fmtClock(s.lastOkAt)}` : 'pas encore'}
                       {s.failures > 0 ? ` · ${plural(s.failures, 'échec')} de suite` : ''}
                     </span>
+                    {s.failures > 0 && s.lastError && <span class="block error-text">Dernier refus du service de notifications : {s.lastError}</span>}
                     <span class="block muted">{summary(s)}</span>
                   </span>
                   <span class="row">

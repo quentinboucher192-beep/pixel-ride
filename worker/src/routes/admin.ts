@@ -172,7 +172,7 @@ adminRoutes.post('/subscribers/:id/test', async (c) => {
   };
   const res = await sendBatch(c.env, msg, 0, 1, endpoint);
   if (res.gone) fail(410, 'Abonnement expiré : l’appareil a été retiré de la liste.');
-  if (!res.sent) fail(502, 'Le service de notifications de cet appareil a refusé l’envoi.');
+  if (!res.sent) fail(502, `Le service de notifications de cet appareil a refusé l’envoi (${res.reason ?? 'sans motif'}).`);
   return c.json({ ok: true });
 });
 

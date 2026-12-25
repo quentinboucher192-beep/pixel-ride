@@ -120,8 +120,23 @@ export async function encryptPayload(
   return concat(header, ciphertext);
 }
 
-/** Envoie une notification chiffrée ; renvoie le code HTTP du service (201 : acceptée). */
-export async function sendPush(target: PushTarget, payload: string, authorization: string, opts: SendOptions): Promise<number> {
+/** Envoie une notification chiffrée ; renvoie le code HTTP du service (201 : acceptée) et, en cas de
+ * refus, son motif (ex. « BadJwtToken » chez Apple). Un refus passager (429, 5xx, réseau) est retenté une fois. */
+export async function sendPush(target: PushTarget, payload: string, authorization: string, opts: SendOptions): Promise<{ status: number; reason: string }> {
+  let last = { status: 0, reason: '' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 400));
+    try {
+      last = await sendOnce(target, payload, authorization, opts);
+    } catch (e) {
+      last = { status: 0, reason: e instanceof Error ? e.message.slice(0, 80) : 'réseau' };
+    }
+    if (!(last.status === 0 || last.status === 429 || last.status >= 500)) break;
+  }
+  return last;
+}
+
+async function sendOnce(target: PushTarget, payload: string, authorization: string, opts: SendOptions): Promise<{ status: number; reason: string }> {
   const body = await encryptPayload(target, enc.encode(payload));
   const headers: Record<string, string> = {
     Authorization: authorization,
@@ -132,6 +147,17 @@ export async function sendPush(target: PushTarget, payload: string, authorizatio
   };
   if (opts.topic) headers.Topic = opts.topic;
   const res = await fetch(target.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(15_000) });
-  await res.body?.cancel();
-  return res.status;
+  if (res.ok) {
+    await res.body?.cancel();
+    return { status: res.status, reason: '' };
+  }
+  const text = (await res.text().catch(() => '')).slice(0, 300);
+  let reason = text;
+  try {
+    const j = JSON.parse(text) as { reason?: string; message?: string; error?: { message?: string } };
+    reason = j.reason ?? j.message ?? j.error?.message ?? text;
+  } catch {
+    /* texte brut */
+  }
+  return { status: res.status, reason: reason.replace(/\s+/g, ' ').trim().slice(0, 120) };
 }
