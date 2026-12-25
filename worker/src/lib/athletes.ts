@@ -117,7 +117,6 @@ export async function deleteAthlete(env: Env, a: AthleteRow): Promise<void> {
   if (results.some((s) => s.status === 'live' || s.status === 'paused')) fail(409, 'Arrêtez d’abord sa simulation en cours.');
   for (const s of results) await purgeSession(env, s.id);
   await env.DB.prepare('DELETE FROM announcements WHERE athlete_id = ?').bind(a.id).run();
-  await env.DB.prepare('DELETE FROM push_schedules WHERE athlete_id = ?').bind(a.id).run();
   await env.DB.prepare('DELETE FROM athletes WHERE id = ?').bind(a.id).run();
   for (const key of athleteKeys(a.id)) await deleteKey(env, key);
 }

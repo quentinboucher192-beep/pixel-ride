@@ -1984,3 +1984,26 @@ ol.steps {
   object-fit: cover;
   border: 2px solid var(--ink);
 }
+
+/* Admin → ALERTES : un appareil par ligne, ses réglages dépliés en dessous. */
+.list-item.push-device {
+  flex-direction: column;
+  align-items: stretch;
+}
+.push-device > .row {
+  align-items: flex-start;
+}
+.push-settings {
+  border-top: 2px dashed var(--ink);
+  padding-top: 8px;
+}
+.push-settings fieldset {
+  border: 2px solid var(--ink);
+  padding: 8px;
+  margin: 0;
+  min-width: 0;
+}
+.push-settings legend {
+  padding: 0 4px;
+  color: var(--sun);
+}

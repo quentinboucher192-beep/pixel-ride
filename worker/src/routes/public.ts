@@ -36,6 +36,7 @@ import {
   sessionMedia,
 } from '../lib/db';
 import { mediaKey, parseRange, posterKey } from '../lib/media';
+import { notifyChat } from '../lib/push';
 import { fetchWindField } from '../lib/openmeteo';
 import { claimPairing } from '../lib/pairing';
 import { messageSchema, pairClaimSchema, readJson } from '../lib/schemas';
@@ -376,5 +377,7 @@ publicRoutes.post('/live/:id/messages', async (c) => {
   }
   const res = await liveStub(c.env, s.id).postMessage({ author, text, ipHash, fromRider: false });
   if ('error' in res) fail(res.status, res.error);
+  // Appareils abonnés qui ont demandé les messages du chat (réglage de l'admin).
+  c.executionCtx.waitUntil(notifyChat(c.env, s, res.message.author, res.message.text, publicUrl(c.env, c.req.url)));
   return c.json({ message: res.message, pass }, 201);
 });

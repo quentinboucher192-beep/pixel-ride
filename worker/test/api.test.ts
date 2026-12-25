@@ -1424,7 +1424,7 @@ describe('Notifications', () => {
     expect((await json('/api/device/push', { headers: DEVICE })).body.subscribers).toBe(43);
   });
 
-  it('admin : appareils abonnés, essai, retrait et notifications programmées', async () => {
+  it('admin : appareils abonnés, essai, réglages par appareil (départ, arrivée, chat, message répété), retrait', async () => {
     const cookie = await editorAdminCookie();
     const g = globalThis as any;
     const db = (env as unknown as { DB: D1Database }).DB;
@@ -1471,52 +1471,73 @@ describe('Notifications', () => {
     expect(await decrypt(sent()[0].body, browser)).toMatchObject({ title: '🔔 ESSAI', tag: 'test' });
     expect((await json('/api/admin/subscribers/999999/test', { method: 'POST', headers: adminHeaders(cookie) })).status).toBe(404);
 
-    // Programmées : refus des intervalles trop courts et des dates passées.
-    const post = (body: object) => json('/api/admin/schedules', { method: 'POST', headers: adminHeaders(cookie), json: body });
-    const now = Date.now();
-    expect((await post({ body: 'Trop souvent', everyMin: 5, firstAt: now })).status).toBe(400);
-    expect((await post({ body: 'Hier', everyMin: 60, firstAt: now - 86_400_000 })).status).toBe(400);
-    expect((await post({ body: 'Fin avant début', everyMin: 60, firstAt: now + 3_600_000, untilAt: now })).status).toBe(400);
-    expect((await post({ athleteId: 'a_inconnue0000', body: 'Personne inconnue', everyMin: 60, firstAt: now })).status).toBe(404);
-    const weekly = await post({ body: 'Sortie du samedi : inscrivez-vous !', everyMin: 7 * 1440, firstAt: now + 86_400_000 });
-    expect(weekly.status).toBe(201);
-    expect(weekly.body.schedule).toMatchObject({ athleteId: null, everyMin: 10080, enabled: true, sentCount: 0, nextAt: now + 86_400_000 });
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 40 && !ok(); i++) {
+        await runDurableObjectAlarm(hub);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return ok();
+    };
+    // Réglages de l'appareil : départ et arrivée par défaut, pas le chat ; message répété à écrire.
+    const firefox = 'https://updates.push.services.mozilla.com/wpush/v2/pc';
+    expect(byDevice.get('iPhone')).toMatchObject({ prefs: { start: true, finish: true, chat: false }, repeatMin: null, repeatText: null });
+    const patch = (id: number, body: object) => json(`/api/admin/subscribers/${id}`, { method: 'PATCH', headers: adminHeaders(cookie), json: body });
+    expect((await patch(iphoneId, { repeatMin: 2 })).status).toBe(400);
+    expect((await patch(iphoneId, { repeatMin: 10 })).status).toBe(400); // message manquant
+    expect((await patch(999999, { prefs: { start: true, finish: true, chat: true } })).status).toBe(404);
+    const set = await patch(iphoneId, { prefs: { start: false, finish: true, chat: true }, repeatMin: 10, repeatText: '  Bois un coup 💧 ' });
+    expect(set.status).toBe(200);
+    expect(set.body.subscriber).toMatchObject({ prefs: { start: false, finish: true, chat: true }, repeatMin: 10, repeatText: 'Bois un coup 💧' });
 
-    // Toutes les heures à partir de maintenant : envoyée tout de suite par le PushHub, puis dans une heure.
+    // Pas de sortie en cours : aucun message répété.
+    const { collectDueRepeats, nextRepeatAt } = await import('../src/lib/pushRepeat');
+    expect(await nextRepeatAt(env as any)).toBeNull();
+
+    // Départ : l'iPhone ne veut pas l'alerte de départ, Firefox si.
+    await json('/api/admin/settings', { method: 'PUT', headers: adminHeaders(cookie), json: { messagesEnabled: true } });
+    const route = (await createRoute(cookie, 'Col des réglages')).body.route;
     g.__push = [];
-    const hourly = await post({ title: 'Rappel', body: 'Pensez à boire 💧', everyMin: 60, firstAt: now });
-    expect(hourly.status).toBe(201);
-    const hid = hourly.body.schedule.id as string;
-    for (let i = 0; i < 20 && sent().length < 2; i++) {
+    const ride = await json('/api/device/sessions', { method: 'POST', headers: DEVICE, json: { routeId: route.id } });
+    expect(ride.status).toBe(201);
+    expect(await until(() => sent().length >= 1)).toBe(true);
+    await until(() => false);
+    expect(sent().map((p) => p.url)).toEqual([firefox]);
+
+    // Message d'un ami dans le chat : seulement à l'iPhone, qui l'a demandé.
+    g.__push = [];
+    const msg = await json(`/api/live/${ride.body.session.id}/messages`, { method: 'POST', headers: { 'X-Live-Token': ride.body.shareToken, 'CF-Connecting-IP': '198.51.100.78' }, json: { author: 'Léa', text: 'Allez Quentin !' } });
+    expect(msg.status).toBe(201);
+    expect(await until(() => sent().length >= 1)).toBe(true);
+    await until(() => false);
+    expect(sent().map((p) => p.url)).toEqual([iphone]);
+    expect(await decrypt(sent()[0].body, browser)).toMatchObject({ title: '💬 Léa', body: 'Allez Quentin !', tag: 'chat' });
+
+    // Message répété : 10 min après le départ, à l'iPhone seul ; rien avant ; puis 10 min plus tard.
+    const started = ride.body.session.startedAt as number;
+    expect(await nextRepeatAt(env as any)).toBe(started + 600_000);
+    expect((await collectDueRepeats(env as any, '', started + 599_000)).messages).toHaveLength(0);
+    const due = await collectDueRepeats(env as any, '', started + 600_000);
+    expect(due.messages.map((d) => d.endpoint)).toEqual([iphone]);
+    expect(due.messages[0].msg).toMatchObject({ kind: 'repeat', body: 'Bois un coup 💧', url: '/' });
+    expect(due.next).toBe(started + 1_200_000);
+    expect((await collectDueRepeats(env as any, '', started + 700_000)).messages).toHaveLength(0);
+    // Envoi réel par le PushHub à l'échéance.
+    await db.prepare('UPDATE push_subscriptions SET repeat_last_at = NULL WHERE id = ?').bind(iphoneId).run();
+    await db.prepare('UPDATE sessions SET started_at = ? WHERE id = ?').bind(Date.now() - 660_000, ride.body.session.id).run();
+    await json(`/api/admin/subscribers/${iphoneId}`, { method: 'PATCH', headers: adminHeaders(cookie), json: {} });
+    g.__push = [];
+    for (let i = 0; i < 20 && sent().length < 1; i++) {
       await runDurableObjectAlarm(hub);
       await new Promise((r) => setTimeout(r, 25));
     }
-    expect(sent().map((p) => p.url).sort()).toEqual([iphone, 'https://updates.push.services.mozilla.com/wpush/v2/pc'].sort());
-    expect(await decrypt(sent().find((p) => p.url === iphone)!.body, browser)).toMatchObject({ title: 'Rappel', body: 'Pensez à boire 💧', url: '/', tag: 'scheduled' });
-    let schedules = (await json('/api/admin/schedules', { headers: adminHeaders(cookie) })).body.schedules as { id: string; nextAt: number; sentCount: number; enabled: boolean }[];
-    const h = schedules.find((x) => x.id === hid)!;
-    expect(h.sentCount).toBe(1);
-    expect(h.nextAt - now - 3_600_000).toBeGreaterThanOrEqual(0);
-    expect(h.nextAt - now - 3_600_000).toBeLessThan(5_000);
-    // Rien de plus avant l'heure suivante.
-    g.__push = [];
-    await runDurableObjectAlarm(hub);
-    expect(sent()).toHaveLength(0);
+    expect(sent().map((p) => p.url)).toEqual([iphone]);
+    expect(await decrypt(sent()[0].body, browser)).toMatchObject({ body: 'Bois un coup 💧', tag: 'repeat' });
 
-    // Échéance manquée depuis longtemps : sautée, pas envoyée en retard.
-    await db.prepare('UPDATE push_schedules SET next_at = ? WHERE id = ?').bind(now - 5 * 3_600_000, hid).run();
-    const { collectDueSchedules } = await import('../src/lib/pushSchedules');
-    const due = await collectDueSchedules(env as any, now);
-    expect(due.messages).toHaveLength(0);
-    expect((await db.prepare('SELECT next_at FROM push_schedules WHERE id = ?').bind(hid).first<{ next_at: number }>())!.next_at).toBe(now + 3_600_000);
-
-    // Pause, reprise, suppression.
-    schedules = (await json(`/api/admin/schedules/${hid}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { enabled: false } })).body.schedules;
-    expect(schedules.find((x) => x.id === hid)!.enabled).toBe(false);
-    schedules = (await json(`/api/admin/schedules/${hid}`, { method: 'PATCH', headers: adminHeaders(cookie), json: { enabled: true } })).body.schedules;
-    expect(schedules.find((x) => x.id === hid)!.enabled).toBe(true);
-    expect((await json(`/api/admin/schedules/${hid}`, { method: 'DELETE', headers: adminHeaders(cookie) })).body.schedules).toHaveLength(1);
-    expect((await json(`/api/admin/schedules/${hid}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(404);
+    // Arrivée : plus de message répété ; durée vidée = plus de message.
+    expect((await json(`/api/device/sessions/${ride.body.session.id}/stop`, { method: 'POST', headers: DEVICE })).status).toBe(200);
+    expect(await nextRepeatAt(env as any)).toBeNull();
+    expect((await patch(iphoneId, { repeatMin: null })).body.subscriber).toMatchObject({ repeatMin: null, repeatText: null });
+    await until(() => false);
 
     // Retrait d'un appareil.
     expect((await json(`/api/admin/subscribers/${iphoneId}`, { method: 'DELETE', headers: adminHeaders(cookie) })).status).toBe(200);

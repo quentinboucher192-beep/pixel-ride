@@ -53,39 +53,38 @@ test('Alertes : abonnement depuis le site et envoi depuis l’admin', async ({ p
   await page.locator('input[type=password]').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'CONNEXION' }).click();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
-  // Onglet ALERTES : l'appareil abonné ; notification programmée tous les jours, pause, reprise, suppression.
+  // Onglet ALERTES : l'appareil abonné et ses réglages (alertes reçues, message répété pendant une sortie).
   await page.goto('/admin/#/alerts');
   const subs = page.getByRole('region', { name: 'Appareils abonnés' });
   await expect(subs.getByRole('heading', { name: 'APPAREILS ABONNÉS (1)' })).toBeVisible();
+  const dev = subs.getByRole('list', { name: 'Liste des appareils abonnés' }).getByRole('listitem');
+  await expect(dev).toHaveCount(1);
   // Libellé tiré du navigateur (Chrome de bureau) ; l'essai réel n'est pas envoyé ici (service simulé).
-  await expect(subs.getByRole('cell', { name: /· Chrome$/ })).toBeVisible();
-  await expect(subs.getByRole('cell', { name: 'tout le monde' })).toBeVisible();
-  await expect(subs.getByRole('button', { name: /^Envoyer un essai à .* Chrome/ })).toBeEnabled();
-  const sched = page.getByRole('region', { name: 'Notifications programmées' });
-  await sched.getByLabel('Message (0/140)').fill('Sortie du samedi : rendez-vous 9 h !');
-  await sched.getByLabel('Toutes les', { exact: true }).fill('2');
-  await sched.getByLabel('Unité').selectOption({ label: 'heures' });
-  await expect(sched.getByText(/^Toutes les 2 heures · premier envoi/)).toBeVisible();
-  await sched.getByLabel('Toutes les', { exact: true }).fill('10');
-  await sched.getByLabel('Unité').selectOption({ label: 'minutes' });
-  await expect(sched.getByText('15 minutes au moins entre deux envois.')).toBeVisible();
-  await expect(sched.getByRole('button', { name: '⏰ PROGRAMMER' })).toBeDisabled();
-  await sched.getByLabel('Toutes les', { exact: true }).fill('1');
-  await sched.getByLabel('Unité').selectOption({ label: 'jours' });
-  await sched.getByRole('button', { name: '⏰ PROGRAMMER' }).click();
-  await expect(sched.getByText(/^Programmée : tous les jours, premier envoi/)).toBeVisible();
-  const item = sched.getByRole('list', { name: 'Notifications programmées enregistrées' }).getByRole('listitem');
-  await expect(item).toHaveCount(1);
-  await expect(item).toContainText('Tous les jours · pour tous les abonnés');
-  await expect(item).toContainText(/Prochain envoi .* \(dans /);
-  await item.getByRole('button', { name: /^Mettre en pause/ }).click();
-  await expect(item).toContainText('En pause.');
-  await item.getByRole('button', { name: /^Reprendre/ }).click();
-  await expect(item).toContainText('Prochain envoi');
-  page.once('dialog', (d) => void d.accept());
-  await item.getByRole('button', { name: /^Supprimer/ }).click();
-  await expect(sched.getByText('Notification programmée supprimée.')).toBeVisible();
-  await expect(item).toHaveCount(0);
+  await expect(dev).toContainText('Chrome · suit tout le monde');
+  await expect(dev).toContainText('Reçoit : départ, arrivée');
+  await dev.getByRole('button', { name: /^Réglages de / }).click();
+  const form = dev.getByRole('form', { name: /^Réglages de / });
+  await form.getByLabel('Chaque message du chat').check();
+  await form.getByLabel('Départ (« C’est parti ! »)').uncheck();
+  await form.getByLabel('Toutes les').fill('2');
+  await expect(form.getByText('Entre 5 minutes et 24 heures.')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'ENREGISTRER' })).toBeDisabled();
+  await form.getByLabel('Toutes les').fill('10');
+  await expect(form.getByRole('button', { name: 'ENREGISTRER' })).toBeDisabled(); // message manquant
+  await form.getByLabel(/^Message \(/).fill('Allez, encore un effort !');
+  await form.getByRole('button', { name: 'ENREGISTRER' }).click();
+  await expect(form.getByText('Réglages enregistrés.')).toBeVisible();
+  await expect(dev).toContainText('Reçoit : arrivée, chat · message toutes les 10 min pendant une sortie : « Allez, encore un effort ! »');
+  // Gardé après rechargement ; puis remis comme avant (durée vidée).
+  await page.reload();
+  await expect(dev).toContainText('message toutes les 10 min');
+  await dev.getByRole('button', { name: /^Réglages de / }).click();
+  await expect(form.getByLabel('Toutes les')).toHaveValue('10');
+  await form.getByLabel('Toutes les').fill('');
+  await form.getByLabel('Départ (« C’est parti ! »)').check();
+  await form.getByLabel('Chaque message du chat').uncheck();
+  await form.getByRole('button', { name: 'ENREGISTRER' }).click();
+  await expect(dev).toContainText(/Reçoit : départ, arrivéeRÉGLAGES/);
 
   await page.goto('/admin/#/people');
   const card = page.locator('.person-card').first();

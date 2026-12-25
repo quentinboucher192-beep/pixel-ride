@@ -300,13 +300,10 @@ de modification doivent venir du même site (en-tête `Origin` vérifié).
 | GET | `/api/admin/sessions/:id/gpx` | Export GPX de la trace complète (sport « cycling » ; simulation recalée pour finir à son heure de fin) |
 | POST | `/api/admin/sessions/:id/strava` | (Re)envoie une sortie terminée sur Strava → 202 `{ strava }` |
 | GET, PUT, POST | `/api/admin/push?athlete=<id>`, `/api/admin/push/prefs?athlete=<id>` | Mêmes routes que `/api/device/push`, pour la personne choisie (la principale par défaut) |
-| GET | `/api/admin/subscribers` | `{ subscribers: { id, device, follows: {id, name}[] \| null, createdAt, lastOkAt, failures }[], total }` : appareils abonnés aux alertes (jamais leur adresse ni leurs clés) |
+| GET | `/api/admin/subscribers` | `{ subscribers: { id, device, follows: {id, name}[] \| null, createdAt, lastOkAt, failures, prefs: { start, finish, chat }, repeatMin, repeatText }[], total }` : appareils abonnés aux alertes (jamais leur adresse ni leurs clés) |
+| PATCH | `/api/admin/subscribers/:id` | `{ prefs?: { start, finish, chat }, repeatMin? (5 à 1440, null : aucun), repeatText? (140) }` → `{ subscriber }`. Message répété envoyé pendant les sorties et simulations seulement. 400 : durée hors bornes ou message manquant |
 | POST | `/api/admin/subscribers/:id/test` | Notification d'essai à ce seul appareil. 404 inconnu ; 410 abonnement expiré (retiré) ; 502 refusé par le service du navigateur |
 | DELETE | `/api/admin/subscribers/:id` | Désabonne l'appareil |
-| GET | `/api/admin/schedules` | `{ schedules: { id, athleteId, athleteName, title, body, everyMin, nextAt, untilAt, enabled, lastAt, sentCount }[] }` (`nextAt` null : terminée) |
-| POST | `/api/admin/schedules` | `{ athleteId? (null : tous les abonnés), title? (60), body (140), everyMin (15 à 525 600), firstAt (ms), untilAt? }` → 201 `{ schedule, schedules }`. 400 : intervalle trop court, date passée ou à plus d'un an, fin avant le début ; 409 : 20 programmations au plus |
-| PATCH | `/api/admin/schedules/:id` | `{ enabled }` : pause ou reprise (à l'échéance suivante) → `{ schedules }` |
-| DELETE | `/api/admin/schedules/:id` | → `{ schedules }` |
 | GET | `/api/admin/athletes` | `{ athletes: (Athlete & { massKg, pageUrl, pairedAt, sessions, realSessions, live: SessionInfo \| null })[], max }` (`pairedAt` : téléphone relié par QR code ; `realSessions` : sorties hors simulations) |
 | POST | `/api/admin/athletes` | `{ name (1–30), color?, massKg? }` → 201 `{ athlete, athletes, max }` ; adresse de page tirée du nom (unique) ; 30 personnes au plus |
 | PATCH | `/api/admin/athletes/:id` | `{ name?, slug?, color?, massKg? }` → `{ athletes, max }` ; 409 si l'adresse est prise. Les directs en cours prennent le nouveau nom et le nouveau poids |

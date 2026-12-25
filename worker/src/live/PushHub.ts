@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../env';
 import { collectDueReminders, nextReminderAt } from '../lib/announcements';
-import { collectDueSchedules, nextScheduleAt } from '../lib/pushSchedules';
+import { collectDueRepeats, nextRepeatAt } from '../lib/pushRepeat';
 import { PUSH_BATCH, sendBatch, type PushMessage } from '../lib/push';
 
 /** Messages en attente au plus (les plus anciens sont abandonnés au-delà). */
@@ -46,30 +46,30 @@ export class PushHub extends DurableObject<Env> {
   }
 
   /** Heure gardée ici pour ne pas relire D1 à chaque lot (rappels des annonces, notifications programmées). */
-  private timer(key: 'remindAt' | 'scheduleAt'): number | null {
+  private timer(key: 'remindAt' | 'repeatAt'): number | null {
     const row = this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key).toArray()[0];
     return row ? Number(row.value) : null;
   }
 
-  private setTimer(key: 'remindAt' | 'scheduleAt', t: number | null) {
+  private setTimer(key: 'remindAt' | 'repeatAt', t: number | null) {
     if (t == null) this.sql.exec('DELETE FROM kv WHERE key = ?', key);
     else this.sql.exec('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(t));
   }
 
-  /** Prochaine échéance (rappel ou notification programmée), null s'il n'y en a pas. */
+  /** Prochaine échéance (rappel ou message répété), null s'il n'y en a pas. */
   private nextTimer(): number | null {
-    const ts = [this.timer('remindAt'), this.timer('scheduleAt')].filter((t): t is number => t != null);
+    const ts = [this.timer('remindAt'), this.timer('repeatAt')].filter((t): t is number => t != null);
     return ts.length ? Math.min(...ts) : null;
   }
 
-  /** Après une annonce, une notification programmée, une pause ou une suppression : recalcule les échéances. */
-  async planReminders(): Promise<{ remindAt: number | null; scheduleAt: number | null }> {
-    const [remindAt, scheduleAt] = await Promise.all([nextReminderAt(this.env), nextScheduleAt(this.env)]);
+  /** Après une annonce, un départ ou un réglage d'appareil : recalcule les échéances. */
+  async planReminders(): Promise<{ remindAt: number | null; repeatAt: number | null }> {
+    const [remindAt, repeatAt] = await Promise.all([nextReminderAt(this.env), nextRepeatAt(this.env)]);
     this.setTimer('remindAt', remindAt);
-    this.setTimer('scheduleAt', scheduleAt);
+    this.setTimer('repeatAt', repeatAt);
     const next = this.nextTimer();
     if (next != null) await this.armAt(next);
-    return { remindAt, scheduleAt };
+    return { remindAt, repeatAt };
   }
 
   /** Notification manuelle permise ? (au plus une toutes les 15 s par personne) */
@@ -90,8 +90,7 @@ export class PushHub extends DurableObject<Env> {
     if (this.running) return;
     this.running = true;
     try {
-      // Rappels des sorties annoncées et notifications programmées arrivés à échéance : mis en file
-      // comme les autres alertes.
+      // Rappels des sorties annoncées arrivés à échéance : mis en file comme les autres alertes.
       const remindAt = this.timer('remindAt');
       if (remindAt != null && remindAt <= Date.now()) {
         try {
@@ -103,15 +102,16 @@ export class PushHub extends DurableObject<Env> {
           this.setTimer('remindAt', Date.now() + 5 * 60_000); // nouvel essai dans 5 min
         }
       }
-      const scheduleAt = this.timer('scheduleAt');
-      if (scheduleAt != null && scheduleAt <= Date.now()) {
+      // Messages répétés pendant une sortie : chacun à son seul appareil, envoyés tout de suite.
+      const repeatAt = this.timer('repeatAt');
+      if (repeatAt != null && repeatAt <= Date.now()) {
         try {
-          const due = await collectDueSchedules(this.env);
-          for (const m of due.messages) this.addJob(m);
-          this.setTimer('scheduleAt', due.next);
+          const due = await collectDueRepeats(this.env, this.env.PUBLIC_URL ?? '');
+          await Promise.allSettled(due.messages.map((d) => sendBatch(this.env, d.msg, 0, 1, d.endpoint)));
+          this.setTimer('repeatAt', due.next);
         } catch (e) {
-          console.error('Notifications programmées impossibles', e);
-          this.setTimer('scheduleAt', Date.now() + 5 * 60_000);
+          console.error('Messages répétés impossibles', e);
+          this.setTimer('repeatAt', Date.now() + 60_000);
         }
       }
       await this.sendOneBatch();

@@ -12,7 +12,8 @@ compte et sans installer d'appli. Ils reçoivent ensuite une notification du sys
 | Une heure avant le départ annoncé | « ⏰ DÉPART DANS 1 H » | la page de la personne |
 | Message écrit à la main | titre = nom du cycliste, texte libre (140 caractères) | le site |
 | Essai (bouton ENVOYER UN ESSAI) | « 🔔 ALERTES ACTIVÉES », à ce seul appareil | le site |
-| Notification programmée (admin → ALERTES) | titre choisi (sinon « Que des watts 📣 »), message, répété toutes les X minutes, heures, jours ou semaines | le site, ou la page de la personne |
+| Message d'un ami dans le chat (appareils qui l'ont demandé dans l'admin) | « 💬 pseudo » : le message | le direct |
+| Message répété (réglé par appareil dans l'admin) | « Nom 📣 » : le message choisi, toutes les X minutes pendant une sortie ou une simulation | le direct |
 | Essai depuis l'admin (ALERTES → ESSAI) | « 🔔 ESSAI », à ce seul appareil | le site |
 
 Les simulations ne préviennent personne, sauf si l'option « Aussi pour les simulations » est cochée.
@@ -23,22 +24,27 @@ Les simulations ne préviennent personne, sauf si l'option « Aussi pour les sim
   tout prêts « Je pars ! », « Sommet atteint ! »… ou texte libre) ; *Réglages* → même panneau avec les
   envois automatiques (départ, arrivée, simulations).
 - **Admin du site** : *Personnes* → **ALERTES** (nombre d'abonnés, préférences, message à tous) ; onglet
-  **ALERTES** (appareils abonnés, notifications programmées, ci-dessous).
+  **ALERTES** (appareils abonnés et réglages de chacun, ci-dessous).
 
 Une notification écrite à la main au plus toutes les 15 secondes.
 
 ## Admin → ALERTES
 
-- **Appareils abonnés** : chaque téléphone ou ordinateur abonné, avec son type (« iPhone »,
-  « Android · Chrome », « Windows · Firefox »… tiré du navigateur à l'abonnement ; seul ce libellé est
-  gardé), les personnes qu'il suit, sa date d'abonnement et la dernière alerte bien reçue. **ESSAI**
-  envoie une notification à ce seul appareil, **RETIRER** le désabonne. Les abonnés sont anonymes :
-  ni nom, ni compte, ni adresse.
-- **Notifications programmées** : un message envoyé tout seul aux abonnés (tous, ou ceux d'une
-  personne), toutes les X minutes (15 au moins), heures, jours ou semaines, à partir d'une date et
-  d'une heure (heure française), éventuellement jusqu'à une date de fin. **PAUSE** / **REPRENDRE**
-  (la reprise repart à l'échéance suivante, sans rattraper les envois manqués), **SUPPRIMER**.
-  20 programmations au plus. Un envoi manqué de plus de 15 min (panne) est sauté, pas envoyé en retard.
+Chaque téléphone ou ordinateur abonné, avec son type (« iPhone », « Android · Chrome »,
+« Windows · Firefox »… tiré du navigateur à l'abonnement ; seul ce libellé est gardé), les personnes
+qu'il suit, sa date d'abonnement et la dernière alerte bien reçue. Les abonnés sont anonymes : ni nom,
+ni compte, ni adresse. Pour chaque appareil :
+
+- **RÉGLAGES** :
+  - alertes reçues : départ, arrivée (cochées par défaut), chaque message du chat (à cocher) ;
+  - message répété : une durée (5 min à 24 h) et un texte (140 caractères), envoyé à cet appareil
+    seulement, toutes les X minutes **tant qu'une sortie ou une simulation** d'une personne qu'il suit
+    est en cours (le premier X minutes après le départ ; rien entre deux sorties). Durée vide : aucun.
+- **ESSAI** : une notification à ce seul appareil.
+- **RETIRER** : le désabonne.
+
+Les préférences de chaque personne (*Personnes* → ALERTES) s'appliquent d'abord : si les départs sont
+coupés pour une personne, aucun appareil ne reçoit le sien.
 
 ## Où ça marche
 

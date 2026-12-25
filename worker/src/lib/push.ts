@@ -11,7 +11,7 @@ import type { Env } from '../env';
 import { athleteKey, MAIN_ATHLETE, type AthleteRow } from './athletes';
 import { sessionSummary, type SessionRow } from './db';
 import { deleteKey, insertKey, readKey, seal, unseal, writeKey } from './stored';
-import { fail } from './util';
+import { cleanText, fail } from './util';
 import { generateVapidKeys, isPushEndpoint, sendPush, vapidAuthorization, type SendOptions, type VapidKeys } from './webpush';
 
 const KEY_VAPID = 'push.vapid';
@@ -36,7 +36,7 @@ export interface PushPrefs {
 
 export const DEFAULT_PUSH_PREFS: PushPrefs = { start: true, finish: true, sims: false };
 
-export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'scheduled';
+export type PushKind = 'start' | 'finish' | 'manual' | 'test' | 'announce' | 'chat' | 'repeat';
 
 export interface PushMessage {
   kind: PushKind;
@@ -218,6 +218,22 @@ export function deviceLabel(ua: string | null | undefined, endpoint = ''): strin
   return 'Navigateur';
 }
 
+/** Alertes reçues par un appareil (réglées dans l'admin) ; les messages du chat sont à demander. */
+export interface DevicePrefs {
+  start: boolean;
+  finish: boolean;
+  chat: boolean;
+}
+
+export const DEFAULT_DEVICE_PREFS: DevicePrefs = { start: true, finish: true, chat: false };
+
+/** Condition SQL : appareils qui veulent ce type d'alerte (les autres types partent à tous). */
+const KIND_FILTER: Partial<Record<PushKind, string>> = {
+  start: "(prefs IS NULL OR json_extract(prefs, '$.start') = 1)",
+  finish: "(prefs IS NULL OR json_extract(prefs, '$.finish') = 1)",
+  chat: "json_extract(prefs, '$.chat') = 1",
+};
+
 /** Abonné vu par l'admin (sans l'adresse ni les clés du navigateur). */
 export interface SubscriberInfo {
   id: number;
@@ -229,13 +245,30 @@ export interface SubscriberInfo {
   lastOkAt: number | null;
   /** Échecs de suite (oublié à 10). */
   failures: number;
+  prefs: DevicePrefs;
+  /** Message répété pendant une sortie ou une simulation : toutes les `repeatMin` minutes (null : aucun). */
+  repeatMin: number | null;
+  repeatText: string | null;
 }
 
 export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
   const [{ results }, people] = await Promise.all([
-    env.DB.prepare('SELECT id, endpoint, device, athletes, created_at, last_ok_at, failures FROM push_subscriptions ORDER BY created_at DESC, id DESC LIMIT ?')
+    env.DB.prepare(
+      'SELECT id, endpoint, device, athletes, created_at, last_ok_at, failures, prefs, repeat_min, repeat_text FROM push_subscriptions ORDER BY created_at DESC, id DESC LIMIT ?',
+    )
       .bind(MAX_SUBSCRIPTIONS)
-      .all<{ id: number; endpoint: string; device: string | null; athletes: string | null; created_at: number; last_ok_at: number | null; failures: number }>(),
+      .all<{
+        id: number;
+        endpoint: string;
+        device: string | null;
+        athletes: string | null;
+        created_at: number;
+        last_ok_at: number | null;
+        failures: number;
+        prefs: string | null;
+        repeat_min: number | null;
+        repeat_text: string | null;
+      }>(),
     env.DB.prepare('SELECT id, name FROM athletes').all<{ id: string; name: string }>(),
   ]);
   const names = new Map(people.results.map((a) => [a.id, a.name]));
@@ -253,8 +286,39 @@ export async function listSubscribers(env: Env): Promise<SubscriberInfo[]> {
       createdAt: r.created_at,
       lastOkAt: r.last_ok_at,
       failures: r.failures,
+      prefs: devicePrefs(r.prefs),
+      repeatMin: r.repeat_min,
+      repeatText: r.repeat_text,
     };
   });
+}
+
+function devicePrefs(json: string | null): DevicePrefs {
+  try {
+    return { ...DEFAULT_DEVICE_PREFS, ...(json ? (JSON.parse(json) as Partial<DevicePrefs>) : {}) };
+  } catch {
+    return { ...DEFAULT_DEVICE_PREFS };
+  }
+}
+
+/** Réglages d'un appareil : alertes reçues, message répété (durée et texte ; null ou texte vide : aucun). */
+export async function saveSubscriberSettings(
+  env: Env,
+  id: number,
+  input: { prefs?: DevicePrefs; repeatMin?: number | null; repeatText?: string | null },
+): Promise<void> {
+  const row = await env.DB.prepare('SELECT prefs, repeat_min, repeat_text FROM push_subscriptions WHERE id = ?')
+    .bind(id)
+    .first<{ prefs: string | null; repeat_min: number | null; repeat_text: string | null }>();
+  if (!row) fail(404, 'Abonné introuvable.');
+  const prefs = input.prefs ? JSON.stringify({ start: input.prefs.start, finish: input.prefs.finish, chat: input.prefs.chat }) : row.prefs;
+  const text = input.repeatText !== undefined ? cleanText(input.repeatText ?? '').slice(0, 140) || null : row.repeat_text;
+  const every = input.repeatMin !== undefined ? input.repeatMin : row.repeat_min;
+  if (every != null && !text) fail(400, 'Écrivez le message à répéter (ou videz la durée).');
+  await env.DB.prepare('UPDATE push_subscriptions SET prefs = ?, repeat_min = ?, repeat_text = ? WHERE id = ?')
+    .bind(prefs, text ? every : null, every != null ? text : null, id)
+    .run();
+  await planPushTimers(env);
 }
 
 export async function subscriberEndpoint(env: Env, id: number): Promise<string | null> {
@@ -290,11 +354,12 @@ function payloadOf(msg: PushMessage): string {
 
 /** Envoie `msg` aux abonnés d'identifiant > `afterId` (au plus `limit`) qui suivent sa personne. */
 export async function sendBatch(env: Env, msg: PushMessage, afterId: number, limit = PUSH_BATCH, only?: string): Promise<BatchResult> {
+  const kind = KIND_FILTER[msg.kind] ? ` AND ${KIND_FILTER[msg.kind]}` : '';
   const q = only
     ? env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ?').bind(only)
     : msg.athleteId
-      ? env.DB.prepare(`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? AND ${FOLLOWS} ORDER BY id LIMIT ?`).bind(afterId, msg.athleteId, limit)
-      : env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? ORDER BY id LIMIT ?').bind(afterId, limit);
+      ? env.DB.prepare(`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ? AND ${FOLLOWS}${kind} ORDER BY id LIMIT ?`).bind(afterId, msg.athleteId, limit)
+      : env.DB.prepare(`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE id > ?${kind} ORDER BY id LIMIT ?`).bind(afterId, limit);
   const { results } = await q.all<SubRow>();
   if (!results.length) return { lastId: afterId, done: true, sent: 0, gone: 0, failed: 0 };
 
@@ -389,6 +454,8 @@ export async function sendManualPush(env: Env, a: AthleteRow, text: string, site
 /** Départ ou arrivée d'une sortie (vraie ou simulée), selon les préférences. Ne lève jamais d'erreur. */
 export async function notifyRide(env: Env, kind: 'start' | 'finish', s: SessionRow, site: string, now = Date.now()): Promise<void> {
   try {
+    // Messages répétés des appareils : ils démarrent avec la sortie (vraie ou simulée).
+    if (kind === 'start') await planPushTimers(env);
     const aid = s.athlete_id || MAIN_ATHLETE;
     const prefs = await pushPrefs(env, aid);
     const sim = s.sim_factor != null;
@@ -417,5 +484,25 @@ export async function notifyRide(env: Env, kind: 'start' | 'finish', s: SessionR
     await queuePush(env, { kind, ...msg, createdAt: now, site, athleteId: aid });
   } catch (e) {
     console.error('Notification impossible', e);
+  }
+}
+
+/** Message d'un ami dans le chat du direct : aux appareils qui ont demandé ces alertes. Ne lève jamais d'erreur. */
+export async function notifyChat(env: Env, s: SessionRow, author: string, text: string, site: string, now = Date.now()): Promise<void> {
+  try {
+    const aid = s.athlete_id || MAIN_ATHLETE;
+    await queuePush(env, {
+      kind: 'chat',
+      title: `💬 ${author}`,
+      body: text,
+      url: athletePath(aid, s.athlete_slug),
+      athleteId: aid,
+      createdAt: now,
+      ttl: 3600,
+      urgency: 'normal',
+      site,
+    });
+  } catch (e) {
+    console.error('Alerte du chat impossible', e);
   }
 }

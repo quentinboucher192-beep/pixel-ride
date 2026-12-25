@@ -75,8 +75,7 @@ import {
   hiddenSchema,
   loginSchema,
   pairingCreateSchema,
-  pushScheduleSchema,
-  pushScheduleToggleSchema,
+  subscriberSettingsSchema,
   readJson,
   routeMetaSchema,
   routePatchSchema,
@@ -98,8 +97,7 @@ import { clientIp, fail, newId, publicUrl, randomToken, slugify } from '../lib/u
 import { liveStub } from './public';
 import { terrainRoutes } from './terrain';
 import { pushSettingsRoutes } from './push';
-import { listSubscribers, removeSubscriberById, sendBatch, subscriberEndpoint, type PushMessage } from '../lib/push';
-import { createSchedule, deleteSchedule, listSchedules, setScheduleEnabled } from '../lib/pushSchedules';
+import { listSubscribers, removeSubscriberById, saveSubscriberSettings, sendBatch, subscriberEndpoint, type PushMessage } from '../lib/push';
 import { exportSessionGpx, queueSessionStrava, stravaSettingsRoutes } from './strava';
 import { GPX_TYPE, gpxResponse, sessionGpxFile, sessionGpxName, sessionStrava } from '../lib/strava';
 
@@ -141,7 +139,7 @@ adminRoutes.get('/me', (c) => c.json({ ok: true, ...c.get('admin') }));
 adminRoutes.route('/strava', stravaSettingsRoutes('admin'));
 adminRoutes.route('/push', pushSettingsRoutes());
 
-// ALERTES : appareils abonnés (sans leur adresse ni leurs clés) et notifications programmées.
+// ALERTES : appareils abonnés (sans leur adresse ni leurs clés), leurs alertes et leur message répété.
 const subscriberId = (c: Context<AppEnv>) => {
   const id = Number(c.req.param('id'));
   if (!Number.isInteger(id) || id <= 0) fail(404, 'Abonné introuvable.');
@@ -178,23 +176,13 @@ adminRoutes.post('/subscribers/:id/test', async (c) => {
   return c.json({ ok: true });
 });
 
-adminRoutes.get('/schedules', async (c) => c.json({ schedules: await listSchedules(c.env) }));
-
-adminRoutes.post('/schedules', async (c) => {
-  const body = await readJson(c, pushScheduleSchema);
-  const schedule = await createSchedule(c.env, body);
-  return c.json({ schedule, schedules: await listSchedules(c.env) }, 201);
-});
-
-adminRoutes.patch('/schedules/:id', async (c) => {
-  const { enabled } = await readJson(c, pushScheduleToggleSchema);
-  await setScheduleEnabled(c.env, c.req.param('id'), enabled);
-  return c.json({ schedules: await listSchedules(c.env) });
-});
-
-adminRoutes.delete('/schedules/:id', async (c) => {
-  await deleteSchedule(c.env, c.req.param('id'));
-  return c.json({ schedules: await listSchedules(c.env) });
+/** Alertes reçues par cet appareil et message répété pendant une sortie ou une simulation. */
+adminRoutes.patch('/subscribers/:id', async (c) => {
+  const id = subscriberId(c);
+  await saveSubscriberSettings(c.env, id, await readJson(c, subscriberSettingsSchema));
+  const subscriber = (await listSubscribers(c.env)).find((x) => x.id === id);
+  if (!subscriber) fail(404, 'Abonné introuvable.');
+  return c.json({ subscriber });
 });
 
 // QR code d'appairage du téléphone d'une personne (le précédent code ne vaut plus rien).
