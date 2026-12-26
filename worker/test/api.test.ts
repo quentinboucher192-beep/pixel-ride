@@ -322,6 +322,12 @@ describe('parcours (admin)', () => {
     expect(exp.headers.get('Content-Disposition')).toBe('attachment; filename="editeur.gpx"');
     const xml = await exp.text();
     expect(parseGpx(xml).points).toHaveLength(edited.length);
+    // Même fichier pour un visiteur sans compte, depuis la page du parcours.
+    const pub = await api(`/api/routes/${route.slug}/export.gpx`);
+    expect(pub.status).toBe(200);
+    expect(pub.headers.get('Content-Disposition')).toBe('attachment; filename="editeur.gpx"');
+    expect(await pub.text()).toBe(xml);
+    expect((await api('/api/routes/inconnu/export.gpx')).status).toBe(404);
     expect(xml).toMatch(/<wpt [^>]+><ele>[\d.]+<\/ele><name>Pied<\/name><desc>Fontaine<\/desc><type>Ville<\/type><\/wpt>/);
     expect((await api(`/api/admin/routes/${route.id}/export.gpx`)).status).toBe(401);
   });

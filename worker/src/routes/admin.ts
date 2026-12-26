@@ -1,8 +1,6 @@
 import {
   asSport,
   buildGpx,
-  buildRouteGpx,
-  CHECKPOINT_LABELS,
   decodeTrack,
   detectClimbs,
   miniProfile,
@@ -64,6 +62,7 @@ import {
   replaceTrack,
   storeProfile,
   uniqueSlug,
+  routeGpxResponse,
 } from '../lib/routes-service';
 import {
   athleteCreateSchema,
@@ -419,30 +418,7 @@ adminRoutes.put('/routes/:id/track', async (c) => {
   return c.json(await replaceTrack(c.env, route, imported));
 });
 
-adminRoutes.get('/routes/:id/export.gpx', async (c) => {
-  const route = await routeOr404(c.env, c.req.param('id'));
-  const [points, checkpoints, profile] = await Promise.all([
-    loadTrackPoints(c.env, route),
-    listCheckpoints(c.env, route.id),
-    loadProfile(c.env, route.profile_key),
-  ]);
-  const waypoints = checkpoints.map((cp) => ({
-    lat: cp.lat,
-    lon: cp.lon,
-    ele: profileAt(profile, cp.distM).ele,
-    name: cp.name,
-    desc: cp.note,
-    type: CHECKPOINT_LABELS[cp.kind] ?? cp.kind,
-  }));
-  const xml = buildRouteGpx(route.name, points, waypoints, route.description);
-  return new Response(xml, {
-    headers: {
-      'Content-Type': 'application/gpx+xml; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${route.slug}.gpx"`,
-      'Cache-Control': 'no-store',
-    },
-  });
-});
+adminRoutes.get('/routes/:id/export.gpx', async (c) => routeGpxResponse(c.env, await routeOr404(c.env, c.req.param('id'))));
 
 // ---------- Météo du départ (prévisions le long du parcours, 5 jours) ----------
 

@@ -37,6 +37,7 @@ import {
 } from '../lib/db';
 import { mediaKey, parseRange, posterKey } from '../lib/media';
 import { notifyChat } from '../lib/push';
+import { routeGpxResponse } from '../lib/routes-service';
 import { fetchWindField } from '../lib/openmeteo';
 import { claimPairing } from '../lib/pairing';
 import { messageSchema, pairClaimSchema, readJson } from '../lib/schemas';
@@ -182,6 +183,13 @@ publicRoutes.get('/routes/:slug', async (c) => {
     .map((s) => ({ ...sessionInfo(s), summary: sessionSummary(s) }));
   const upcoming = (await listUpcoming(c.env, { routeId: route.id, limit: 5 })).map(announcementInfo);
   return c.json({ route: routeSummary(route), profile, checkpoints, segments, sessions, upcoming, isAdmin: !!admin });
+});
+
+/** Tracé du parcours en GPX, pour tous (le tracé est déjà affiché sur la carte du parcours). */
+publicRoutes.get('/routes/:slug/export.gpx', async (c) => {
+  const route = await getRoute(c.env, c.req.param('slug'));
+  if (!route) fail(404, 'Parcours introuvable.');
+  return routeGpxResponse(c.env, route);
 });
 
 /** Prévisions disponibles : 90 jours en arrière, 15 jours en avant. */

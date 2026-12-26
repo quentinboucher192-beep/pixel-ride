@@ -1,12 +1,14 @@
 import {
   buildProfile,
   buildRouteGpx,
+  CHECKPOINT_LABELS,
   completeElevations,
   elevationsFromProfile,
   encodeProfile,
   GpxError,
   miniProfile,
   parseGpx,
+  profileAt,
   relocateOnTrack,
   segmentStats,
   type CompactTrackPoints,
@@ -212,4 +214,25 @@ export async function uniqueSlug(env: Env, base: string, exceptId?: string): Pro
   const taken = new Set(results.filter((r) => r.id !== exceptId).map((r) => r.slug));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** Fichier GPX d'un parcours (tracé + checkpoints en waypoints), en téléchargement. Le tracé est déjà
+ * public (carte du parcours) : l'admin et les visiteurs reçoivent le même fichier. */
+export async function routeGpxResponse(env: Env, route: RouteRow): Promise<Response> {
+  const [points, checkpoints, profile] = await Promise.all([loadTrackPoints(env, route), listCheckpoints(env, route.id), loadProfile(env, route.profile_key)]);
+  const waypoints = checkpoints.map((cp) => ({
+    lat: cp.lat,
+    lon: cp.lon,
+    ele: profileAt(profile, cp.distM).ele,
+    name: cp.name,
+    desc: cp.note,
+    type: CHECKPOINT_LABELS[cp.kind] ?? cp.kind,
+  }));
+  return new Response(buildRouteGpx(route.name, points, waypoints, route.description), {
+    headers: {
+      'Content-Type': 'application/gpx+xml; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${route.slug}.gpx"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }

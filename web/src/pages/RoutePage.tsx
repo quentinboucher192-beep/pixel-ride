@@ -143,6 +143,15 @@ export function RoutePage({ slug }: { slug: string }) {
                 <a class={`btn ${d.isAdmin ? 'secondary' : 'go'}`} {...linkProps(`/simulation/${d.route.slug}`)} style={{ textDecoration: 'none' }}>
                   ▶ APERÇU LOCAL
                 </a>
+                <a
+                  class="btn secondary"
+                  href={`/api/routes/${encodeURIComponent(d.route.slug)}/export.gpx`}
+                  download={`${d.route.slug}.gpx`}
+                  style={{ textDecoration: 'none' }}
+                  aria-label={`Télécharger le parcours « ${d.route.name} » en GPX`}
+                >
+                  ⬇ GPX
+                </a>
                 <span class="muted">
                   Un {virtualName(sport).toLowerCase()} {SPORT_INFO[sport].verb} le parcours en temps accéléré.{' '}
                   {d.isAdmin

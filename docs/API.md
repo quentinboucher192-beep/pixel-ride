@@ -119,6 +119,7 @@ Le jeton de partage d'un direct (`share_token`) s'envoie dans l'en-tête `X-Live
 | GET | `/api/athletes/:slug` | `{ athlete, sessions, upcoming: Announcement[] }` : page d'une personne (sorties visibles, sorties annoncées) |
 | GET | `/api/routes` | `{ routes: RouteSummary[] }` |
 | GET | `/api/routes/:slug` | `{ route, profile: CompactProfile, checkpoints, segments, sessions: SessionInfo[], upcoming: Announcement[] }` (`upcoming` : sorties annoncées sur ce parcours) |
+| GET | `/api/routes/:slug/export.gpx` | Tracé du parcours en GPX (checkpoints en waypoints), pour tous : même fichier que l'export de l'admin |
 | GET | `/api/sessions/:id` | `{ session: SessionInfo, summary: SessionSummary \| null, route, profile, checkpoints, segments, settings: { pauseSpeedKmh, pauseDelayS, riderName, massKg } }` (nom et poids de la personne de la sortie) |
 | GET | `/api/sessions/:id/track?from=<t>` | `TrackResponse` : `{ session, track: CompactTrack, controls, weather }` (points d'heure > `from`) |
 | GET | `/api/sessions/:id/media` | `{ media: ChatMessage[] }` : photos et vidéos de la sortie (direct ou replay), dans l'ordre des prises de vue |
